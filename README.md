@@ -9,4 +9,13 @@ A blood donor in Dhaka only gives blood. We handle everything else: real request
 | [`bloodride/`](bloodride/) | The app: database, API, website. How to run it: [`bloodride/README.md`](bloodride/README.md) |
 | [`course/`](course/) | What we submitted: DBMS proposal and ER diagram (`DBMS/`), SD proposal (`SD/`), and the backlog |
 
-Quick start: `cd bloodride && ./run.sh` (Linux/Mac) or `.\run.cmd` (Windows), then open http://localhost:3000.
+One command, from any terminal in any folder. It finds the repository itself:
+
+```bash
+bash start.sh demo      # containers with sample data; needs only Docker
+bash start.sh dev       # development, reloads as you edit; needs Docker, Python 3.12, Node 20
+bash start.sh status    # is it running?
+bash start.sh check 4   # the checks that decide whether work is done
+```
+
+Both end at http://localhost:3000. Demo logins are in `AGENTS.md`, setup detail in `docs/START_HERE.md`.

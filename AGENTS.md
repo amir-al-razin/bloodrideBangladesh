@@ -66,39 +66,24 @@ docs/                  API.md (generated), TEAM.md, DECISIONS.md, packages.json
 
 ## Commands
 
-Two ways to run it, and which one to use is not a matter of taste:
+One entry point, from any terminal, in any folder. It finds the repository itself, so there is no
+folder to be in and no `cd` to get wrong:
 
 ```bash
-cd bloodride
-./run.sh                      # daily development: database in Docker, API :8000, website :3000
-bash scripts/test.sh          # 75 rules, throwaway database, ~3 s
-bash scripts/phase1_flow.sh   # the whole journey through the real API (20 checks)
-bash scripts/web_check.sh     # every page in a real browser, fails on a console error
-bash scripts/contract_check.sh# the JSON each surface depends on
-bash scripts/reset.sh         # rebuild the dev database + demo state, after any db/ change
-bash scripts/demo_state.sh    # four requests stopped at four stages, so screens have data
+bash /path/to/bloodrideBangladesh/start.sh demo      # the demo in containers, sample data, ~3 min first run
+bash /path/to/bloodrideBangladesh/start.sh dev       # daily development, reloads as you edit
+bash /path/to/bloodrideBangladesh/start.sh check 4    # the checks that decide whether work is done
+bash /path/to/bloodrideBangladesh/start.sh status    # what is running, and whether it answers
+bash /path/to/bloodrideBangladesh/start.sh stop      # stop the containers
 ```
 
-Demo accounts all use the password shown: donor `01800000001` / `bloodride123`, seeded donors
-`0171…` / `sprint2-login`, staff `01500000001` / `bloodride123`, rider `0190000000{1..6}` /
-`sprint2-login`, ops `01700000000` / `bloodride123`, leader `01750000001` / `bloodride123`.
+`demo` ends with the API answering on :8000 and the website on :3000. `dev` needs Python, Node and Docker
+on the machine; `demo` needs only Docker. Use `demo` for a lab, a deploy, or a laptop that fights with
+Node; use `dev` when you are changing code, because it reloads.
 
-The whole system in containers, for a demo, a deploy, or a machine that fights with Node or Python.
-**Run these from the repository root, the folder that contains `README.md` and `bloodride/`.** If
-`cd bloodride` says "No such file or directory", you are in the wrong folder: `pwd` and check, do not
-guess.
-
-```bash
-cd bloodride
-MIGRATE_SEED=1 docker compose up --build -d    # demo data; drop MIGRATE_SEED for an empty database
-docker compose ps                              # wait for three times "(healthy)"
-curl --max-time 3 http://localhost:8000/api/health
-docker compose down                            # stop; add -v to throw the data away
-```
-
-If `docker compose down` answers `permission denied`, the host daemon is stuck, not the project:
-`sudo systemctl restart docker`, then bring it up again. Read `docs/DOCKER.md` before your first run.
-The database is on 5434 there, never 5433, and the API container applies migrations before it serves.
+Known traps, all of them in `docs/DOCKER.md`: the compose database is on **5434** on purpose (`dev` owns
+5433), and if `docker compose down` answers `permission denied` the host daemon is stuck, not the project:
+`sudo systemctl restart docker`.
 
 Android: `cd bloodride/mobile && ./gradlew :app:assembleDonorRelease :app:assembleRiderRelease
 -PapiBase=http://127.0.0.1:8000` after `adb reverse tcp:8000 tcp:8000` for a phone.

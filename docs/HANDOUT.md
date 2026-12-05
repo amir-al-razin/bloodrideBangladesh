@@ -10,28 +10,16 @@ The repository is `github.com/amir-al-razin/bloodrideBangladesh`. Everything bel
 `docs/TEAM.md`. They say what the system is, what we never do, how to run it and who owns each file. Your
 AI assistant reads them too, and they win over anything either of you decides in chat.
 
-**Setup, once.** Two ways, pick one. If you just want to see it and press buttons, use Docker. If you are
-going to change the code, use the second, because it reloads as you edit.
+**Setup.** There is nothing to remember. From a fresh terminal, in any folder:
 
 ```bash
-git clone git@github.com:amir-al-razin/bloodrideBangladesh.git
-cd bloodrideBangladesh                      # the repository root: it contains README.md and bloodride/
-```
-Then either, from that folder:
-
-```bash
-cd bloodride && MIGRATE_SEED=1 docker compose up --build -d    # about three minutes the first time
-```
-or:
-
-```bash
-cd bloodride && ./run.sh
+git clone git@github.com:amir-al-razin/bloodrideBangladesh.git ~/bloodrideBangladesh
+bash ~/bloodrideBangladesh/start.sh demo
 ```
 
-Both end at `http://localhost:3000`. If `cd bloodride` says "No such file or directory", you are not in the
-repository root: `pwd`, and clone again if needed. Demo logins are in `AGENTS.md`.
-
-**Before you start work each day.** `git pull`, then `bash scripts/reset.sh`.
+`start.sh` finds the repository itself. `demo` runs containers with sample data, `dev` runs it for
+editing, `status` says what is up, `stop` stops. Details in `docs/START_HERE.md`, which is also the first
+file an agent should read after `AGENTS.md`.
 
 **One rule that decides everything else.** Each of you owns some files and nothing else. The list is in
 `docs/packages.json`, under your package number. If your change needs a file outside your package, ask

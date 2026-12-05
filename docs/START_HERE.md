@@ -6,38 +6,28 @@ Read this before you open an editor, and give it to your AI agent first. Everyth
 ## 1. Get the code
 
 ```bash
-git clone git@github.com:amir-al-razin/bloodrideBangladesh.git
-cd bloodrideBangladesh
-pwd          # this must end in /bloodrideBangladesh
-ls           # you should see README.md, AGENTS.md, bloodride/
+git clone git@github.com:amir-al-razin/bloodrideBangladesh.git ~/bloodrideBangladesh
 ```
 
-If `ls` does not show `bloodride/`, stop and clone again. Every "No such file or directory" in this
-project so far has been somebody standing in the wrong folder.
+That is the only place a path appears. Everything after this uses `start.sh`, which finds the repository
+by itself, so your current folder never matters.
 
 ## 2. Run it
 
-Change code? Use this, it reloads as you edit:
-
 ```bash
-cd bloodride && ./run.sh
+bash ~/bloodrideBangladesh/start.sh demo     # looking and pressing buttons: containers, sample data
+bash ~/bloodrideBangladesh/start.sh dev      # changing code: reloads as you edit
+bash ~/bloodrideBangladesh/start.sh status   # is it up?
+bash ~/bloodrideBangladesh/start.sh stop     # stop the containers
 ```
 
-Just want to look and press buttons? Use the containers:
+`demo` prints when the API is up. Then open <http://localhost:3000>. Demo logins are in `AGENTS.md`.
+`demo` needs only Docker; `dev` needs Docker, Python 3.12 and Node 20.
 
-```bash
-cd bloodride && MIGRATE_SEED=1 docker compose up --build -d
-docker compose ps            # wait until all three say (healthy)
-```
-
-Either way, open <http://localhost:3000>. Demo logins are in `AGENTS.md`.
-
-Docker trouble, all of it known:
-- `permission denied` on `docker compose down` means the host daemon is stuck:
-  `sudo systemctl restart docker`, then up again.
-- Port 5433 is used by `./run.sh`. The compose database is on **5434** on purpose.
-- Before showing anyone: `bash scripts/phase1_flow.sh` (20 checks) and `bash scripts/contract_check.sh`
-  (21 lines). Both must be full.
+The three known failures, all of them host problems rather than project ones:
+- `permission denied` from `docker compose down`: `sudo systemctl restart docker`, then run `demo` again.
+- Port 5433 busy: that is `dev`'s database. The compose database is on 5434 on purpose.
+- Nothing on 3000: `start.sh status`, then `start.sh demo` again and read the last ten lines.
 
 ## 3. Find your work
 
@@ -48,10 +38,14 @@ cat docs/packages.json    # which files are yours
 
 Do not edit a file outside your package. The check in CI will fail it, and it will name the owner.
 
+Everything else an agent needs is in the four files named at the bottom of this page. There is no message
+to send, no setup ritual, and no folder to remember: the repository explains itself and `start.sh` does
+the rest.
+
 ## 4. Before you ask for review
 
 ```bash
-bash scripts/preflight.sh <your package number> --full
+bash ~/bloodrideBangladesh/start.sh check <your package number>
 ```
 
 The last line must say `PREFLIGHT PASSED`. Paste that line into the pull request. Then send it to Amir,
