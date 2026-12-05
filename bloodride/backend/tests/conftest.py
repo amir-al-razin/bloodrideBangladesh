@@ -15,6 +15,16 @@ from app.config import DATABASE_URL  # noqa: E402
 DB = os.getenv("TEST_DATABASE_URL", DATABASE_URL)
 
 
+def db_today(conn):
+    """The database's idea of today, not the host's.
+
+    Rajshahi and Dhaka are UTC+6 while CI and containers usually run UTC, so between 18:00 and
+    midnight UTC the host and the database disagree about the date by one day. Every test that
+    compares a date to something the database computed must ask the database.
+    """
+    return conn.execute("SELECT current_date AS d").fetchone()["d"]
+
+
 def connect(autocommit=True):
     return psycopg.connect(DB, autocommit=autocommit, row_factory=dict_row)
 

@@ -409,16 +409,21 @@ def test_the_weekly_cap_holds_and_the_eighth_day_does_not(conn):
     assert donor in [r["donor_id"] for r in conn.execute("SELECT donor_id FROM donors_in_ring(%s, 10)", (third,))]
 
 
-def test_quiet_hours_helper_reads_the_dhaka_clock(conn):
-    assert conn.execute("SELECT in_quiet_hours('00:00-23:59') AS q").fetchone()["q"] is True
-    assert conn.execute("SELECT in_quiet_hours(NULL) AS q").fetchone()["q"] is False
-    assert conn.execute("SELECT in_quiet_hours('nonsense') AS q").fetchone()["q"] is False
-    dhaka = conn.execute("SELECT (now() AT TIME ZONE 'Asia/Dhaka')::time AS t").fetchone()["t"]
-    from datetime import datetime, timedelta
-    start = (datetime(2000, 1, 1, dhaka.hour, dhaka.minute) - timedelta(minutes=1)).strftime("%H:%M")
-    end = (datetime(2000, 1, 1, dhaka.hour, dhaka.minute) + timedelta(minutes=1)).strftime("%H:%M")
-    window = start + "-" + end if start <= end else end + "-" + start   # covers now, from either side
-    assert conn.execute("SELECT in_quiet_hours(%s) AS q", (window,)).fetchone()["q"] is True
+def test_quiet_hours_wrap_over_midnight_and_respect_the_boundaries(conn):
+    """Asked at a chosen minute, so the test does not depend on when it runs."""
+    def quiet(window, at):
+        return conn.execute("SELECT in_quiet_hours(%s, %s::time) AS q", (window, at)).fetchone()["q"]
+
+    assert quiet("22:00-07:00", "23:30") is True     # night
+    assert quiet("22:00-07:00", "02:00") is True     # after midnight, still inside
+    assert quiet("22:00-07:00", "06:59") is True
+    assert quiet("22:00-07:00", "07:00") is False    # the end is exclusive
+    assert quiet("22:00-07:00", "21:59") is False
+    assert quiet("13:00-14:00", "13:30") is True     # a window that does not wrap
+    assert quiet("13:00-14:00", "14:01") is False
+    assert quiet("00:00-23:59", "12:00") is True
+    assert quiet(None, "12:00") is False            # no quiet hours set
+    assert quiet("nonsense", "12:00") is False      # garbage is not a lockout
 
 
 # ---------- reporting and the call relay (slice 2) ------------------------

@@ -221,7 +221,7 @@ END $$;
 
 -- in_quiet_hours: '22:00-07:00' means quiet from ten at night until seven in the morning,
 -- Dhaka time, wrapping over midnight. Anything malformed is treated as "no quiet hours".
-CREATE OR REPLACE FUNCTION in_quiet_hours(p_quiet text) RETURNS boolean
+CREATE OR REPLACE FUNCTION in_quiet_hours(p_quiet text, p_at time DEFAULT NULL) RETURNS boolean
 LANGUAGE sql STABLE AS $$
     SELECT CASE
         WHEN p_quiet IS NULL OR p_quiet !~ '^[0-2][0-9]:[0-5][0-9]-[0-2][0-9]:[0-5][0-9]$' THEN false
@@ -230,7 +230,8 @@ LANGUAGE sql STABLE AS $$
                         ELSE x.t >= x.qs OR x.t < x.qe END
               FROM (SELECT split_part(p_quiet, '-', 1)::time AS qs,
                            split_part(p_quiet, '-', 2)::time AS qe,
-                           (now() AT TIME ZONE 'Asia/Dhaka')::time AS t) x
+                           -- p_at exists so the rule can be tested at any minute; production passes nothing
+                           coalesce(p_at, (now() AT TIME ZONE 'Asia/Dhaka')::time) AS t) x
         )
     END
 $$;

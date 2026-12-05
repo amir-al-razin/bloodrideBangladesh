@@ -5,7 +5,7 @@ from datetime import date, timedelta
 import psycopg
 import pytest
 
-from conftest import connect
+from conftest import connect, db_today
 
 def demo_donor(conn):
     """An AB- donor near Dhaka Medical College with no donation on record (so the 90-day tests start clean),
@@ -45,7 +45,7 @@ def test_donation_sets_next_eligible_date(conn):
     d = demo_donor(conn)
     conn.execute("INSERT INTO donation (donor_id, donated_on, source) VALUES (%s, current_date - 10, 'self_reported')", (d,))
     nxt = conn.execute("SELECT next_eligible_date FROM donor WHERE user_id = %s", (d,)).fetchone()["next_eligible_date"]
-    assert nxt == date.today() - timedelta(days=10) + timedelta(days=90)
+    assert nxt == db_today(conn) - timedelta(days=10) + timedelta(days=90)
 
 
 def test_latest_donation_wins_when_several_are_inserted_together(conn):
@@ -53,7 +53,7 @@ def test_latest_donation_wins_when_several_are_inserted_together(conn):
     conn.execute("""INSERT INTO donation (donor_id, donated_on, source) VALUES
                     (%s, current_date - 200, 'self_reported'), (%s, current_date - 5, 'self_reported')""", (d, d))
     nxt = conn.execute("SELECT next_eligible_date FROM donor WHERE user_id = %s", (d,)).fetchone()["next_eligible_date"]
-    assert nxt == date.today() + timedelta(days=85)
+    assert nxt == db_today(conn) + timedelta(days=85)
 
 
 def test_donor_inside_90_days_cannot_be_alerted(conn):
@@ -205,7 +205,8 @@ GOOD_SLIP = ("DHAKA MEDICAL COLLEGE HOSPITAL\nDate: {d}\nBlood group: AB (-ve)\n
 ])
 def test_auto_check_slip(conn, text, status, failed):
     rid = new_request(conn, approve=False)
-    text = text.replace("{d}", date.today().strftime("%d/%m/%Y"))
+    # the slip reader checks "within the last 7 days", and the database is the one that decides
+    text = text.replace("{d}", db_today(conn).strftime("%d/%m/%Y"))
     row = conn.execute("SELECT c.* FROM blood_request r, auto_check_slip(r.slip_id, %s) c WHERE r.request_id = %s",
                        (text, rid)).fetchone()
     assert row["check_status"] == status
