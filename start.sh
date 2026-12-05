@@ -6,6 +6,7 @@
 #   bash /full/path/to/bloodrideBangladesh/start.sh check    the checks that decide if work is done
 #   bash /full/path/to/bloodrideBangladesh/start.sh status   what is running right now
 #   bash /full/path/to/bloodrideBangladesh/start.sh stop     stop the containers
+#   bash /full/path/to/bloodrideBangladesh/start.sh restart   stop and start again, same data
 #   bash /full/path/to/bloodrideBangladesh/start.sh test     the test suite only
 #
 # It finds the repository by itself, so the current folder never matters. Any AI agent should read
@@ -60,6 +61,11 @@ case "${1:-status}" in
       say "  sudo systemctl restart docker   (then run: bash $ROOT/start.sh stop)"
     fi
     ;;
+  restart)
+    "${COMPOSE[@]}" restart 2>/dev/null || say "restart refused: sudo systemctl restart docker, or sudo docker compose -f $ROOT/bloodride/docker-compose.yml --project-directory $ROOT/bloodride restart"
+    wait_healthy || exit 1
+    say "restarted; open $URL"
+    ;;
   rebuild)
     "${COMPOSE[@]}" down --remove-orphans 2>/dev/null || say "stop refused: sudo systemctl restart docker, then run rebuild again"
     MIGRATE_SEED="${MIGRATE_SEED:-1}" "${COMPOSE[@]}" up -d --build || exit 1
@@ -67,7 +73,8 @@ case "${1:-status}" in
     say "open $URL"
     ;;
   *)
-    sed -n '2,16p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    say "unknown action: ${1}"
+    sed -n '2,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
     exit 1
     ;;
 esac

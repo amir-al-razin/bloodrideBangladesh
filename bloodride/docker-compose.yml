@@ -7,6 +7,7 @@
 # For daily development use ./run.sh instead: bind-mounted hot reload is faster than a container.
 services:
   db:
+    restart: unless-stopped
     image: postgis/postgis:16-3.4
     environment:
       POSTGRES_HOST_AUTH_METHOD: trust
@@ -23,6 +24,7 @@ services:
       retries: 20
 
   api:
+    restart: unless-stopped
     build:
       context: .
       dockerfile: Dockerfile.api
@@ -32,6 +34,7 @@ services:
       MIGRATE_SEED: ${MIGRATE_SEED:-0}
     depends_on:
       db:
+    restart: unless-stopped
         condition: service_healthy
     ports:
       - "8000:8000"
@@ -39,6 +42,7 @@ services:
       - uploads:/app/backend/uploads
 
   web:
+    restart: unless-stopped
     build:
       context: .
       dockerfile: Dockerfile.web
@@ -48,6 +52,7 @@ services:
       API_ORIGIN: http://api:8000      # and again at run time, for anything read late
     depends_on:
       api:
+    restart: unless-stopped
         condition: service_healthy
     ports:
       - "3000:3000"

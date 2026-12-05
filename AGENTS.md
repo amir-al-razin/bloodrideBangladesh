@@ -69,6 +69,20 @@ docs/                  API.md (generated), TEAM.md, DECISIONS.md, packages.json
 One entry point, from any terminal, in any folder. It finds the repository itself, so there is no
 folder to be in and no `cd` to get wrong:
 
+If this machine has the helper installed (`ln -s /path/to/bloodrideBangladesh/start.sh ~/.local/bin/bloodride`),
+the same thing is:
+
+```bash
+bloodride demo        # containers, sample data
+bloodride dev         # development, reloads
+bloodride check 4     # the checks for package 4
+bloodride status      # is it up, and does it answer
+bloodride restart     # when the API has stopped answering
+```
+
+The long form always works, and the action always follows the script name. `demo` on its own is not a
+command, and `command not found: demo` means the script name was lost in the paste:
+
 ```bash
 bash /path/to/bloodrideBangladesh/start.sh demo      # the demo in containers, sample data, ~3 min first run
 bash /path/to/bloodrideBangladesh/start.sh dev       # daily development, reloads as you edit
