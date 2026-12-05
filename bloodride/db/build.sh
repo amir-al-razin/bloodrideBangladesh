@@ -11,6 +11,7 @@
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")" && pwd)
 DB=${1:-bloodride}
+SEED=${2:-seed}   # pass --no-seed to leave the database empty
 . "$ROOT/../scripts/db_env.sh"
 psql_() { psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB" -q -v ON_ERROR_STOP=1 "$@"; }
 
@@ -24,7 +25,7 @@ for m in $(ls "$ROOT/migrations"/*.sql 2>/dev/null | sort); do
   applied=$((applied + 1))
 done
 
-psql_ -f "$ROOT/seed.sql" > /dev/null
+[ "$SEED" = "--no-seed" ] || psql_ -f "$ROOT/seed.sql" > /dev/null
 
 psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB" -Atc "SELECT 'built: ' || (SELECT count(*) FROM donor) || ' donors, '
                               || (SELECT count(*) FROM hospital) || ' hospitals, '

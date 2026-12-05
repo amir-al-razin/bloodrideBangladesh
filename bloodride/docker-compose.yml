@@ -1,0 +1,55 @@
+# The whole system on one laptop: database, API, website. Two commands:
+#   MIGRATE_SEED=1 docker compose up --build     the demo: sample data and demo accounts
+#   docker compose up --build                    an empty database, for a pilot
+# Then http://localhost:3000
+#
+# This is for the lab demo, for a deploy, and for a teammate whose machine fights with Node or Python.
+# For daily development use ./run.sh instead: bind-mounted hot reload is faster than a container.
+services:
+  db:
+    image: postgis/postgis:16-3.4
+    environment:
+      POSTGRES_HOST_AUTH_METHOD: trust
+      POSTGRES_DB: bloodride
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "5434:5432"          # 5434, not 5433: the compose database must not collide with the one
+                             # ./run.sh creates, so both can exist on one laptop
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d bloodride"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    environment:
+      DATABASE_URL: postgresql://postgres@db:5432/bloodride
+      FRONTEND_URL: http://localhost:3000
+      MIGRATE_SEED: ${MIGRATE_SEED:-0}
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+    volumes:
+      - uploads:/app/backend/uploads
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+    environment:
+      API_ORIGIN: http://api:8000      # the rewrite target inside the compose network
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "3000:3000"
+
+volumes:
+  pgdata:
+  uploads:

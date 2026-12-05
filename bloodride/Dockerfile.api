@@ -1,0 +1,34 @@
+# The API, on its own. Same Python as the team uses locally, no version arguments on lab day.
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1
+WORKDIR /app
+
+# psql is needed by the migrate step; tesseract is optional (the slip reader is off without it)
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends postgresql-client \
+ && rm -rf /var/lib/apt/lists/*
+
+COPY backend/requirements.txt ./requirements.txt
+RUN pip install -r requirements.txt
+
+COPY backend/ ./backend/
+COPY db/ ./db/
+COPY scripts/db_env.sh scripts/migrate.sh ./scripts/
+
+# never run as root, and never bake a secret into an image: .env comes from the environment
+# the uploads directory must exist in the image with the right owner: a fresh named volume copies the
+# ownership of the directory it mounts over. Without this, the API runs as 10001 and cannot write a slip.
+RUN useradd --create-home --uid 10001 bloodride \
+ && mkdir -p /app/backend/uploads \
+ && chown -R bloodride:bloodride /app
+USER bloodride
+
+ENV PGHOST=db PGPORT=5432 PGUSER=postgres HOST=0.0.0.0 PORT=8000
+EXPOSE 8000
+HEALTHCHECK --interval=10s --timeout=5s --start-period=25s --retries=6 \
+  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"
+
+WORKDIR /app/backend
+# migrate first, then serve: a container that starts against an unmigrated database is a trap
+CMD ["sh", "-c", "bash /app/scripts/migrate.sh bloodride && exec python run.py"]

@@ -66,9 +66,11 @@ docs/                  API.md (generated), TEAM.md, DECISIONS.md, packages.json
 
 ## Commands
 
+Two ways to run it, and which one to use is not a matter of taste:
+
 ```bash
 cd bloodride
-./run.sh                      # database (Docker), API :8000, website :3000
+./run.sh                      # daily development: database in Docker, API :8000, website :3000
 bash scripts/test.sh          # 75 rules, throwaway database, ~3 s
 bash scripts/phase1_flow.sh   # the whole journey through the real API (20 checks)
 bash scripts/web_check.sh     # every page in a real browser, fails on a console error
@@ -80,6 +82,17 @@ bash scripts/demo_state.sh    # four requests stopped at four stages, so screens
 Demo accounts all use the password shown: donor `01800000001` / `bloodride123`, seeded donors
 `0171…` / `sprint2-login`, staff `01500000001` / `bloodride123`, rider `0190000000{1..6}` /
 `sprint2-login`, ops `01700000000` / `bloodride123`, leader `01750000001` / `bloodride123`.
+
+The whole system in containers, for a demo, a deploy, or a machine that fights with Node or Python:
+
+```bash
+cd bloodride
+MIGRATE_SEED=1 docker compose up --build -d    # demo data; drop MIGRATE_SEED for an empty database
+docker compose down
+```
+
+Read `docs/DOCKER.md` first. The database is on 5434 there, never 5433, and the API container applies
+migrations before it serves.
 
 Android: `cd bloodride/mobile && ./gradlew :app:assembleDonorRelease :app:assembleRiderRelease
 -PapiBase=http://127.0.0.1:8000` after `adb reverse tcp:8000 tcp:8000` for a phone.

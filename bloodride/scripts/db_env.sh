@@ -8,7 +8,7 @@ unset PGHOST PGPORT PGUSER PGDATABASE
 
 ENVFILE="$BLOODRIDE_ROOT/backend/.env"
 [ -f "$ENVFILE" ] || ENVFILE="$BLOODRIDE_ROOT/backend/.env.example"
-DB_URL=${TEST_BASE_URL:-$(sed -n 's/^DATABASE_URL=//p' "$ENVFILE" | head -1)}
+DB_URL=${DATABASE_URL:-${TEST_BASE_URL:-$(sed -n 's/^DATABASE_URL=//p' "$ENVFILE" | head -1)}}
 DB_URL=${DB_URL:-postgresql://postgres@localhost:5433/bloodride}
 
 rest=${DB_URL#*://}

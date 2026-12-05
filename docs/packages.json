@@ -81,6 +81,9 @@
     ".github/**",
     "course/**",
     "bloodride/db/migrations/**",
-    "bloodride/backend/tests/**"
+    "bloodride/backend/tests/**",
+    "bloodride/docker-compose.yml",
+    "bloodride/Dockerfile.api",
+    "bloodride/Dockerfile.web"
   ]
 }
