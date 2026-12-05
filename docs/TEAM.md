@@ -42,6 +42,7 @@ Every day, before you start: `git pull && bash scripts/reset.sh`.
 | `bash scripts/demo_state.sh` | four requests stopped at four stages, so screens have data |
 | `bash scripts/reset.sh` | rebuild the dev database + demo state |
 | `bash scripts/explain.sh` | index before/after, for the report |
+| `bash scripts/contract_check.sh` | the JSON each screen depends on still has its keys |
 
 ## The five packages
 

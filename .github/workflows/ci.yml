@@ -7,6 +7,32 @@ on:
   pull_request:
 
 jobs:
+  ownership:
+    # Six people, each with an AI, will all edit a shared file "just quickly" unless something red
+    # says no. This reads the package from the pull request body and fails on any file out of bounds.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: which package is this?
+        id: package
+        env:
+          BODY: ${{ github.event.pull_request.body }}
+        run: |
+          number=$(printf '%s' "$BODY" | grep -oE 'Work package: *[0-9]+' | grep -oE '[0-9]+' | head -1)
+          if [ -z "$number" ]; then
+            echo "::error::Write 'Work package: N' in the pull request body (see docs/TEAM.md)."
+            exit 1
+          fi
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+      - name: is every changed file inside that package?
+        run: python3 bloodride/scripts/check_ownership.py --package "${{ steps.package.outputs.number }}" --files-from-git main
+
   database-and-api:
     runs-on: ubuntu-latest
     services:
@@ -34,6 +60,15 @@ jobs:
         run: pip install -r bloodride/backend/requirements.txt
       - name: build a throwaway database and run every test
         run: bash bloodride/scripts/test.sh
+      - name: the JSON contracts every screen reads
+        run: |
+          cd bloodride/backend
+          TEST_DATABASE_URL=$TEST_BASE_URL nohup python3 run.py > /tmp/api.log 2>&1 &
+          for _ in $(seq 1 30); do
+            curl -sS --max-time 2 -o /dev/null http://localhost:8000/api/health && break
+            sleep 1
+          done
+          cd .. && CONTRACT_API=http://localhost:8000 bash scripts/contract_check.sh
 
   website:
     runs-on: ubuntu-latest

@@ -1,0 +1,62 @@
+{
+  "_readme": "One entry per work package. The CI ownership check fails a pull request that touches a file outside its package, so this file is the map everyone works from. Change it in its own pull request, with a reason, and say so in the group.",
+  "packages": {
+    "1": {
+      "owner": "database and rules",
+      "allowed": [
+        "bloodride/db/**",
+        "docs/DECISIONS.md"
+      ]
+    },
+    "2": {
+      "owner": "hospital side",
+      "allowed": [
+        "bloodride/backend/app/routes/staff.py",
+        "bloodride/frontend/app/staff/**"
+      ]
+    },
+    "3": {
+      "owner": "rider",
+      "allowed": [
+        "bloodride/backend/app/routes/rider.py",
+        "bloodride/frontend/app/rider/**",
+        "bloodride/mobile/app/src/main/java/bd/bloodride/app/ui/RiderApp.kt",
+        "bloodride/mobile/app/src/main/java/bd/bloodride/app/data/Location.kt"
+      ]
+    },
+    "4": {
+      "owner": "donor",
+      "allowed": [
+        "bloodride/backend/app/routes/alerts.py",
+        "bloodride/backend/app/routes/donors.py",
+        "bloodride/frontend/app/donor/**",
+        "bloodride/frontend/app/alert/**",
+        "bloodride/mobile/app/src/main/java/bd/bloodride/app/ui/DonorApp.kt"
+      ]
+    },
+    "5": {
+      "owner": "family, ops and quality",
+      "allowed": [
+        "bloodride/backend/app/routes/track.py",
+        "bloodride/backend/app/routes/ops.py",
+        "bloodride/backend/app/routes/leader.py",
+        "bloodride/frontend/app/track/**",
+        "bloodride/frontend/app/ops/**",
+        "bloodride/frontend/app/certificate/**",
+        "bloodride/frontend/app/leader/**",
+        "bloodride/scripts/**",
+        "bloodride/backend/tests/**"
+      ]
+    }
+  },
+  "shared_always_allowed": [
+    "docs/**",
+    "bloodride/README.md",
+    "bloodride/mobile/README.md",
+    "README.md",
+    "PROJECT.md",
+    "PLAN_PHASE1.md",
+    ".github/**",
+    "course/**"
+  ]
+}

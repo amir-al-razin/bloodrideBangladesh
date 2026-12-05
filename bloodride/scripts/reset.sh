@@ -4,8 +4,9 @@
 # built before your change is a database of lies. (learned the hard way, twice)
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-psql_() { psql -h localhost -p 5433 -U postgres "$@"; }
+. "$ROOT/scripts/db_env.sh"
+psql_() { psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" "$@"; }
 psql_ -d postgres -qc "DROP DATABASE IF EXISTS bloodride WITH (FORCE)" -c "CREATE DATABASE bloodride"
-psql_ -d bloodride -q -v ON_ERROR_STOP=1 -f "$ROOT/db/build.sql" | tail -1
+bash "$ROOT/db/build.sh" bloodride
 [ "${1:-}" = "--empty" ] || bash "$ROOT/scripts/demo_state.sh" | tail -3
 echo "dev database rebuilt"

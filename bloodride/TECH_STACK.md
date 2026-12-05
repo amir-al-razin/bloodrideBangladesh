@@ -20,7 +20,7 @@
 
 ```
 bloodride/
-├── db/          schema.sql, triggers.sql, routines.sql, views.sql, seed.sql, build.sql
+├── db/          schema.sql, triggers.sql, routines.sql, views.sql, seed.sql, migrations/, build.sh
 ├── backend/     FastAPI app (app/), tests/, requirements.txt, .env.example
 ├── frontend/    Next.js app
 └── scripts/     database setup helpers

@@ -14,20 +14,7 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 TEST_DB=${TEST_DB:-bloodride_test}
 
-unset PGHOST PGPORT PGUSER PGDATABASE   # keep PGPASSWORD: CI passes it
-
-# .env is a secret and is never committed; a teammate who just cloned has only .env.example.
-ENVFILE="$ROOT/backend/.env"
-[ -f "$ENVFILE" ] || ENVFILE="$ROOT/backend/.env.example"
-URL=${TEST_BASE_URL:-$(sed -n 's/^DATABASE_URL=//p' "$ENVFILE" | head -1)}
-URL=${URL:-postgresql://postgres@localhost:5433/bloodride}
-rest=${URL#*://}
-DB_USER=${rest%%@*}
-rest=${rest#*@}
-HOSTPORT=${rest%%/*}
-DB_HOST=${HOSTPORT%%:*}
-DB_PORT=${HOSTPORT##*:}
-[ "$DB_PORT" = "$HOSTPORT" ] && DB_PORT=5432
+. "$ROOT/scripts/db_env.sh"
 
 psql_() { psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -v ON_ERROR_STOP=1 "$@"; }
 
@@ -38,7 +25,7 @@ fi
 
 psql_ -d postgres -qc "DROP DATABASE IF EXISTS $TEST_DB WITH (FORCE)" \
                      -c "CREATE DATABASE $TEST_DB"
-psql_ -d "$TEST_DB" -q -f "$ROOT/db/build.sql" > /dev/null
+bash "$ROOT/db/build.sh" "$TEST_DB" > /dev/null
 
 cd "$ROOT/backend"
 PY=.venv/bin/python

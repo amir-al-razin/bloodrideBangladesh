@@ -19,7 +19,7 @@ for _ in $(seq 1 30); do pg_isready -q -d postgres && break; sleep 1; done
 if [ "$KEEP" != "--keep" ] || ! psql -d postgres -Atc "SELECT 1 FROM pg_database WHERE datname='bloodride'" | grep -q 1; then
   echo "fresh database with sample data"
   psql -d postgres -qc "DROP DATABASE IF EXISTS bloodride WITH (FORCE)" -c "CREATE DATABASE bloodride"
-  psql -d bloodride -q -v ON_ERROR_STOP=1 -f "$ROOT/db/build.sql" | tail -1
+  bash "$ROOT/db/build.sh" bloodride
   rm -rf "$ROOT/backend/uploads"
 fi
 
