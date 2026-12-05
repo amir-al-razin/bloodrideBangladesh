@@ -44,7 +44,7 @@
       ]
     },
     "5": {
-      "owner": "family, ops and quality",
+      "owner": "family, ops and leader console",
       "allowed": [
         "bloodride/backend/app/routes/track.py",
         "bloodride/backend/app/routes/ops.py",
