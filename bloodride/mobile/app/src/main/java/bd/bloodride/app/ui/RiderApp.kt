@@ -23,6 +23,8 @@ import java.util.Locale
 /** The rider's app, built for one thumb, standing next to a bike. One action per screen. */
 
 private const val POLL_SECONDS = 15
+private fun JSONObject.txt(key: String): String = optString(key, "").let { if (it == "null") "" else it }
+
 private fun clock(): String = SimpleDateFormat("HH:mm:ss", Locale.UK).format(Date())
 
 @Composable
@@ -116,7 +118,7 @@ private fun RiderHome(onSignOut: () -> Unit, onOpen: (Int) -> Unit) {
             for (i in 0 until active.length()) {
                 val t = active.getJSONObject(i)
                 val status = t.optString("status")
-                val pickedUp = t.optString("pickup_at").let { it != "null" && it.isNotBlank() }
+                val pickedUp = t.txt("pickup_at").isNotBlank()
                 Card {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Pill(t.optString("blood_group"), Red, Color.White)
@@ -249,13 +251,13 @@ private fun TripScreen(missionId: Int, onBack: () -> Unit) {
     if (trip == null) { Centered(text = if (error == null) "Opening the trip" else error!!); return }
 
     val status = trip.optString("status")
-    val pickedUp = trip.optString("pickup_at").let { it != "null" && it.isNotBlank() }
-    val checked = trip.optString("checklist_at").let { it != "null" && it.isNotBlank() }
+    val pickedUp = trip.txt("pickup_at").isNotBlank()
+    val checked = trip.txt("checklist_at").isNotBlank()
     val restLeft = trip.optInt("rest_minutes_left", 0)
-    val hLat = trip.optString("lat").toDoubleOrNull()
-    val hLng = trip.optString("lng").toDoubleOrNull()
-    val myLat = trip.optString("rider_lat").toDoubleOrNull()
-    val myLng = trip.optString("rider_lng").toDoubleOrNull()
+    val hLat = trip.txt("lat").toDoubleOrNull()
+    val hLng = trip.txt("lng").toDoubleOrNull()
+    val myLat = trip.txt("rider_lat").toDoubleOrNull()
+    val myLng = trip.txt("rider_lng").toDoubleOrNull()
 
     Page {
         TextButton(onClick = onBack, contentPadding = PaddingValues(0.dp)) {

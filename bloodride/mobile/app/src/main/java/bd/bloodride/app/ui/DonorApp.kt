@@ -24,6 +24,9 @@ import java.util.Locale
 
 private const val POLL_SECONDS = 15
 
+/** JSON gives us the four letters 'null' as a string when a column is empty; treat it as empty. */
+private fun JSONObject.txt(key: String): String = optString(key, "").let { if (it == "null") "" else it }
+
 private fun clock(): String = SimpleDateFormat("HH:mm:ss", Locale.UK).format(Date())
 
 @Composable
@@ -384,7 +387,7 @@ private fun AlertScreen(requestId: Int, onBack: () -> Unit) {
         if (accepted) {
             val steps = when (status) {
                 "reserved" -> 0
-                "en_route" -> if (data.optString("pickup_at") == "null" || data.optString("pickup_at").isBlank()) 1 else 2
+                "en_route" -> if (data.txt("pickup_at").isBlank()) 1 else 2
                 "at_hospital" -> 3
                 "resting" -> 4
                 "returning" -> 5
@@ -393,7 +396,7 @@ private fun AlertScreen(requestId: Int, onBack: () -> Unit) {
             }
             Card {
                 Text("Where this is up to", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                JourneyStep("A rider is assigned", if (data.optString("rider_card").isNotBlank()) data.optString("rider_card") else "We are finding one", if (steps > 0) "done" else "now")
+                JourneyStep("A rider is assigned", data.txt("rider_card").ifBlank { "We are finding one for you" }, if (steps > 0) "done" else "now")
                 JourneyStep("They collect you", "You give them four digits before you get on", if (steps > 1) "done" else if (steps == 1) "now" else "todo")
                 JourneyStep("You arrive and donate", "Show the counter the code below", if (steps > 3) "done" else if (steps >= 2) "now" else "todo")
                 JourneyStep("Twenty minutes of rest", "Juice, biscuits, and a chair", if (steps > 4) "done" else if (steps == 4) "now" else "todo")
@@ -401,7 +404,7 @@ private fun AlertScreen(requestId: Int, onBack: () -> Unit) {
             }
 
             if (steps in 2..3) {
-                BigCode("Show this at the blood bank counter", data.optString("arrival_code"))
+                BigCode("Show this at the blood bank counter", data.txt("arrival_code"))
                 Text(
                     "The counter types it in, and that is how the hospital knows you are the donor we promised.",
                     color = Grey, fontSize = 12.sp
@@ -425,10 +428,10 @@ private fun AlertScreen(requestId: Int, onBack: () -> Unit) {
             }
 
             // ---- the map: the blood bank, and the rider while their phone has a position
-            val hLat = data.optString("hospital_lat").toDoubleOrNull()
-            val hLng = data.optString("hospital_lng").toDoubleOrNull()
-            val rLat = data.optString("rider_lat").toDoubleOrNull()
-            val rLng = data.optString("rider_lng").toDoubleOrNull()
+            val hLat = data.txt("hospital_lat").toDoubleOrNull()
+            val hLng = data.txt("hospital_lng").toDoubleOrNull()
+            val rLat = data.txt("rider_lat").toDoubleOrNull()
+            val rLng = data.txt("rider_lng").toDoubleOrNull()
             if (status != "completed" && hLat != null && hLng != null) {
                 Section(
                     "The map",
@@ -438,8 +441,8 @@ private fun AlertScreen(requestId: Int, onBack: () -> Unit) {
                 MapView(hLat, hLng, rLat, rLng, riderLabel = "Your rider")
             }
 
-            if (data.optString("return_fare").let { it != "null" && it.isNotBlank() }) {
-                Text("The ride home is booked: Tk ${data.optString("return_fare")}, paid by the family. You pay nothing.",
+            if (data.txt("return_fare").isNotBlank()) {
+                Text("The ride home is booked: Tk ${data.txt("return_fare")}, paid by the family. You pay nothing.",
                     color = Grey, fontSize = 12.sp)
             }
         }

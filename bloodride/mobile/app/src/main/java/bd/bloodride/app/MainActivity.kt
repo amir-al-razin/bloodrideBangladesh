@@ -52,7 +52,12 @@ class MainActivity : ComponentActivity() {
         var startAt: String? = null
         if (BuildConfig.VERIFY_HOOKS) {
             intent.getStringExtra("br_phone")?.let { phone ->
-                intent.getStringExtra("br_password")?.let { pw -> runCatching { Api.signIn(phone, pw) } }
+                intent.getStringExtra("br_password")?.let { pw ->
+                    // off the main thread, and waited for: HttpURLConnection refuses to run on main
+                    val job = Thread { runCatching { Api.signIn(phone, pw) } }
+                    job.start()
+                    job.join(5000)
+                }
             }
             startAt = intent.getStringExtra("br_open")
         }
