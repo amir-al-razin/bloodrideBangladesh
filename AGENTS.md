@@ -83,16 +83,22 @@ Demo accounts all use the password shown: donor `01800000001` / `bloodride123`, 
 `0171…` / `sprint2-login`, staff `01500000001` / `bloodride123`, rider `0190000000{1..6}` /
 `sprint2-login`, ops `01700000000` / `bloodride123`, leader `01750000001` / `bloodride123`.
 
-The whole system in containers, for a demo, a deploy, or a machine that fights with Node or Python:
+The whole system in containers, for a demo, a deploy, or a machine that fights with Node or Python.
+**Run these from the repository root, the folder that contains `README.md` and `bloodride/`.** If
+`cd bloodride` says "No such file or directory", you are in the wrong folder: `pwd` and check, do not
+guess.
 
 ```bash
 cd bloodride
 MIGRATE_SEED=1 docker compose up --build -d    # demo data; drop MIGRATE_SEED for an empty database
-docker compose down
+docker compose ps                              # wait for three times "(healthy)"
+curl --max-time 3 http://localhost:8000/api/health
+docker compose down                            # stop; add -v to throw the data away
 ```
 
-Read `docs/DOCKER.md` first. The database is on 5434 there, never 5433, and the API container applies
-migrations before it serves.
+If `docker compose down` answers `permission denied`, the host daemon is stuck, not the project:
+`sudo systemctl restart docker`, then bring it up again. Read `docs/DOCKER.md` before your first run.
+The database is on 5434 there, never 5433, and the API container applies migrations before it serves.
 
 Android: `cd bloodride/mobile && ./gradlew :app:assembleDonorRelease :app:assembleRiderRelease
 -PapiBase=http://127.0.0.1:8000` after `adb reverse tcp:8000 tcp:8000` for a phone.

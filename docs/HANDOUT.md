@@ -6,12 +6,30 @@ This is the message to paste into the lab group. Instructions only.
 
 The repository is `github.com/amir-al-razin/bloodrideBangladesh`. Everything below happens there.
 
-**Two files to read first, in this order.** `AGENTS.md` at the top of the repository, then
+**Start with `docs/START_HERE.md`** if the setup commands below give you trouble. Otherwise, two files to read first, in this order. `AGENTS.md` at the top of the repository, then
 `docs/TEAM.md`. They say what the system is, what we never do, how to run it and who owns each file. Your
 AI assistant reads them too, and they win over anything either of you decides in chat.
 
-**Setup, once.** Clone the repository, then `cd bloodride && ./run.sh`. That starts the database, the
-server and the website. Open `http://localhost:3000`. Demo logins are in `AGENTS.md`.
+**Setup, once.** Two ways, pick one. If you just want to see it and press buttons, use Docker. If you are
+going to change the code, use the second, because it reloads as you edit.
+
+```bash
+git clone git@github.com:amir-al-razin/bloodrideBangladesh.git
+cd bloodrideBangladesh                      # the repository root: it contains README.md and bloodride/
+```
+Then either, from that folder:
+
+```bash
+cd bloodride && MIGRATE_SEED=1 docker compose up --build -d    # about three minutes the first time
+```
+or:
+
+```bash
+cd bloodride && ./run.sh
+```
+
+Both end at `http://localhost:3000`. If `cd bloodride` says "No such file or directory", you are not in the
+repository root: `pwd`, and clone again if needed. Demo logins are in `AGENTS.md`.
 
 **Before you start work each day.** `git pull`, then `bash scripts/reset.sh`.
 
