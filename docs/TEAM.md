@@ -46,17 +46,30 @@ Every day, before you start: `git pull && bash scripts/reset.sh`.
 
 ## The five packages
 
-### 1. Database and rules - owner: one person, nobody else edits `db/`
-**Files:** `bloodride/db/*.sql`, `docs/DECISIONS.md`
-**You are the bottleneck on purpose.** Every feature needs the schema, so this person reviews every
-`db/` change and merges it. Keep the rules in SQL, not in Python.
+### 1. The database is shared; one person holds the review duty (rotates each slice)
+**Nobody owns the schema, because everybody needs it.** Each feature owner writes the SQL for their own
+feature, because they are the one who understands it. Two things make that safe instead of chaotic:
 
-First tasks:
-- Numbered migrations, so a schema change no longer means "rebuild everything". Until then, announce
-  every merge that touches `db/`.
-- Add a test for every rule that has none: the quarterly health re-check, `book_car` on a mission that
-  already has a rider, a second `arrival_at_counter` on the same mission.
-- Make the seed produce the same rows twice (it uses `setseed`, prove it with a diff of two builds).
+- **`db/migrations/` is open to everyone.** A change is a new numbered file, never an edit to a shared
+  one. Two people can add a migration on the same day and neither blocks the other.
+- **The baseline files are frozen**: `schema.sql`, `triggers.sql`, `routines.sql`, `views.sql`,
+  `roles.sql`, `seed.sql`. Changing one means the pull request body says `Baseline change: <why>`, and
+  the rotating SQL reviewer approves it. CI fails otherwise.
+
+The rotating reviewer holds this duty **for one slice only, alongside their own feature**, then hands it
+on. Their job is four questions, not writing anyone's SQL:
+
+1. Does this contradict a decision in `docs/DECISIONS.md`? (no numbers shown, no reason typed, no money
+   to a donor, no automatic approval)
+2. Is the rule enforced in the database, or did it slip into Python?
+3. Is there a test that fails if this rule is deleted?
+4. Does it lock the row it has to lock, and does it write an audit row where one is owed?
+
+First tasks (for whoever holds the duty this slice):
+- Move the next three rule changes into migrations as worked examples for the others.
+- Add a test for every rule that has none: the quarterly re-check, a second arrival on one mission,
+  `book_car` on a mission that already has a rider.
+- Make the seed produce identical rows twice (`setseed` is there; prove it by diffing two builds).
 
 ### 2. Hospital side - owner: staff page + counter
 **Files:** `backend/app/routes/staff.py`, `frontend/app/staff/`

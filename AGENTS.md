@@ -47,6 +47,10 @@ docs/                  API.md (generated), TEAM.md, DECISIONS.md, packages.json
   `scripts/check_ownership.py` and fails the pull request if your diff touches another package's files.
 - **Changing the database means adding a migration.** `bloodride/db/migrations/NNNN_name.sql`. Never
   edit a migration that has been applied anywhere. Record yourself in `schema_version` at the end.
+  `scripts/check_migrations.py` enforces the naming, the numbering and that self-recording.
+- **The baseline SQL files are frozen** (`schema.sql`, `triggers.sql`, `routines.sql`, `views.sql`,
+  `roles.sql`, `seed.sql`). A feature's SQL goes in a migration. If the baseline genuinely must change,
+  say `Baseline change: <why>` in the pull request; CI fails otherwise.
 - **Changing a payload means running `bash scripts/contract_check.sh`.** It asserts the keys each
   screen reads, and the two promises written as negative contracts (no tracking token echoed back, no
   phone on the family page).

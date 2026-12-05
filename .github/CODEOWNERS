@@ -4,8 +4,14 @@
 # REPLACE the placeholders with the GitHub handles of the six team members before the first PR.
 # Until then everything routes to Amir so nothing is left unreviewed.
 
-# ---- package 1: the database and the rules (SERIALIZED: one owner, everyone else opens an issue)
-/bloodride/db/                      @amir-al-razin
+# ---- package 1: the FROZEN baseline only. db/migrations/ is shared: anyone may add a numbered file.
+/bloodride/db/schema.sql            @amir-al-razin
+/bloodride/db/routines.sql          @amir-al-razin
+/bloodride/db/triggers.sql          @amir-al-razin
+/bloodride/db/views.sql             @amir-al-razin
+/bloodride/db/roles.sql             @amir-al-razin
+/bloodride/db/seed.sql              @amir-al-razin
+/bloodride/db/build.sh              @amir-al-razin
 /docs/DECISIONS.md                  @amir-al-razin
 
 # ---- package 2: the hospital side (approvals, the counter)
@@ -35,7 +41,7 @@
 
 # ---- package 6: test and release (the adversarial one)
 /bloodride/scripts/                         @amir-al-razin
-/bloodride/backend/tests/                   @amir-al-razin
+/bloodride/backend/tests/conftest.py        @amir-al-razin
 /AGENTS.md                                  @amir-al-razin
 
 # ---- shared ground: nobody edits these alone, ask in the group first

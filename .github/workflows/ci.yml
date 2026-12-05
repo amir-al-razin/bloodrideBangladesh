@@ -32,6 +32,13 @@ jobs:
           echo "number=$number" >> "$GITHUB_OUTPUT"
       - name: is every changed file inside that package?
         run: python3 bloodride/scripts/check_ownership.py --package "${{ steps.package.outputs.number }}" --files-from-git main
+      - name: is the SQL a migration, and is the baseline untouched?
+        env:
+          BODY: ${{ github.event.pull_request.body }}
+        run: |
+          declared=""
+          printf '%s' "$BODY" | grep -qiE 'baseline change: *\S' && declared="--baseline-declared"
+          python3 bloodride/scripts/check_migrations.py --base main $declared
 
   database-and-api:
     runs-on: ubuntu-latest
