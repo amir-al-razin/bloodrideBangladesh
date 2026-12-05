@@ -43,7 +43,17 @@ psql_ -d "$TEST_DB" -q -f "$ROOT/db/build.sql" > /dev/null
 cd "$ROOT/backend"
 PY=.venv/bin/python
 if [ ! -x "$PY" ]; then
-  PY=python3                        # CI installs the requirements into the runner's python
+  if python3 -c "import pytest" 2>/dev/null; then
+    PY=python3                      # CI installs the requirements into the runner's python
+  else
+    # a fresh clone has no environment yet: make one, the same way run.sh does, instead of failing
+    echo "== first run: creating backend/.venv"
+    if command -v uv >/dev/null; then
+      uv venv -q .venv && uv pip install -q --python .venv/bin/python -r requirements.txt
+    else
+      python3 -m venv .venv && .venv/bin/pip install -q -r requirements.txt
+    fi
+  fi
 fi
 
 echo "== $TEST_DB built from db/build.sql, running pytest"
