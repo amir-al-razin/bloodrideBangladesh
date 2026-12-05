@@ -1,7 +1,8 @@
 # Working in this repository as a team
 
-Six people, three jobs: three or four **builders** (one surface each), one **integrator** (merges, reviews
-SQL, runs the release), one **adversary** (breaks it on purpose). Nobody owns a file another person needs.
+Six people, three jobs: three **builders** (one surface each), one **integrator** (merges, reviews SQL,
+runs the release), one **adversary** (breaks it on purpose). A fourth builder surface is **optional** and
+sits frozen until the sixth member is back in two days. Nobody owns a file another person needs.
 
 ## The rules, in the order they will bite you
 
@@ -46,13 +47,39 @@ Every day, before you start: `git pull && bash scripts/reset.sh`.
 
 ## The shape of the team
 
-| Job | People | Answers for |
-|---|---|---|
-| **Builders** | three or four | one surface each: donor, rider, hospital side, family + ops. They write their own SQL as migrations and their own tests |
-| **Integrator** | one | merges every pull request, reviews every piece of SQL, runs the release, owns the demo state. The database has no other gate |
-| **Adversary** | one | breaks the app on purpose and turns each break into a check. Owns `scripts/`, `conftest.py`, `docs/BUGS.md` |
+| Job | People | Surface | Package |
+|---|---|---|---|
+| **Builder A** | 1 | Donor: app, alerts, health, limits, certificate | 4 |
+| **Builder B** | 1 | Rider: app, dispatch, trip, the map dot | 3 |
+| **Builder C** | 1 | Hospital side: approvals and the counter | 2 |
+| **Builder D** | *optional* | Family, ops and the leader console | 5, frozen |
+| **Integrator** | 1 | merges everything, reviews every piece of SQL, runs the release, holds the demo state | 1 |
+| **Adversary** | 1 | breaks it on purpose, one check per break, keeps `docs/BUGS.md` | 6 |
 
-Tight on people? Merge "hospital side" into "family + ops": they are the two ends of the same counter.
+### The optional fourth surface, until the sixth member is back
+
+Package 5 (family, ops, leader) has no owner for the next two days. It is **frozen**:
+
+- no new features there, because two of its four pages carry the promises a family sees;
+- the integrator may fix a bug there and says so in the pull request;
+- the adversary keeps it covered without touching it: `scripts/web_check.sh` walks those pages on every
+  run, and `contract_check.sh` asserts their payloads;
+- when the sixth member returns, they take package 5 and the `state` line disappears from
+  `docs/packages.json`. Nothing else changes.
+
+`check_ownership.py` refuses a pull request that claims package 5 while it has no owner:
+
+```
+package 5 has no owner yet: optional, unassigned until the sixth member returns
+  Frozen: no new features. The integrator may fix bugs here and must say so in the pull request.
+  A pull request here must be opened by the integrator until someone is assigned.
+```
+
+### The load is not equal, and that is fine
+
+Builder A and B each carry an app and a server side; C is web only. So C also takes the release
+rehearsal: on the day before a demo, C runs `reset.sh`, `phase1_flow.sh`, `web_check.sh` and drives the
+demo with the integrator. That is a real job and it fits the lightest surface.
 
 ### The integrator's four questions about every piece of SQL
 
@@ -91,6 +118,9 @@ Not running other people's tests. Their success is measured in things they broke
 > package.
 >
 > The integrator merges. Nobody else merges, including when the change is obviously fine.
+>
+> Package 5 (family, ops, leader) is frozen until the sixth member is back. If your task seems to need a
+> change there, tell the integrator instead of making it.
 
 ## The builder surfaces
 

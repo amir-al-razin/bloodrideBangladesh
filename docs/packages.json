@@ -53,7 +53,9 @@
         "bloodride/frontend/app/ops/**",
         "bloodride/frontend/app/certificate/**",
         "bloodride/frontend/app/leader/**"
-      ]
+      ],
+      "state": "optional, unassigned until the sixth member returns",
+      "while_unassigned": "Frozen: no new features. The integrator may fix bugs here and must say so in the pull request. The adversary keeps it covered with scripts/web_check.sh, which walks these pages every run."
     },
     "6": {
       "owner": "test and release",

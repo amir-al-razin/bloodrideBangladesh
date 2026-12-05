@@ -32,7 +32,8 @@
 /bloodride/frontend/app/alert/              @amir-al-razin
 /bloodride/mobile/app/src/main/java/bd/bloodride/app/ui/DonorApp.kt  @amir-al-razin
 
-# ---- package 5: family, ops, leader console
+# ---- package 5: family, ops, leader console. UNASSIGNED until the sixth member returns; frozen, and
+# only the integrator opens pull requests here (scripts/check_ownership.py enforces it)
 /bloodride/backend/app/routes/track.py      @amir-al-razin
 /bloodride/backend/app/routes/ops.py        @amir-al-razin
 /bloodride/frontend/app/track/              @amir-al-razin

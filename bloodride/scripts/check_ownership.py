@@ -54,6 +54,11 @@ def main() -> int:
         return 2
 
     package = packages[args.package]
+    if package.get("state", "").startswith("optional, unassigned"):
+        print(f"package {args.package} has no owner yet: {package['state']}")
+        print(f"  {package.get('while_unassigned', '')}")
+        print("  A pull request here must be opened by the integrator until someone is assigned.")
+        return 1
     files = args.files or changed_files(args.files_from_git)
     if not files:
         print("no files changed")
