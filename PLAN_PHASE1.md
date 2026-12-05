@@ -48,6 +48,7 @@ Still open: S2-3, S2-4, S6-5, S4-7 (a real map, rather than the watchdog list), 
 | SMS, Telegram, push to a physical phone | Needs https and a public server. Phase 2 |
 | OCR on the slip | Staff read every slip by eye anyway, that is the design |
 | More hospitals | One pilot hospital is the plan. `hospital_id` already generalises |
+| The marketing site, bloodridebd.com | A separate repository, live on Cloudflare, no database. Set aside on 5 Dec: nothing in this plan touches it |
 
 ## What the ride apps taught us, and what we refused
 

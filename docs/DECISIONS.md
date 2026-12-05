@@ -124,3 +124,11 @@ push feature that was already built would simply have stopped working.
 
 Restored, with a rule written into the file: the push handlers stay, and the cache never touches
 `/api/`. A cached alert is stale data, and on a shared phone it is someone else's request.
+
+## 2026-12-05 - The marketing site is set aside
+
+**Chosen:** `bloodridebd.com` and its repository stay exactly as they are. No work in this repository touches them.
+
+**Why:** it is a separate repository deployed by Cloudflare Pages straight from its own branch, it holds no database and no rules, and it is already live. The two projects share a typeface and a name, and nothing else. Pulling it into this monorepo would mean repointing a live deployment for no engineering gain, and merging it now, mid phase 1, would put marketing copy in the same tree as the schema the course marks.
+
+**What it means in practice:** no marketing work, no landing-page copy, no campaigns in this repository. If a screen here refers to the brand, it refers to the name, not to that site. Decided by the team on 5 December 2026.
