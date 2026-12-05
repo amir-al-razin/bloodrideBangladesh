@@ -16,7 +16,10 @@ TEST_DB=${TEST_DB:-bloodride_test}
 
 unset PGHOST PGPORT PGUSER PGDATABASE   # keep PGPASSWORD: CI passes it
 
-URL=${TEST_BASE_URL:-$(sed -n 's/^DATABASE_URL=//p' "$ROOT/backend/.env" | head -1)}
+# .env is a secret and is never committed; a teammate who just cloned has only .env.example.
+ENVFILE="$ROOT/backend/.env"
+[ -f "$ENVFILE" ] || ENVFILE="$ROOT/backend/.env.example"
+URL=${TEST_BASE_URL:-$(sed -n 's/^DATABASE_URL=//p' "$ENVFILE" | head -1)}
 URL=${URL:-postgresql://postgres@localhost:5433/bloodride}
 rest=${URL#*://}
 DB_USER=${rest%%@*}
