@@ -1,0 +1,92 @@
+Index evidence, 2026-12-05T09:46Z
+Database: bloodride_test   donors: 3002   requests: 300
+
+Both queries below run twice on identical rows, inside a transaction that is rolled back.
+The extra 50,000 donors and 20,000 requests exist only for the duration of the measurement.
+
+==================================================================
+1. Donors of one blood group within 5 km of a hospital, nearest first
+   Spatial search: ST_DWithin + ST_Distance (PostGIS, GiST index)
+==================================================================
+BEGIN
+
+INSERT 0 50000
+INSERT 0 50000
+ANALYZE
+rows: 53002
+-- WITH donor_home_gix
+Limit (actual time=32.310..32.372 rows=10 loops=1)
+  Buffers: shared hit=535
+  ->  Sort (actual time=32.306..32.335 rows=10 loops=1)
+        Sort Key: (st_distance(d.home_location, h.location, true))
+        Sort Method: top-N heapsort  Memory: 25kB
+        Buffers: shared hit=535
+        ->  Nested Loop (actual time=0.653..26.117 rows=3638 loops=1)
+              Buffers: shared hit=532
+              ->  Index Scan using hospital_pkey on hospital h (actual time=0.007..0.012 rows=1 loops=1)
+                    Index Cond: (hospital_id = 1)
+                    Buffers: shared hit=2
+              ->  Bitmap Heap Scan on donor d (actual time=0.624..10.339 rows=3638 loops=1)
+                    Filter: ((blood_group = 'AB-'::text) AND st_dwithin(home_location, h.location, '5000'::double precision, true))
+                    Rows Removed by Filter: 1559
+                    Heap Blocks: exact=444
+                    Buffers: shared hit=530
+                    ->  Bitmap Index Scan on donor_home_gix (actual time=0.554..0.556 rows=5197 loops=1)
+                          Index Cond: (home_location && _st_expand(h.location, '5000'::double precision))
+                          Buffers: shared hit=86
+Planning:
+  Buffers: shared hit=68
+Planning Time: 0.562 ms
+Execution Time: 32.465 ms
+DROP INDEX
+-- WITHOUT donor_home_gix (dropped inside this transaction only)
+Limit (actual time=407.659..407.719 rows=10 loops=1)
+  Buffers: shared hit=445
+  ->  Sort (actual time=230.088..230.114 rows=10 loops=1)
+        Sort Key: (st_distance(d.home_location, h.location, true))
+        Sort Method: top-N heapsort  Memory: 25kB
+        Buffers: shared hit=445
+        ->  Nested Loop (actual time=0.186..223.898 rows=3638 loops=1)
+              Join Filter: st_dwithin(d.home_location, h.location, '5000'::double precision, true)
+              Rows Removed by Join Filter: 46398
+              Buffers: shared hit=445
+              ->  Seq Scan on hospital h (actual time=0.033..0.038 rows=1 loops=1)
+                    Filter: (hospital_id = 1)
+                    Rows Removed by Filter: 2
+                    Buffers: shared hit=1
+              ->  Seq Scan on donor d (actual time=0.018..87.306 rows=50036 loops=1)
+                    Filter: (blood_group = 'AB-'::text)
+                    Rows Removed by Filter: 2966
+                    Buffers: shared hit=444
+Planning:
+  Buffers: shared hit=8
+Planning Time: 0.153 ms
+Execution Time: 543.047 ms
+ROLLBACK
+
+==================================================================
+2. The staff queue: requests still waiting for approval, oldest first
+   B-tree index on (status, created_at)
+==================================================================
+BEGIN
+
+INSERT 0 20000
+INSERT 0 20000
+ANALYZE
+rows: 20300
+-- WITH blood_request_state_idx
+Index Scan using blood_request_state_idx on blood_request (actual time=0.010..0.011 rows=0 loops=1)
+  Index Cond: (status = 'open'::text)
+Planning Time: 0.088 ms
+Execution Time: 0.025 ms
+DROP INDEX
+-- WITHOUT blood_request_state_idx
+Sort (actual time=1.380..1.384 rows=0 loops=1)
+  Sort Key: created_at
+  Sort Method: quicksort  Memory: 25kB
+  ->  Seq Scan on blood_request (actual time=1.374..1.376 rows=0 loops=1)
+        Filter: (status = 'open'::text)
+        Rows Removed by Filter: 20300
+Planning Time: 0.045 ms
+Execution Time: 1.398 ms
+ROLLBACK
