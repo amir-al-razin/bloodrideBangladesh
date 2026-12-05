@@ -51,6 +51,9 @@ That is also how you update a live pilot: deploy the new image, and the migratio
   clear it with `sudo systemctl restart docker` (or run the compose command with `sudo`), then bring the
   stack up again. It is a host problem, not a project problem.
 - **Do not publish 5433** for the compose database. See above.
+- **`API_ORIGIN` is a build argument, not only an environment variable.** Next compiles the `/api` rewrite
+  into the build, so a container built without it proxies every call to `127.0.0.1:8000`, which inside the
+  container is nothing. The symptom is a 500 on every API call while the API itself is healthy.
 
 ## What is verified
 

@@ -10,7 +10,8 @@
 # the family and the donor exchange a masked message. Numbers are never printed, because there are none.
 set -euo pipefail
 API=${API_URL:-http://localhost:8000}
-DB="psql -h localhost -p 5433 -U postgres -d bloodride -At"
+. "$(dirname "$0")/db_env.sh"
+DB="psql -h $DB_HOST -p $DB_PORT -U $DB_USER -d bloodride -At"
 JAR=$(mktemp -d)
 trap 'rm -rf "$JAR"' EXIT
 

@@ -12,7 +12,8 @@
 # It is safe to run more than once: every request it makes is new. It never deletes anything.
 set -euo pipefail
 API=${API_URL:-http://localhost:8000}
-DB="psql -h localhost -p 5433 -U postgres -d bloodride -At"
+. "$(dirname "$0")/db_env.sh"
+DB="psql -h $DB_HOST -p $DB_PORT -U $DB_USER -d bloodride -At"
 JAR=$(mktemp -d); trap 'rm -rf "$JAR"' EXIT
 PASS=${DEMO_DONOR_PASSWORD:-sprint2-login}
 

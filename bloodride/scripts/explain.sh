@@ -11,7 +11,8 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 OUT="$ROOT/../docs/evidence/index-before-after.txt"
 DB=${EVIDENCE_DB:-bloodride_test}
-PSQL=(psql -h localhost -p 5433 -U postgres -d "$DB" -At -v ON_ERROR_STOP=1)
+. "$(dirname "$0")/db_env.sh"
+PSQL=(psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB" -At -v ON_ERROR_STOP=1)
 
 mkdir -p "$(dirname "$OUT")"
 

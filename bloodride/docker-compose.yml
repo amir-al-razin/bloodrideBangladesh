@@ -42,8 +42,10 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.web
+      args:
+        API_ORIGIN: http://api:8000    # /api is rewritten at build time, so this must be a build arg
     environment:
-      API_ORIGIN: http://api:8000      # the rewrite target inside the compose network
+      API_ORIGIN: http://api:8000      # and again at run time, for anything read late
     depends_on:
       api:
         condition: service_healthy

@@ -10,7 +10,8 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 BASE=${WEB_URL:-http://localhost:3000}
 API=${API_URL:-http://localhost:8000}
 SHOTS=0; [ "${1:-}" = "--shots" ] && SHOTS=1
-PSQL="psql -h localhost -p 5433 -U postgres -d bloodride -Atc"
+. "$(dirname "$0")/db_env.sh"
+PSQL="psql -h $DB_HOST -p $DB_PORT -U $DB_USER -d bloodride -Atc"
 FAILED=0
 PASSED=0
 

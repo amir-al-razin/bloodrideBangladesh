@@ -55,7 +55,16 @@ case "${1:-status}" in
     curl -sS --max-time 2 -o /dev/null -w "  web  %{http_code}\n" "$URL" || echo "  web  down"
     ;;
   stop|down)
-    "${COMPOSE[@]}" down "${@:2}"
+    if ! "${COMPOSE[@]}" down "${@:2}"; then
+      say "the host Docker daemon refused to stop the containers. That is the machine, not the project."
+      say "  sudo systemctl restart docker   (then run: bash $ROOT/start.sh stop)"
+    fi
+    ;;
+  rebuild)
+    "${COMPOSE[@]}" down --remove-orphans 2>/dev/null || say "stop refused: sudo systemctl restart docker, then run rebuild again"
+    MIGRATE_SEED="${MIGRATE_SEED:-1}" "${COMPOSE[@]}" up -d --build || exit 1
+    wait_healthy || exit 1
+    say "open $URL"
     ;;
   *)
     sed -n '2,16p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
