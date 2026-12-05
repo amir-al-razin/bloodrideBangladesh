@@ -11,6 +11,9 @@ rather than quietly breaking it.
 Not "the change looks correct". Not "this should work". That command, and the line it prints, which the
 human then pastes into the pull request.
 
+Two `SKIP` lines mean the services were not running, so those checks did not happen. Run `bloodride dev`
+(or `bloodride demo`) first, then run preflight again: a pull request with skips is not ready.
+
 If it fails, fix the cause. Never weaken a test, never delete a check, never add `pytest.mark.skip` to
 get past it. If you cannot fix it, say exactly what fails and stop.
 

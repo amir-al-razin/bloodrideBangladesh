@@ -53,10 +53,12 @@ if [ "$FULL" = "1" ]; then
   else
     skip "the JSON contracts (start ./run.sh first)"
   fi
-  if web_up && command -v agent-browser >/dev/null; then
+  # the page walk needs BOTH services: a page with a dead API behind it fails for the wrong reason,
+  # and a red check that means "you did not start the server" teaches people to ignore red.
+  if api_up && web_up && command -v agent-browser >/dev/null; then
     step "every page renders with no console error" bash "$ROOT/scripts/web_check.sh"
   else
-    skip "the page walk (needs ./run.sh and agent-browser)"
+    skip "the page walk (start it first: bloodride dev, or bloodride demo)"
   fi
 fi
 
