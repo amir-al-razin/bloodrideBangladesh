@@ -1,5 +1,17 @@
 # AGENTS.md
 
+**Start with one command.** It works from any terminal, in any folder, and it tells you what to read next:
+
+```bash
+bloodride onboard          # the packages, and who holds each one
+bloodride onboard 4        # your brief: your files, your first tasks, your judgement tasks
+bloodride check 4          # the gate: PREFLIGHT PASSED, or the reason it is not
+```
+
+If `bloodride` is not on this machine: `bash /path/to/bloodrideBangladesh/start.sh onboard`, same thing.
+Each package has its own file in `docs/packages/`, generated from `docs/packages.json`, so the ownership
+list and the briefs cannot disagree.
+
 Read this before you change anything, then read **`docs/AGENT_PLAYBOOK.md`**: it is the working
 agreement for an assistant in this repository, including the list of fatal mistakes that have already
 happened here and the rule that your work is not done until `bash bloodride/scripts/preflight.sh

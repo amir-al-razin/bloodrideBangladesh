@@ -16,7 +16,20 @@
         "docs/packages.json"
       ],
       "note": "db/migrations/ and backend/tests/ are shared: every feature owner adds their own numbered file",
-      "owner_person": "Amir"
+      "owner_person": "Amir",
+      "title": "Integrator: merges, reviews SQL, runs the release",
+      "first_tasks": [
+        "Fill the GitHub handle for every person in this file (field github). Until then CODEOWNERS routes every review to one account.",
+        "Turn on branch protection for main: require the ci checks and one approval. Nobody merges their own work.",
+        "Run preflight on every pull request yourself. Never merge on a description.",
+        "Own the frozen baseline: six files, and a change there needs 'Baseline change: <why>' in the body."
+      ],
+      "judgement": [
+        "Decide in writing whether this is demoable to a doctor, with three criteria you invent and defend.",
+        "For every pull request: does this make a donor's day better, or only the code shorter? Merge on the first.",
+        "Keep docs/RELEASE.md: what you do if the demo fails at minute two."
+      ],
+      "github": null
     },
     "2": {
       "owner": "hospital side",
@@ -24,7 +37,20 @@
         "bloodride/backend/app/routes/staff.py",
         "bloodride/frontend/app/staff/**"
       ],
-      "owner_person": "Farhan"
+      "owner_person": "Farhan",
+      "title": "Hospital side: approvals and the counter",
+      "first_tasks": [
+        "Mark requests on the queue that arrived since the staff last looked.",
+        "The arrival code disappears when the trip closes, instead of sitting there.",
+        "A rejected slip says who rejected it, and when.",
+        "Make the overdue escalation visible on the page, not only in the ops list."
+      ],
+      "judgement": [
+        "Sit with a real blood bank person, or an instructor playing one, and let them run the counter without instruction. Every question they ask is a missing word on a screen.",
+        "Decide how long a family's tracking link keeps working after the request closes, and defend the number.",
+        "Decide what the donor is told after staff press 'Cannot accept'. Write the sentence."
+      ],
+      "github": null
     },
     "3": {
       "owner": "rider",
@@ -34,7 +60,20 @@
         "bloodride/mobile/app/src/main/java/bd/bloodride/app/ui/RiderApp.kt",
         "bloodride/mobile/app/src/main/java/bd/bloodride/app/data/Location.kt"
       ],
-      "owner_person": "Abir"
+      "owner_person": "Abir",
+      "title": "Rider: dispatch, trip, and the rider app",
+      "first_tasks": [
+        "The in-app map has never been seen drawing on a device. Open a trip with a live position, screenshot it, put it in docs/evidence/.",
+        "A donor who cancels mid-ride should reach the rider immediately, not on the next poll.",
+        "If location permission is refused, say what the rider loses and offer to ask again from the trip screen.",
+        "Show both legs' fares, and what the rider has earned this week."
+      ],
+      "judgement": [
+        "Take one real trip on the app, on a bike, in traffic. Write what the app failed to tell you while riding.",
+        "Would you let a first-year student ride for this with only what the screen shows? If no, name the two most dangerous gaps.",
+        "Decide the fare-dispute rule: the rider says the drop-off was further than quoted. What does the app do, and who decides?"
+      ],
+      "github": null
     },
     "4": {
       "owner": "donor",
@@ -45,7 +84,20 @@
         "bloodride/frontend/app/alert/**",
         "bloodride/mobile/app/src/main/java/bd/bloodride/app/ui/DonorApp.kt"
       ],
-      "owner_person": "Saa'd"
+      "owner_person": "Saa'd",
+      "title": "Donor: alerts, health, limits, and the donor app",
+      "first_tasks": [
+        "Ask the two health questions before every yes, not only at sign-up.",
+        "Move quiet hours and travel distance to the first screen; today they hide behind 'change how often we may ask'.",
+        "A donor who paused alerts should still see the requests they already answered.",
+        "On the alert page, say which circle the request came from."
+      ],
+      "judgement": [
+        "Watch one real person who has never seen it sign up and answer an alert. Do not help. Name the three moments they hesitated.",
+        "Decide what a donor sees when the request fills without them, and whether it leaves them glad they said yes.",
+        "Read your alert text out loud as if a stranger sent it at eleven at night. If you would ignore it, rewrite it."
+      ],
+      "github": null
     },
     "5": {
       "owner": "family, ops and leader console (held by the hospital-side builder)",
@@ -59,7 +111,20 @@
         "bloodride/frontend/app/leader/**"
       ],
       "handover": "Assigned to builder C from day one, not paused. When the sixth member returns they take this package whole; C keeps package 2. Moving it is one line in this file and one pull request.",
-      "owner_person": "Farhan (until Mostafa returns)"
+      "owner_person": "Farhan (until Mostafa returns)",
+      "title": "Family, ops and the leader console (held by the hospital-side builder until the sixth member returns)",
+      "first_tasks": [
+        "One line under each of the five reports saying what to do with that number.",
+        "Let the team add and remove the 'on call' numbers; they are read only today.",
+        "A closed request stays readable for 24 hours, then says it has expired.",
+        "Decide what the leader console does with a member who is on an active trip."
+      ],
+      "judgement": [
+        "Show the family tracking page to someone whose relative has been in hospital. Quote their words, not your summary.",
+        "Decide, and defend, how long a family's link works and what they see when it expires.",
+        "For each report: who would act on it, and what would they do differently? If nobody would, delete the report."
+      ],
+      "github": null
     },
     "6": {
       "owner": "test and release",
@@ -68,7 +133,19 @@
         "bloodride/backend/tests/**",
         "AGENTS.md"
       ],
-      "owner_person": "Ayman"
+      "owner_person": "Ayman",
+      "title": "Test and release: the adversary",
+      "first_tasks": [
+        "Run phase1_flow.sh and web_check.sh, then break the flow on purpose: cancel mid-ride, expire an alert, replay a used code, fill a request twice, open a closed link, refuse location, go offline mid-trip.",
+        "For each break, add the check that would have caught it.",
+        "Keep docs/BUGS.md current: what breaks, how to see it, who owns it."
+      ],
+      "judgement": [
+        "Find three failures our checks cannot catch, and explain why each check was blind.",
+        "Prove or disprove: a promise in docs/DECISIONS.md that the code breaks while every test stays green.",
+        "Decide which three bugs would end the demo in front of the instructor. Those get checks first."
+      ],
+      "github": null
     }
   },
   "shared_always_allowed": [

@@ -8,12 +8,21 @@
 #   bash /full/path/to/bloodrideBangladesh/start.sh stop     stop the containers
 #   bash /full/path/to/bloodrideBangladesh/start.sh restart   stop and start again, same data
 #   bash /full/path/to/bloodrideBangladesh/start.sh test     the test suite only
+#   bash /full/path/to/bloodrideBangladesh/start.sh onboard [package]   what to read, and what to do next
 #
 # It finds the repository by itself, so the current folder never matters. Any AI agent should read
 # AGENTS.md first and run `start.sh check` before saying anything is finished.
 set -uo pipefail
 
-ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# follow symlinks: this script is usually invoked through ~/.local/bin/bloodride, and the repository
+# must be found from the real file, not from the link
+SOURCE=${BASH_SOURCE[0]}
+while [ -L "$SOURCE" ]; do
+  LINK_DIR=$(cd -P "$(dirname "$SOURCE")" && pwd)
+  SOURCE=$(readlink "$SOURCE")
+  case $SOURCE in /*) ;; *) SOURCE=$LINK_DIR/$SOURCE ;; esac
+done
+ROOT=$(cd -P "$(dirname "$SOURCE")" && pwd)
 COMPOSE=(docker compose -f "$ROOT/bloodride/docker-compose.yml" --project-directory "$ROOT/bloodride")
 URL=http://localhost:3000
 
@@ -47,6 +56,37 @@ case "${1:-status}" in
     ;;
   test)
     exec bash "$ROOT/bloodride/scripts/test.sh" "${@:2}"
+    ;;
+  onboard)
+    pkg="${2:-}"
+    python3 "$ROOT/bloodride/scripts/package_brief.py" >/dev/null 2>&1 || true
+    if [ -n "$pkg" ]; then
+      file=$(ls "$ROOT/docs/packages/${pkg}_"*.md 2>/dev/null | head -1)
+      if [ -z "$file" ]; then
+        say "no package $pkg. Packages are 1 to 6; run 'bloodride onboard' to see them."
+        exit 1
+      fi
+      say "your brief: $file"
+      say "read it, then: bloodride check $pkg"
+      sed -n '1,12p' "$file"
+      exit 0
+    fi
+    say "This is a team repository. Read, in this order:"
+    say "  1. AGENTS.md              what the system is, and the four things we never do"
+    say "  2. docs/AGENT_PLAYBOOK.md how to work here, including mistakes that already happened"
+    say "  3. your package brief     bloodride onboard <number>"
+    say ""
+    say "Packages:"
+    ROOT="$ROOT" python3 -c "
+import json, os, pathlib
+spec = json.loads((pathlib.Path(os.environ['ROOT']) / 'docs' / 'packages.json').read_text())
+for number, pkg in sorted(spec['packages'].items()):
+    who = pkg.get('owner_person') or pkg['owner']
+    print('  %s  %s' % (number, pkg['title']))
+    print('     %s' % who)
+"
+    say ""
+    say "Then: bloodride dev      (to run it)   or   bloodride demo (containers)"
     ;;
   status)
     say "containers"

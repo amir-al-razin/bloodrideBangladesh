@@ -16,6 +16,7 @@ bash start.sh demo      # containers with sample data; needs only Docker
 bash start.sh dev       # development, reloads as you edit; needs Docker, Python 3.12, Node 20
 bash start.sh status    # is it running?
 bash start.sh check 4   # the checks that decide whether work is done
+bash start.sh onboard   # who holds which package, and what to read first
 ```
 
 Both end at http://localhost:3000. Demo logins are in `AGENTS.md`, setup detail in `docs/START_HERE.md`.
