@@ -1,0 +1,122 @@
+# Working in this repository as a team
+
+Five packages, one owner each, so two people never edit the same file. Read this before your first
+branch.
+
+## The rules, in the order they will bite you
+
+1. **One branch, one pull request, one package.** No direct pushes to `main`. `main` is what we demo.
+2. **CI must be green.** It runs the 75 tests on a throwaway database, the website's types and build,
+   and compiles both Android flavours. Red means the change does not go in, whatever the deadline.
+3. **Five files or fewer per pull request.** Big pull requests are where parallel work dies.
+4. **Only the database owner edits `bloodride/db/`.** Everyone else opens an issue or a small PR that
+   touches one procedure. Say what you need in the group first.
+5. **A route's shape is a contract.** If you change a request or response, update `docs/API.md` in the
+   same PR (regenerate with `backend/.venv/bin/python scripts/api_doc.py`) and say it out loud.
+6. **Every fix arrives with proof**: a test in `backend/tests/`, or a line in `scripts/web_check.sh`,
+   or a sentence saying which screen you looked at and what you saw.
+7. **`bash bloodride/scripts/reset.sh` after pulling anything that touches `db/`.** The SQL files build
+   a database from empty; a database built before your pull is a database of lies. This has cost us
+   twice already.
+8. **Never mix packages in one PR.** If you need a change in someone else's file, ask them.
+
+## Getting it running (once)
+
+```bash
+git clone git@github.com:amir-al-razin/bloodrideBangladesh.git
+cd bloodrideBangladesh/bloodride
+./run.sh                      # database in Docker, API on :8000, website on :3000
+```
+
+That is the whole setup. It creates the Python environment, installs the website's packages, builds
+the sample database. If you only want to run the tests, `bash scripts/test.sh` provisions everything
+it needs by itself.
+
+Every day, before you start: `git pull && bash scripts/reset.sh`.
+
+| Command | What it proves |
+|---|---|
+| `bash scripts/test.sh` | the 75 rules still hold (fast, ~3 s) |
+| `bash scripts/phase1_flow.sh` | the whole journey works through the real API (needs `./run.sh`) |
+| `bash scripts/web_check.sh` | all 13 website pages render, with no console errors |
+| `bash scripts/demo_state.sh` | four requests stopped at four stages, so screens have data |
+| `bash scripts/reset.sh` | rebuild the dev database + demo state |
+| `bash scripts/explain.sh` | index before/after, for the report |
+
+## The five packages
+
+### 1. Database and rules - owner: one person, nobody else edits `db/`
+**Files:** `bloodride/db/*.sql`, `docs/DECISIONS.md`
+**You are the bottleneck on purpose.** Every feature needs the schema, so this person reviews every
+`db/` change and merges it. Keep the rules in SQL, not in Python.
+
+First tasks:
+- Numbered migrations, so a schema change no longer means "rebuild everything". Until then, announce
+  every merge that touches `db/`.
+- Add a test for every rule that has none: the quarterly health re-check, `book_car` on a mission that
+  already has a rider, a second `arrival_at_counter` on the same mission.
+- Make the seed produce the same rows twice (it uses `setseed`, prove it with a diff of two builds).
+
+### 2. Hospital side - owner: staff page + counter
+**Files:** `backend/app/routes/staff.py`, `frontend/app/staff/`
+**Done means:** a blood bank can approve a slip, confirm an arrival, and press one of three outcome
+buttons, and every action is refused if it belongs to another hospital.
+
+First tasks:
+- The queue currently refreshes every 10 s. Add a clear "new since you last looked" marker.
+- Show the donor's arrival code time out after the trip closes, instead of leaving a stale code.
+- A slip that staff rejected should say who rejected it, and when, in the recent list.
+- Overdue reminders: make the escalation visible on the page, not only in the ops list.
+
+### 3. Rider - owner: dispatch, trip, rider app
+**Files:** `backend/app/routes/rider.py`, `frontend/app/rider/`, `mobile/.../ui/RiderApp.kt`, `data/Location.kt`
+**Done means:** a rider can take a trip, tick the checklist, use both codes, see the rest countdown,
+take the donor home, and close the trip, and can never be given two trips at once.
+
+First tasks:
+- The in-app map has never been seen on a device. Open it, screenshot it, put it in `docs/evidence/`.
+- Location permission denied: the trip screen says so. Make the app ask again from that screen.
+- If the donor cancels while the rider is en route, tell the rider immediately (today it waits for
+  the next poll).
+- Show the fare for both legs on the trip, and what the rider has earned this week.
+
+### 4. Donor - owner: alerts, health, limits, donor app
+**Files:** `backend/app/routes/alerts.py`, `donors.py`, `frontend/app/donor/`, `frontend/app/alert/`, `mobile/.../ui/DonorApp.kt`
+**Done means:** a donor is alerted only inside their own limits, can answer with the health gate in
+the way, sees the journey as steps, and gets a certificate afterwards.
+
+First tasks:
+- Two pre-accept questions before every yes (slice 3 still asks them on sign-up only).
+- The donor's own alert page should show which circle the request came from.
+- Quiet hours and distance should be settable on the first screen, not buried behind "change how
+  often we may ask".
+- A donor who paused alerts should still see the requests they already answered.
+
+### 5. Family, ops, and the quality net - owner: the person who judges quality
+**Files:** `backend/app/routes/track.py`, `ops.py`, `frontend/app/track/`, `ops/`, `certificate/`, `scripts/`, `tests/`
+**Done means:** a family can follow a request, message, ask for a call, report misuse; the team sees
+everything that needs a human in one list; the reports add up.
+
+First tasks:
+- `web_check.sh` covers 13 pages; add the two signed-out failure cases (a wrong link, a closed link).
+- The five reports have numbers but no explanation. Add one line under each saying what to do with it.
+- Ops "on call" numbers are read-only. Let the team add and remove them.
+- Add a smoke test for the certificate print layout (it must fit one page).
+
+## Who to ask
+
+| Question | Ask |
+|---|---|
+| schema, a rule, a trigger | package 1 owner |
+| a route's shape | whoever owns that route, and update `docs/API.md` |
+| "is this the same on the phone?" | package 3 or 4 owner, they have the build command |
+| "does this page look right?" | package 5 owner, they own `web_check.sh` |
+| anything about the promise (what we never do) | read `PROJECT.md` first, then the group |
+
+## What we do not do, ever
+
+- No donor phone number in any response, any page, any app. `docs/DECISIONS.md` has 18 entries like
+  this; read them before proposing a feature that sounds efficient.
+- No reason typed next to a donation outcome. Staff press a button, not a diagnosis.
+- No money to a donor. Blood is free, the family pays the ride.
+- No auto-approval of a slip. A person checks it.
