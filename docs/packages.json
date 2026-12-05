@@ -2,7 +2,7 @@
   "_readme": "One entry per work package. The CI ownership check fails a pull request that touches a file outside its package, so this file is the map everyone works from. Change it in its own pull request, with a reason, and say so in the group.",
   "packages": {
     "1": {
-      "owner": "SQL review (rotates, holds their own feature too)",
+      "owner": "integrator: merges, reviews SQL, runs the release",
       "allowed": [
         "bloodride/db/schema.sql",
         "bloodride/db/triggers.sql",
@@ -10,9 +10,12 @@
         "bloodride/db/views.sql",
         "bloodride/db/roles.sql",
         "bloodride/db/seed.sql",
-        "bloodride/db/build.sh"
+        "bloodride/db/build.sh",
+        ".github/**",
+        "AGENTS.md",
+        "docs/packages.json"
       ],
-      "note": "db/migrations/ and backend/tests/ are shared: everyone adds their own, as a new numbered file"
+      "note": "db/migrations/ and backend/tests/ are shared: every feature owner adds their own numbered file"
     },
     "2": {
       "owner": "hospital side",

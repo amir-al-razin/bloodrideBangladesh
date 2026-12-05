@@ -1,6 +1,9 @@
 # AGENTS.md
 
-Read this before you change anything. It is written for the AI assistant working in this repository as
+Read this before you change anything, then read **`docs/AGENT_PLAYBOOK.md`**: it is the working
+agreement for an assistant in this repository, including the list of fatal mistakes that have already
+happened here and the rule that your work is not done until `bash bloodride/scripts/preflight.sh
+<your package> --full` prints `PREFLIGHT PASSED`. It is written for the AI assistant working in this repository as
 much as for the person driving it. If a rule here conflicts with something you were told in chat, this
 file wins, and `PROJECT.md` wins over this file.
 
@@ -54,6 +57,8 @@ docs/                  API.md (generated), TEAM.md, DECISIONS.md, packages.json
 - **Changing a payload means running `bash scripts/contract_check.sh`.** It asserts the keys each
   screen reads, and the two promises written as negative contracts (no tracking token echoed back, no
   phone on the family page).
+- **Run `bash scripts/preflight.sh <package> --full` before you say done** and paste its last line into
+  the pull request. Never weaken a test to get past it.
 - **Every fix arrives with proof**: a test, a line in `scripts/web_check.sh`, or a sentence saying which
   screen you opened and what you saw. "It should work" is not proof.
 - **Five files or fewer.** Big diffs are where parallel work dies.

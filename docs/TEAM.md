@@ -1,24 +1,24 @@
 # Working in this repository as a team
 
-Six packages, one owner each, so two people never edit the same file. Read this before your first
-branch. The hand-out message and each role's first week are at the bottom.
+Six people, three jobs: three or four **builders** (one surface each), one **integrator** (merges, reviews
+SQL, runs the release), one **adversary** (breaks it on purpose). Nobody owns a file another person needs.
 
 ## The rules, in the order they will bite you
 
 1. **One branch, one pull request, one package.** No direct pushes to `main`. `main` is what we demo.
-2. **CI must be green.** It runs the 75 tests on a throwaway database, the website's types and build,
-   and compiles both Android flavours. Red means the change does not go in, whatever the deadline.
-3. **Five files or fewer per pull request.** Big pull requests are where parallel work dies.
-4. **Only the database owner edits `bloodride/db/`.** Everyone else opens an issue or a small PR that
-   touches one procedure. Say what you need in the group first.
-5. **A route's shape is a contract.** If you change a request or response, update `docs/API.md` in the
-   same PR (regenerate with `backend/.venv/bin/python scripts/api_doc.py`) and say it out loud.
-6. **Every fix arrives with proof**: a test in `backend/tests/`, or a line in `scripts/web_check.sh`,
-   or a sentence saying which screen you looked at and what you saw.
-7. **`bash bloodride/scripts/reset.sh` after pulling anything that touches `db/`.** The SQL files build
-   a database from empty; a database built before your pull is a database of lies. This has cost us
-   twice already.
-8. **Never mix packages in one PR.** If you need a change in someone else's file, ask them.
+2. **CI must be green.** 75 tests on a throwaway database, the website's types and build, both Android
+   flavours compiled, the migration shape, and the file ownership. Red means it does not go in.
+3. **Five files or fewer per pull request.** Big diffs are where parallel work dies.
+4. **SQL goes in a new numbered migration.** `bloodride/db/migrations/NNNN_name.sql`. The six baseline
+   files are frozen; editing one requires `Baseline change: <why>` in the pull request body.
+5. **A route's shape is a contract.** Change it and update `docs/API.md` in the same pull request
+   (`backend/.venv/bin/python scripts/api_doc.py`), and say it out loud.
+6. **Every fix arrives with proof**: a test in `backend/tests/`, a line in `scripts/web_check.sh`, or a
+   sentence saying which screen you opened and what you saw.
+7. **Run `bash scripts/preflight.sh <package> --full` before you say done** and paste its last line into
+   the pull request. Never weaken a test to get past it.
+8. **`bash scripts/reset.sh` after pulling anything that touches `db/`.** A database built before your
+   pull is a database of lies. This has cost us twice.
 
 ## Getting it running (once)
 
@@ -28,151 +28,131 @@ cd bloodrideBangladesh/bloodride
 ./run.sh                      # database in Docker, API on :8000, website on :3000
 ```
 
-That is the whole setup. It creates the Python environment, installs the website's packages, builds
-the sample database. If you only want to run the tests, `bash scripts/test.sh` provisions everything
-it needs by itself.
+That is the whole setup: it creates the Python environment, installs the website's packages and builds
+the sample database. `bash scripts/test.sh` provisions everything it needs by itself if you only want
+the tests.
 
 Every day, before you start: `git pull && bash scripts/reset.sh`.
 
 | Command | What it proves |
 |---|---|
-| `bash scripts/test.sh` | the 75 rules still hold (fast, ~3 s) |
-| `bash scripts/phase1_flow.sh` | the whole journey works through the real API (needs `./run.sh`) |
-| `bash scripts/web_check.sh` | all 13 website pages render, with no console errors |
-| `bash scripts/demo_state.sh` | four requests stopped at four stages, so screens have data |
-| `bash scripts/reset.sh` | rebuild the dev database + demo state |
-| `bash scripts/explain.sh` | index before/after, for the report |
-| `bash scripts/contract_check.sh` | the JSON each screen depends on still has its keys |
+| `bash scripts/preflight.sh 3 --full` | everything below, in one line you can paste |
+| `bash scripts/test.sh` | the 75 rules still hold (~3 s) |
+| `bash scripts/phase1_flow.sh` | the whole journey through the real API (20 checks) |
+| `bash scripts/web_check.sh` | all 13 pages render, no console errors |
+| `bash scripts/contract_check.sh` | the JSON each screen reads still has its keys |
+| `bash scripts/reset.sh` | rebuild the dev database and the demo state |
+| `bash scripts/demo_state.sh` | four requests stopped at four stages |
 
-## The five packages
+## The shape of the team
 
-### 1. The database is shared; one person holds the review duty (rotates each slice)
-**Nobody owns the schema, because everybody needs it.** Each feature owner writes the SQL for their own
-feature, because they are the one who understands it. Two things make that safe instead of chaotic:
+| Job | People | Answers for |
+|---|---|---|
+| **Builders** | three or four | one surface each: donor, rider, hospital side, family + ops. They write their own SQL as migrations and their own tests |
+| **Integrator** | one | merges every pull request, reviews every piece of SQL, runs the release, owns the demo state. The database has no other gate |
+| **Adversary** | one | breaks the app on purpose and turns each break into a check. Owns `scripts/`, `conftest.py`, `docs/BUGS.md` |
 
-- **`db/migrations/` is open to everyone.** A change is a new numbered file, never an edit to a shared
-  one. Two people can add a migration on the same day and neither blocks the other.
-- **The baseline files are frozen**: `schema.sql`, `triggers.sql`, `routines.sql`, `views.sql`,
-  `roles.sql`, `seed.sql`. Changing one means the pull request body says `Baseline change: <why>`, and
-  the rotating SQL reviewer approves it. CI fails otherwise.
+Tight on people? Merge "hospital side" into "family + ops": they are the two ends of the same counter.
 
-The rotating reviewer holds this duty **for one slice only, alongside their own feature**, then hands it
-on. Their job is four questions, not writing anyone's SQL:
+### The integrator's four questions about every piece of SQL
 
-1. Does this contradict a decision in `docs/DECISIONS.md`? (no numbers shown, no reason typed, no money
-   to a donor, no automatic approval)
-2. Is the rule enforced in the database, or did it slip into Python?
+Not "is this good SQL" in the abstract. Exactly these:
+
+1. Does it contradict a decision in `docs/DECISIONS.md`? (no numbers shown, no reason typed, no money to
+   a donor, no automatic approval)
+2. Is the rule enforced in the database, or did it slip into Python where the next page will bypass it?
 3. Is there a test that fails if this rule is deleted?
-4. Does it lock the row it has to lock, and does it write an audit row where one is owed?
+4. Does it lock the row it must lock, and write an audit row where one is owed?
 
-First tasks (for whoever holds the duty this slice):
-- Move the next three rule changes into migrations as worked examples for the others.
-- Add a test for every rule that has none: the quarterly re-check, a second arrival on one mission,
-  `book_car` on a mission that already has a rider.
-- Make the seed produce identical rows twice (`setseed` is there; prove it by diffing two builds).
+And one habit: **never merge on a description.** Pull the branch, run `preflight.sh <n> --full`, then
+open the screen yourself.
 
-### 2. Hospital side - owner: staff page + counter
-**Files:** `backend/app/routes/staff.py`, `frontend/app/staff/`
-**Done means:** a blood bank can approve a slip, confirm an arrival, and press one of three outcome
-buttons, and every action is refused if it belongs to another hospital.
+### The adversary's job
+
+Not running other people's tests. Their success is measured in things they broke on purpose:
+
+- cancel a trip mid-ride, let an alert expire, replay a used code, answer a request someone already
+  filled, open a closed link, press back at the wrong moment, kill the app mid-poll, pause a donor who
+  has a live mission;
+- for each one, add the line to `scripts/phase1_flow.sh` or `scripts/web_check.sh` that would have caught
+  it, and log it in `docs/BUGS.md`.
+
+### What to send each person
+
+> You own **<surface>**. Read `AGENTS.md`, then `docs/AGENT_PLAYBOOK.md`, then this file.
+>
+> Your assistant reads those too, and they outrank anything either of you decides in chat. Your work is
+> done when `bash scripts/preflight.sh <package> --full` prints `PREFLIGHT PASSED`, and you paste that
+> line into the pull request.
+>
+> You may change only your package's files in `docs/packages.json`, plus shared ground
+> (`db/migrations/`, `backend/tests/`, `docs/`). SQL for your feature is a new numbered migration; its
+> test goes in `backend/tests/`. CI fails a pull request that edits the frozen baseline or another
+> package.
+>
+> The integrator merges. Nobody else merges, including when the change is obviously fine.
+
+## The builder surfaces
+
+### Donor - the whole donor story
+**Files:** `backend/app/routes/alerts.py`, `donors.py`, `frontend/app/donor/`, `frontend/app/alert/`,
+`mobile/.../ui/DonorApp.kt`
+**Done means:** alerted only inside their own limits, answer with the health gate in the way, the journey
+drawn as steps, a certificate afterwards, and no number of theirs ever leaves the server.
 
 First tasks:
-- The queue currently refreshes every 10 s. Add a clear "new since you last looked" marker.
-- Show the donor's arrival code time out after the trip closes, instead of leaving a stale code.
-- A slip that staff rejected should say who rejected it, and when, in the recent list.
-- Overdue reminders: make the escalation visible on the page, not only in the ops list.
+- The two pre-accept questions before every yes (today they are asked at sign-up only).
+- Quiet hours and distance on the first screen, not behind "change how often we may ask".
+- A paused donor still sees the requests they already answered.
+- The donor's alert page should say which circle the request came from.
 
-### 3. Rider - owner: dispatch, trip, rider app
+### Rider - dispatch, trip, and the rider app
 **Files:** `backend/app/routes/rider.py`, `frontend/app/rider/`, `mobile/.../ui/RiderApp.kt`, `data/Location.kt`
-**Done means:** a rider can take a trip, tick the checklist, use both codes, see the rest countdown,
-take the donor home, and close the trip, and can never be given two trips at once.
+**Done means:** one trip at a time, checklist, both codes, rest countdown, ride home, and a dot on the
+map for the family while the trip is open.
 
 First tasks:
-- The in-app map has never been seen on a device. Open it, screenshot it, put it in `docs/evidence/`.
-- Location permission denied: the trip screen says so. Make the app ask again from that screen.
-- If the donor cancels while the rider is en route, tell the rider immediately (today it waits for
-  the next poll).
-- Show the fare for both legs on the trip, and what the rider has earned this week.
+- The in-app map has never been seen drawing on a device. Screenshot it into `docs/evidence/`.
+- A donor who cancels mid-ride should reach the rider immediately, not on the next poll.
+- Location permission denied: say what the rider loses, and offer to ask again from the trip screen.
+- Show both legs' fares and what the rider has earned this week.
 
-### 4. Donor - owner: alerts, health, limits, donor app
-**Files:** `backend/app/routes/alerts.py`, `donors.py`, `frontend/app/donor/`, `frontend/app/alert/`, `mobile/.../ui/DonorApp.kt`
-**Done means:** a donor is alerted only inside their own limits, can answer with the health gate in
-the way, sees the journey as steps, and gets a certificate afterwards.
-
-First tasks:
-- Two pre-accept questions before every yes (slice 3 still asks them on sign-up only).
-- The donor's own alert page should show which circle the request came from.
-- Quiet hours and distance should be settable on the first screen, not buried behind "change how
-  often we may ask".
-- A donor who paused alerts should still see the requests they already answered.
-
-### 5. Family, ops and the leader console - owner: the person closest to the promise
-**Files:** `backend/app/routes/track.py`, `ops.py`, `leader.py`, `frontend/app/track/`, `ops/`, `certificate/`, `leader/`
-**Done means:** a family can follow a request, message, ask for a call, report misuse; the team sees
-everything that needs a human in one list; the reports add up.
+### Hospital side - approvals and the counter
+**Files:** `backend/app/routes/staff.py`, `frontend/app/staff/`
+**Done means:** a blood bank approves a slip, confirms an arrival, presses one of three outcome buttons,
+and is refused for another hospital's patients.
 
 First tasks:
-- The five reports have numbers but no explanation. Add one line under each saying what to do with it.
+- A "new since you last looked" marker on the queue.
+- The arrival code disappears when the trip closes, instead of sitting there.
+- A rejected slip says who rejected it, and when.
+- Make the overdue escalation visible on the page, not only in the ops list.
+
+### Family, ops and the leader console
+**Files:** `backend/app/routes/track.py`, `ops.py`, `leader.py`, `frontend/app/track/`, `ops/`,
+`certificate/`, `leader/`
+**Done means:** a family follows a request, messages, asks for a call, reports misuse; the team sees
+everything needing a human in one list; the reports add up.
+
+First tasks:
+- One line under each of the five reports saying what to do with that number.
 - Ops "on call" numbers are read-only. Let the team add and remove them.
-- A closed request should keep its page readable for 24 hours, then say it has expired.
-- The leader console cannot yet remove a member who is on an active trip. Decide what should happen.
+- A closed request stays readable for 24 hours, then says it has expired.
+- Decide what the leader console does with a member who is on an active trip.
 
 ## Who to ask
 
 | Question | Ask |
 |---|---|
-| schema, a rule, a trigger | package 1 owner |
-| a route's shape | whoever owns that route, and update `docs/API.md` |
-| "is this the same on the phone?" | package 3 or 4 owner, they have the build command |
-| "does this page look right?" | package 5 owner, they own `web_check.sh` |
-| anything about the promise (what we never do) | read `PROJECT.md` first, then the group |
+| "may I change this file?" | `docs/packages.json`, then the integrator |
+| "is this SQL right?" | the integrator, with the four questions above |
+| "is this the same on the phone?" | the donor or rider builder, they have the build command |
+| "does this page look right?" | the adversary, they own `web_check.sh` |
+| anything about the promise | `PROJECT.md`, then `docs/DECISIONS.md`, then the group |
 
-## What we do not do, ever
+## What we never do, ever
 
-- No donor phone number in any response, any page, any app. `docs/DECISIONS.md` has 18 entries like
-  this; read them before proposing a feature that sounds efficient.
-- No reason typed next to a donation outcome. Staff press a button, not a diagnosis.
-- No money to a donor. Blood is free, the family pays the ride.
-- No auto-approval of a slip. A person checks it.
-
-
-### 6. Test and release - owner: the adversarial one
-**Files:** `scripts/`, `backend/tests/`, `AGENTS.md`
-**This is not the person who runs the tests other people wrote.** Their success is measured in things
-they broke on purpose, and in the check they added afterwards. They also own the demo: the state of the
-database when it is shown to a lab instructor is their responsibility.
-
-First tasks:
-- `web_check.sh` covers 13 pages. Add the failure cases: a wrong tracking link, a closed link, a donor
-  who is paused, a hospital with an empty queue.
-- `phase1_flow.sh` covers the happy path. Add one hostile run: cancel a trip mid-ride, let an alert
-  expire, replay a used code, answer a request someone else already filled.
-- Add `contract_check.sh` to the release ritual and list every contract line in `docs/TEAM.md`.
-- Keep a `docs/BUGS.md` with what is broken, what it takes to see it, and who owns it.
-
----
-
-## The hand-out message
-
-Send this, one per person, with their number filled in:
-
-> You own **package N: <name>**. Read `AGENTS.md` first, then `docs/TEAM.md`, then
-> `bloodride/db/migrations/README.md` if you touch the database.
->
-> You may change only the files listed under your package in `docs/packages.json`. CI fails your pull
-> request if it touches anything else, and tells you whose file it was. That is not a punishment, it is
-> how six people work at once without breaking each other.
->
-> Start with `cd bloodride && ./run.sh`, then `bash scripts/test.sh` (75 tests, 3 seconds). Your first
-> pull request should be one of the "first tasks" in your section: small, with a test or a page check,
-> under five files. Ask for review from the person named next to you.
->
-> Your assistant reads `AGENTS.md` too. If it suggests something the file forbids, the file wins.
-
-| Reviewer pairs | |
-|---|---|
-| 1 database checks | 3 hospital and 4 donor (they write the SQL those two call) |
-| 2 hospital checks | 5 family (same counter, two sides) |
-| 3 rider checks | 4 donor (both apps, shared mobile conventions) |
-| 5 family checks | 2 hospital (the two ends of one request) |
-| 6 test checks | everyone, and nobody merges without them green |
+- No donor phone number in any response, page or app. The contract check enforces it.
+- No reason typed next to a donation outcome. A button, not a diagnosis.
+- No money to a donor. Blood is free; the family pays the ride.
+- No automatic approval of a slip. A person checks it.

@@ -4,7 +4,8 @@
 # REPLACE the placeholders with the GitHub handles of the six team members before the first PR.
 # Until then everything routes to Amir so nothing is left unreviewed.
 
-# ---- package 1: the FROZEN baseline only. db/migrations/ is shared: anyone may add a numbered file.
+# ---- package 1: the integrator - the frozen baseline, the CI itself, and the merge duty.
+# db/migrations/ and backend/tests/ are shared: anyone may add a numbered file or a test.
 /bloodride/db/schema.sql            @amir-al-razin
 /bloodride/db/routines.sql          @amir-al-razin
 /bloodride/db/triggers.sql          @amir-al-razin
