@@ -1,28 +1,67 @@
--- BloodRide schema: 19 tables. The 16 of Team15_ERD.pdf (21 Nov 2026), plus contact_reveal (23 Nov),
--- and hospital_staff + user_session (24 Nov, Stage 1: staff approve requests before donors are alerted).
+-- BloodRide schema. The 16 of Team15_ERD.pdf (21 Nov 2026), plus hospital_staff + user_session (24 Nov),
+-- plus phase 1 (1 Dec): community, community_member, community_invite, referral, health_question,
+-- health_verdict, message. The contact_reveal table and donor.listed_for_reveal are gone: a donor's
+-- number is never shown to anyone (docs/DECISIONS.md, 1 Dec).
 -- Owner: Saa'd. Run through db/build.sql.
 
 CREATE EXTENSION IF NOT EXISTS postgis;
 CREATE EXTENSION IF NOT EXISTS pgcrypto;   -- crypt() for password hashes
 
 -- ---------- people
-CREATE TABLE campus (
-    campus_id   serial PRIMARY KEY,
-    name        text NOT NULL UNIQUE,
-    location    geography(Point, 4326)
+-- A community is a circle of people who can vouch for each other before anyone speaks:
+-- a university, a neighbourhood, a blood club. Round 0 of the alert goes here first.
+CREATE TABLE community (
+    community_id serial PRIMARY KEY,
+    name         text NOT NULL UNIQUE,
+    kind         text NOT NULL DEFAULT 'institution'
+                 CHECK (kind IN ('institution', 'area', 'club')),
+    location     geography(Point, 4326),
+    join_policy  text NOT NULL DEFAULT 'invite'
+                 CHECK (join_policy IN ('invite', 'email', 'open')),
+    email_domain text,                                   -- for join_policy = 'email', e.g. iut-dhaka.edu
+    created_at   timestamptz NOT NULL DEFAULT now()
 );
 
 CREATE TABLE app_user (
     user_id       serial PRIMARY KEY,
-    campus_id     int REFERENCES campus,                       -- null if not a student
+    community_id  int REFERENCES community,                    -- null if they are not in a circle
     full_name     text NOT NULL,
     phone         text NOT NULL UNIQUE CHECK (phone ~ '^01[3-9][0-9]{8}$'),
     password_hash text,                                        -- null for guests
     account_type  text NOT NULL DEFAULT 'member'
-                  CHECK (account_type IN ('guest', 'member', 'staff', 'admin')),
+                  CHECK (account_type IN ('guest', 'member', 'staff', 'admin', 'leader')),
     is_blocked    boolean NOT NULL DEFAULT false,              -- admin blocked this number (fake requests)
     created_at    timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT guest_has_no_password CHECK ((account_type = 'guest') = (password_hash IS NULL))
+);
+
+-- membership has to be proven, or anyone could claim to be from IUT
+CREATE TABLE community_member (
+    community_id int NOT NULL REFERENCES community ON DELETE CASCADE,
+    user_id      int NOT NULL REFERENCES app_user ON DELETE CASCADE,
+    proven_by    text NOT NULL CHECK (proven_by IN ('invite_code', 'email_domain', 'leader')),
+    joined_at    timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (community_id, user_id)
+);
+
+-- one short code a human can type. kind 'member' joins the circle, 'family' lets a family aim a request
+CREATE TABLE community_invite (
+    code         text PRIMARY KEY,
+    community_id int NOT NULL REFERENCES community ON DELETE CASCADE,
+    created_by   int REFERENCES app_user,
+    kind         text NOT NULL DEFAULT 'member' CHECK (kind IN ('member', 'family')),
+    uses_left    int CHECK (uses_left IS NULL OR uses_left >= 0),  -- null = unlimited, 0 = used up
+    expires_at   timestamptz,
+    created_at   timestamptz NOT NULL DEFAULT now()
+);
+
+-- referral: one inviter per person. The inviter is told "joined", never whether they donated (health).
+CREATE TABLE referral (
+    invitee_id int PRIMARY KEY REFERENCES app_user ON DELETE CASCADE,
+    inviter_id int NOT NULL REFERENCES app_user ON DELETE CASCADE,
+    community_id int REFERENCES community ON DELETE SET NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    CONSTRAINT no_self_referral CHECK (invitee_id <> inviter_id)
 );
 
 CREATE TABLE donor (
@@ -30,8 +69,28 @@ CREATE TABLE donor (
     blood_group        text NOT NULL CHECK (blood_group IN ('A+','A-','B+','B-','AB+','AB-','O+','O-')),
     home_location      geography(Point, 4326) NOT NULL,
     is_available       boolean NOT NULL DEFAULT true,
-    next_eligible_date date,                                   -- derived: set only by trg_set_next_eligible
-    listed_for_reveal  boolean NOT NULL DEFAULT false          -- opt-in: verified patients may see this number
+    next_eligible_date date                                    -- derived: set only by trg_set_next_eligible
+);
+
+-- The health questionnaire is table-driven, so the rules can be checked against a real blood bank form
+-- without touching code. block_days null means a permanent refusal.
+CREATE TABLE health_question (
+    q_key      text PRIMARY KEY,
+    question   text NOT NULL,
+    block_days int,                                             -- null = permanent
+    active     boolean NOT NULL DEFAULT true,
+    sort       int NOT NULL DEFAULT 0
+);
+
+-- ONLY the verdict is stored. There is deliberately no column that could hold an answer:
+-- a copy of this database cannot expose anyone's disease (docs/DECISIONS.md, 1 Dec).
+CREATE TABLE health_verdict (
+    donor_id    int PRIMARY KEY REFERENCES donor ON DELETE CASCADE,
+    verdict     text NOT NULL CHECK (verdict IN ('can_donate', 'wait', 'cannot')),
+    wait_until  date,                                            -- for 'wait': the day they may try again
+    valid_until date,                                            -- ask again after this date
+    decided_at  timestamptz NOT NULL DEFAULT now(),
+    CONSTRAINT wait_has_date CHECK (verdict <> 'wait' OR wait_until IS NOT NULL)
 );
 
 CREATE TABLE rider (
@@ -105,13 +164,16 @@ CREATE TABLE blood_request (
     search_round   int NOT NULL DEFAULT 0,                     -- alert rounds sent so far (each one wider)
     last_wave_at   timestamptz,                                -- when the last round went out
     escalated_at   timestamptz,                                -- staff didn't decide in time: BloodRide team alerted
+    community_id       int REFERENCES community,             -- the circle the family claims
+    community_verified boolean NOT NULL DEFAULT false,       -- proven with a family invite code; round 0 needs it
+    circle_wave_at     timestamptz,                          -- when the circle round (round 0) went out
     created_at     timestamptz NOT NULL DEFAULT now()
 );
 
 CREATE TABLE donor_alert (
     request_id   int NOT NULL REFERENCES blood_request ON DELETE CASCADE,
     donor_id     int NOT NULL REFERENCES donor,
-    round_no     int NOT NULL CHECK (round_no >= 1),
+    round_no     int NOT NULL CHECK (round_no >= 0),           -- 0 = the family's circle, 1+ = distance rounds
     distance_km  numeric(6, 2) NOT NULL,
     sent_at      timestamptz NOT NULL DEFAULT now(),
     seen_at      timestamptz,
@@ -121,12 +183,15 @@ CREATE TABLE donor_alert (
     PRIMARY KEY (request_id, donor_id)
 );
 
--- every donor number shown to a patient through "reveal all numbers": the log behind the donor's notice
-CREATE TABLE contact_reveal (
-    request_id  int NOT NULL REFERENCES blood_request ON DELETE CASCADE,
-    donor_id    int NOT NULL REFERENCES donor ON DELETE CASCADE,
-    revealed_at timestamptz NOT NULL DEFAULT now(),
-    PRIMARY KEY (request_id, donor_id)
+-- Masked contact: short messages between the family and the donor, tied to one request.
+-- Nobody ever sees a phone number. The thread closes when the request closes.
+CREATE TABLE message (
+    message_id   serial PRIMARY KEY,
+    request_id   int NOT NULL REFERENCES blood_request ON DELETE CASCADE,
+    from_user_id int NOT NULL REFERENCES app_user,
+    body         text NOT NULL CHECK (char_length(btrim(body)) BETWEEN 1 AND 500),
+    created_at   timestamptz NOT NULL DEFAULT now(),
+    seen_at      timestamptz
 );
 
 -- ---------- missions and rides
@@ -149,8 +214,14 @@ CREATE TABLE mission (
                                    'returning', 'completed', 'failed_screening', 'cancelled')),
     travel_mode  text NOT NULL DEFAULT 'self' CHECK (travel_mode IN ('self', 'escorted')),
     phone_shared boolean NOT NULL DEFAULT false,               -- the donor's choice on accepting
-    pickup_code  char(4),                                      -- escorted only
-    dropoff_code char(4),                                      -- escorted only
+    pickup_code  char(4),                                      -- the donor tells the rider: escort begins
+    dropoff_code char(4),                                      -- the donor tells the rider: trip is over
+    arrival_code char(4),                                      -- the donor shows the blood bank counter
+    pickup_at    timestamptz,                                  -- rider confirmed the pickup code
+    checklist_at timestamptz,                                  -- spare helmet and charged phone, ticked
+    donated_at   timestamptz,                                  -- the bag was taken; the 20-minute rest starts
+    rest_minutes int NOT NULL DEFAULT 20 CHECK (rest_minutes BETWEEN 0 AND 120),
+    car_booked_at timestamptz,                                 -- no rider took it; the team paid for a car
     created_at   timestamptz NOT NULL DEFAULT now(),
     UNIQUE (request_id, donor_id),
     FOREIGN KEY (request_id, donor_id) REFERENCES donor_alert,
@@ -191,6 +262,16 @@ CREATE TABLE donation (
     CONSTRAINT source_matches_mission CHECK ((source = 'bloodride') = (mission_id IS NOT NULL))
 );
 
+-- The next-day question. One per donation, and only a word: fine or unwell.
+-- An "unwell" answer goes to the ops queue, never to a public wall.
+CREATE TABLE check_in (
+    check_in_id serial PRIMARY KEY,
+    donation_id int NOT NULL UNIQUE REFERENCES donation ON DELETE CASCADE,
+    feeling     text NOT NULL CHECK (feeling IN ('fine', 'unwell')),
+    note        text CHECK (note IS NULL OR char_length(note) <= 300),
+    created_at  timestamptz NOT NULL DEFAULT now()
+);
+
 CREATE TABLE payment (
     payment_id   serial PRIMARY KEY,
     request_id   int NOT NULL REFERENCES blood_request,
@@ -218,4 +299,16 @@ CREATE INDEX hospital_loc_gix        ON hospital USING gist (location);
 CREATE INDEX donor_alert_donor_idx   ON donor_alert (donor_id, response);
 CREATE INDEX blood_request_state_idx ON blood_request (status, created_at);
 CREATE INDEX donation_donor_idx      ON donation (donor_id, donated_on);
-CREATE INDEX contact_reveal_donor_idx ON contact_reveal (donor_id, revealed_at);
+CREATE INDEX community_member_user_idx ON community_member (user_id);
+CREATE INDEX message_request_idx     ON message (request_id, created_at);
+CREATE INDEX referral_inviter_idx    ON referral (inviter_id);
+
+-- One active trip per rider, enforced by the database rather than by a check in the app.
+-- (A rider cannot be in two places, and accept_mission's BR024 is only a friendlier message.)
+CREATE UNIQUE INDEX rider_active_trip_uidx ON mission (rider_id)
+ WHERE rider_id IS NOT NULL AND status NOT IN ('completed', 'cancelled', 'failed_screening');
+
+-- And one active mission per donor. A donor cannot be on the way to two hospitals, whatever the
+-- pages allow. Found because the demo data showed the same donor on two missions at once.
+CREATE UNIQUE INDEX donor_active_mission_uidx ON mission (donor_id)
+ WHERE status NOT IN ('completed', 'cancelled', 'failed_screening');

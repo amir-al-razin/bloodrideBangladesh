@@ -5,6 +5,7 @@
 \ir triggers.sql
 \ir routines.sql
 \ir views.sql
+\ir roles.sql
 \ir seed.sql
 SELECT 'built: ' || (SELECT count(*) FROM donor) || ' donors, '
                  || (SELECT count(*) FROM hospital) || ' hospitals, '

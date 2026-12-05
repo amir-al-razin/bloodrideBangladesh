@@ -12,11 +12,13 @@ CREATE OR REPLACE PROCEDURE submit_request(
     p_hospital_id int, p_full_name text, p_phone text,
     p_blood_group text, p_bags int, p_urgency text, p_needed_by timestamptz,
     p_image_path text, p_image_hash text,
+    p_community_id int DEFAULT NULL, p_community_code text DEFAULT NULL,
     INOUT p_request_id int DEFAULT NULL, INOUT p_token text DEFAULT NULL)
 LANGUAGE plpgsql AS $$
 DECLARE
     v_user int;
     v_slip int;
+    v_verified boolean := false;
 BEGIN
     IF EXISTS (SELECT 1 FROM app_user WHERE phone = p_phone AND is_blocked) THEN
         RAISE EXCEPTION 'phone_blocked: % may not send requests', p_phone USING ERRCODE = 'BR015';
@@ -28,14 +30,70 @@ BEGIN
         RETURNING user_id INTO v_user;
     END IF;
 
+    -- The circle claim is honoured only with a real family code. Without one the claim is kept
+    -- but marked unverified, so no round 0 is sent (docs/DECISIONS.md, 1 Dec).
+    IF p_community_id IS NOT NULL AND p_community_code IS NOT NULL THEN
+        UPDATE community_invite
+           SET uses_left = uses_left - 1
+         WHERE code = upper(btrim(p_community_code))
+           AND community_id = p_community_id
+           AND kind = 'family'
+           AND (expires_at IS NULL OR expires_at > now())
+           AND (uses_left IS NULL OR uses_left > 0)
+        RETURNING true INTO v_verified;
+        v_verified := coalesce(v_verified, false);
+    END IF;
+
     INSERT INTO requisition_slip (image_path, image_hash)
     VALUES (p_image_path, p_image_hash)
     RETURNING slip_id INTO v_slip;
 
     INSERT INTO blood_request (slip_id, hospital_id, requester_id, blood_group,
-                               bags_needed, urgency, needed_by)
-    VALUES (v_slip, p_hospital_id, v_user, p_blood_group, p_bags, p_urgency, p_needed_by)
+                               bags_needed, urgency, needed_by, community_id, community_verified)
+    VALUES (v_slip, p_hospital_id, v_user, p_blood_group, p_bags, p_urgency, p_needed_by,
+            p_community_id, v_verified)
     RETURNING request_id, tracking_token INTO p_request_id, p_token;
+END $$;
+
+-- ---------------------------------------------------------------
+-- set_health_verdict: the only way a verdict is written. Takes the keys the donor said yes to,
+-- applies the rules in health_question, and stores the VERDICT only. The answers themselves are
+-- thrown away inside this procedure and are never written to any table.
+-- ---------------------------------------------------------------
+CREATE OR REPLACE PROCEDURE set_health_verdict(p_donor_id int, p_yes_keys text[],
+                                               INOUT p_verdict text DEFAULT NULL)
+LANGUAGE plpgsql AS $$
+DECLARE
+    v_permanent boolean;
+    v_days      int;
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM donor WHERE user_id = p_donor_id) THEN
+        RAISE EXCEPTION 'donor_not_found: %', p_donor_id USING ERRCODE = 'BR016';
+    END IF;
+    SELECT bool_or(q.block_days IS NULL), coalesce(max(q.block_days), 0)
+      INTO v_permanent, v_days
+      FROM health_question q
+     WHERE q.active AND q.q_key = ANY (coalesce(p_yes_keys, '{}'));
+
+    IF v_permanent THEN
+        p_verdict := 'cannot';
+        INSERT INTO health_verdict (donor_id, verdict, wait_until, valid_until, decided_at)
+        VALUES (p_donor_id, 'cannot', NULL, NULL, now())
+        ON CONFLICT (donor_id) DO UPDATE
+           SET verdict = 'cannot', wait_until = NULL, valid_until = NULL, decided_at = now();
+    ELSIF v_days > 0 THEN
+        p_verdict := 'wait';
+        INSERT INTO health_verdict (donor_id, verdict, wait_until, valid_until, decided_at)
+        VALUES (p_donor_id, 'wait', current_date + v_days, NULL, now())
+        ON CONFLICT (donor_id) DO UPDATE
+           SET verdict = 'wait', wait_until = current_date + v_days, valid_until = NULL, decided_at = now();
+    ELSE
+        p_verdict := 'can_donate';
+        INSERT INTO health_verdict (donor_id, verdict, wait_until, valid_until, decided_at)
+        VALUES (p_donor_id, 'can_donate', NULL, current_date + 90, now())
+        ON CONFLICT (donor_id) DO UPDATE
+           SET verdict = 'can_donate', wait_until = NULL, valid_until = current_date + 90, decided_at = now();
+    END IF;
 END $$;
 
 -- ---------------------------------------------------------------
@@ -164,10 +222,16 @@ LANGUAGE sql STABLE AS $$
       FROM blood_request r
       JOIN hospital h USING (hospital_id)
       JOIN donor d ON d.blood_group = r.blood_group
+      JOIN health_verdict hv ON hv.donor_id = d.user_id     -- a donor who may not donate is never alerted
      WHERE r.request_id = p_request_id
+       AND hv.verdict = 'can_donate'
+       AND (hv.valid_until IS NULL OR hv.valid_until >= current_date)
        AND d.is_available
        AND (d.next_eligible_date IS NULL OR d.next_eligible_date <= current_date)
        AND d.user_id <> r.requester_id
+       AND NOT EXISTS (SELECT 1 FROM mission am
+                        WHERE am.donor_id = d.user_id
+                          AND am.status NOT IN ('completed', 'cancelled', 'failed_screening'))
        AND ST_DWithin(d.home_location, h.location, p_max_km * 1000)
        AND NOT EXISTS (SELECT 1 FROM donor_alert a
                         WHERE a.request_id = r.request_id AND a.donor_id = d.user_id)
@@ -175,7 +239,75 @@ LANGUAGE sql STABLE AS $$
 $$;
 
 -- ---------------------------------------------------------------
--- send_alert_wave: one round of alerts. Walks donors_in_ring with an
+-- send_circle_wave: round 0. Before any map circle is drawn, the donors who belong to the
+-- community the family named are alerted, nearest first. It needs a VERIFIED claim: a family that
+-- could not prove it belongs to the circle gets no round 0 (docs/DECISIONS.md, 1 Dec).
+-- Returns how many were alerted. The distance rounds then run exactly as before, five minutes later.
+-- ---------------------------------------------------------------
+CREATE OR REPLACE FUNCTION send_circle_wave(p_request_id int, p_batch int DEFAULT 10)
+RETURNS int
+LANGUAGE plpgsql AS $$
+DECLARE
+    v_status    text;
+    v_check     text;
+    v_verified  boolean;
+    v_community int;
+    v_alerted   int;
+BEGIN
+    SELECT r.status, s.check_status, r.community_verified, r.community_id
+      INTO v_status, v_check, v_verified, v_community
+      FROM blood_request r JOIN requisition_slip s USING (slip_id)
+     WHERE r.request_id = p_request_id
+       FOR UPDATE OF r;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'request_not_found: %', p_request_id USING ERRCODE = 'BR003';
+    END IF;
+    IF v_status NOT IN ('open', 'searching') THEN
+        RAISE EXCEPTION 'request_closed: request % is %', p_request_id, v_status USING ERRCODE = 'BR006';
+    END IF;
+    IF v_check <> 'verified' THEN
+        RAISE EXCEPTION 'slip_not_approved: request % slip is %', p_request_id, v_check USING ERRCODE = 'BR002';
+    END IF;
+    IF NOT v_verified OR v_community IS NULL THEN
+        RAISE EXCEPTION 'circle_unverified: request % has no proven community', p_request_id
+              USING ERRCODE = 'BR017';
+    END IF;
+
+    WITH candidates AS (
+        SELECT d.user_id,
+               round((ST_Distance(d.home_location, h.location) / 1000)::numeric, 2) AS distance_km
+          FROM blood_request r
+          JOIN hospital h USING (hospital_id)
+          JOIN donor d ON d.blood_group = r.blood_group
+          JOIN community_member m ON m.user_id = d.user_id AND m.community_id = v_community
+          JOIN health_verdict hv ON hv.donor_id = d.user_id
+         WHERE r.request_id = p_request_id
+           AND hv.verdict = 'can_donate'
+           AND (hv.valid_until IS NULL OR hv.valid_until >= current_date)
+           AND d.is_available
+           AND (d.next_eligible_date IS NULL OR d.next_eligible_date <= current_date)
+           AND d.user_id <> r.requester_id
+           AND NOT EXISTS (SELECT 1 FROM mission am
+                            WHERE am.donor_id = d.user_id
+                              AND am.status NOT IN ('completed', 'cancelled', 'failed_screening'))
+           AND NOT EXISTS (SELECT 1 FROM donor_alert a
+                            WHERE a.request_id = r.request_id AND a.donor_id = d.user_id)
+         ORDER BY ST_Distance(d.home_location, h.location)
+         LIMIT p_batch
+    )
+    INSERT INTO donor_alert (request_id, donor_id, round_no, distance_km)
+    SELECT p_request_id, user_id, 0, distance_km FROM candidates;
+    GET DIAGNOSTICS v_alerted = ROW_COUNT;
+
+    UPDATE blood_request
+       SET circle_wave_at = now(),          -- search_round counts distance rounds only, so leave it
+           status = CASE WHEN status = 'open' THEN 'searching' ELSE status END
+     WHERE request_id = p_request_id;
+    RETURN v_alerted;
+END $$;
+
+-- ---------------------------------------------------------------
+-- send_alert_wave: one round of distance alerts. Walks donors_in_ring with an
 -- explicit cursor and alerts up to p_batch donors. The API calls it once on
 -- approval and then again on a timer with a wider radius, until a donor
 -- accepts or the last round has gone out. Needs an approved slip.
@@ -259,6 +391,16 @@ BEGIN
         RAISE EXCEPTION 'request_closed: request % is %', p_request_id, v_status USING ERRCODE = 'BR006';
     END IF;
 
+    -- The health gate lives here, not in the browser. A donor with no verdict, a verdict that is
+    -- "wait" or "cannot", or an expired verdict cannot accept, whatever the page lets them press.
+    IF NOT EXISTS (SELECT 1 FROM health_verdict hv
+                    WHERE hv.donor_id = p_donor_id
+                      AND hv.verdict = 'can_donate'
+                      AND (hv.valid_until IS NULL OR hv.valid_until >= current_date)) THEN
+        RAISE EXCEPTION 'health_not_cleared: donor % may not donate today', p_donor_id
+              USING ERRCODE = 'BR020';
+    END IF;
+
     SELECT count(*) INTO v_active FROM mission
      WHERE request_id = p_request_id AND status NOT IN ('failed_screening', 'cancelled');
 
@@ -277,85 +419,6 @@ BEGIN
          WHERE request_id = p_request_id AND donor_id = p_donor_id;
         p_result := 'backup';
     END IF;
-END $$;
-
--- ---------------------------------------------------------------
--- Show donor numbers (23 Nov). Free: numbers are never sold (decided 24 Nov).
--- Named errors: BR009 slip_not_verified   BR010 contacts_locked   BR011 contacts_expired
--- ---------------------------------------------------------------
-
--- unlock_contacts: a patient with a VERIFIED slip turns on "reveal all numbers" for their request.
--- Pressing it again changes nothing (the first unlock time is kept, so the 48 hours do not restart).
-CREATE OR REPLACE PROCEDURE unlock_contacts(
-    p_token text, INOUT p_request_id int DEFAULT NULL, INOUT p_unlocked_at timestamptz DEFAULT NULL)
-LANGUAGE plpgsql AS $$
-DECLARE
-    v_status text;
-    v_check  text;
-BEGIN
-    SELECT r.request_id, r.status, s.check_status, r.contacts_unlocked_at
-      INTO p_request_id, v_status, v_check, p_unlocked_at
-      FROM blood_request r JOIN requisition_slip s USING (slip_id)
-     WHERE r.tracking_token = p_token
-       FOR UPDATE OF r;
-    IF NOT FOUND THEN
-        RAISE EXCEPTION 'request_not_found: no request with this link' USING ERRCODE = 'BR003';
-    END IF;
-    IF v_status IN ('closed', 'cancelled') THEN
-        RAISE EXCEPTION 'request_closed: request % is %', p_request_id, v_status USING ERRCODE = 'BR006';
-    END IF;
-    IF v_check <> 'verified' THEN
-        RAISE EXCEPTION 'slip_not_verified: request % slip is %', p_request_id, v_check USING ERRCODE = 'BR009';
-    END IF;
-    IF p_unlocked_at IS NULL THEN
-        UPDATE blood_request SET contacts_unlocked_at = now()
-         WHERE request_id = p_request_id
-        RETURNING contacts_unlocked_at INTO p_unlocked_at;
-    END IF;
-END $$;
-
--- unlocked_donors: the current list for an unlocked request. Re-evaluated on every call, so it
--- updates by itself: donors who opt in, become eligible or come back from a pause appear; donors who
--- opt out, pause or donate (90-day wait) disappear. Every donor shown is logged in contact_reveal.
-CREATE OR REPLACE FUNCTION unlocked_donors(p_token text)
-RETURNS TABLE (donor_id int, full_name text, phone text, campus text, distance_km numeric, first_shown_at timestamptz)
-LANGUAGE plpgsql AS $$
-DECLARE
-    r blood_request%ROWTYPE;
-BEGIN
-    SELECT * INTO r FROM blood_request WHERE tracking_token = p_token;
-    IF NOT FOUND THEN
-        RAISE EXCEPTION 'request_not_found: no request with this link' USING ERRCODE = 'BR003';
-    END IF;
-    IF r.contacts_unlocked_at IS NULL THEN
-        RAISE EXCEPTION 'contacts_locked: request % has not unlocked donor numbers', r.request_id USING ERRCODE = 'BR010';
-    END IF;
-    IF r.status IN ('closed', 'cancelled') OR now() > r.contacts_unlocked_at + interval '48 hours' THEN
-        RAISE EXCEPTION 'contacts_expired: request % can no longer see donor numbers', r.request_id USING ERRCODE = 'BR011';
-    END IF;
-
-    -- log the donors shown for the first time
-    INSERT INTO contact_reveal (request_id, donor_id)
-    SELECT r.request_id, d.user_id
-      FROM donor d
-     WHERE d.blood_group = r.blood_group AND d.listed_for_reveal AND d.is_available
-       AND (d.next_eligible_date IS NULL OR d.next_eligible_date <= current_date)
-       AND d.user_id <> r.requester_id
-    ON CONFLICT DO NOTHING;
-
-    RETURN QUERY
-    SELECT d.user_id, u.full_name, u.phone, c.name,
-           round((ST_Distance(d.home_location, h.location) / 1000)::numeric, 1),
-           cr.revealed_at
-      FROM donor d
-      JOIN app_user u ON u.user_id = d.user_id
-      LEFT JOIN campus c ON c.campus_id = u.campus_id
-      JOIN hospital h ON h.hospital_id = r.hospital_id
-      JOIN contact_reveal cr ON cr.request_id = r.request_id AND cr.donor_id = d.user_id
-     WHERE d.blood_group = r.blood_group AND d.listed_for_reveal AND d.is_available
-       AND (d.next_eligible_date IS NULL OR d.next_eligible_date <= current_date)
-       AND d.user_id <> r.requester_id
-     ORDER BY ST_Distance(d.home_location, h.location);
 END $$;
 
 -- ---------------------------------------------------------------
@@ -385,29 +448,62 @@ END $$;
 -- (someone who once requested blood) becomes a full account; a registered one is refused.
 CREATE OR REPLACE PROCEDURE register_donor(
     p_full_name text, p_phone text, p_password text, p_blood_group text,
-    p_lat double precision, p_lng double precision, p_campus_id int, p_listed boolean,
-    INOUT p_user_id int DEFAULT NULL)
+    p_lat double precision, p_lng double precision, p_community_id int,
+    p_invite_code text DEFAULT NULL, INOUT p_user_id int DEFAULT NULL)
 LANGUAGE plpgsql AS $$
 DECLARE
-    v_type text;
+    v_type    text;
+    v_inviter int;
+    v_circle  int := p_community_id;
+    v_exists  boolean;
 BEGIN
     SELECT user_id, account_type INTO p_user_id, v_type FROM app_user WHERE phone = p_phone FOR UPDATE;
+    v_exists := FOUND;                        -- FOUND is clobbered by every statement below
     IF FOUND AND v_type <> 'guest' THEN
         RAISE EXCEPTION 'phone_taken: % already has an account', p_phone USING ERRCODE = 'BR014';
     END IF;
-    IF FOUND THEN
+
+    -- An invite code carries three things at once: the circle, who vouched, and the referral row.
+    IF p_invite_code IS NOT NULL THEN
+        SELECT ci.community_id, ci.created_by INTO v_circle, v_inviter
+          FROM community_invite ci
+         WHERE ci.code = upper(btrim(p_invite_code))
+           AND ci.kind = 'member'
+           AND (ci.expires_at IS NULL OR ci.expires_at > now())
+           AND (ci.uses_left IS NULL OR ci.uses_left > 0)
+           FOR UPDATE;
+        IF NOT FOUND THEN
+            RAISE EXCEPTION 'invite_bad: % is not a usable invite code', p_invite_code USING ERRCODE = 'BR018';
+        END IF;
+        UPDATE community_invite SET uses_left = uses_left - 1 WHERE code = upper(btrim(p_invite_code));
+    END IF;
+
+    IF v_exists THEN
         UPDATE app_user
-           SET full_name = p_full_name, campus_id = p_campus_id, account_type = 'member',
+           SET full_name = p_full_name, community_id = v_circle, account_type = 'member',
                password_hash = crypt(p_password, gen_salt('bf'))
          WHERE user_id = p_user_id;
     ELSE
-        INSERT INTO app_user (full_name, phone, campus_id, password_hash, account_type)
-        VALUES (p_full_name, p_phone, p_campus_id, crypt(p_password, gen_salt('bf')), 'member')
+        INSERT INTO app_user (full_name, phone, community_id, password_hash, account_type)
+        VALUES (p_full_name, p_phone, v_circle, crypt(p_password, gen_salt('bf')), 'member')
         RETURNING user_id INTO p_user_id;
     END IF;
-    INSERT INTO donor (user_id, blood_group, home_location, listed_for_reveal)
+    INSERT INTO donor (user_id, blood_group, home_location)
     VALUES (p_user_id, p_blood_group,
-            ST_SetSRID(ST_MakePoint(p_lng, p_lat), 4326)::geography, p_listed);
+            ST_SetSRID(ST_MakePoint(p_lng, p_lat), 4326)::geography);
+
+    -- Proven membership, or none. A donor cannot join a circle by typing its name.
+    IF v_circle IS NOT NULL THEN
+        INSERT INTO community_member (community_id, user_id, proven_by)
+        VALUES (v_circle, p_user_id, CASE WHEN p_invite_code IS NULL THEN 'email_domain' ELSE 'invite_code' END)
+        ON CONFLICT DO NOTHING;
+    END IF;
+    IF v_inviter IS NOT NULL AND v_inviter <> p_user_id THEN
+        INSERT INTO referral (invitee_id, inviter_id, community_id)
+        VALUES (p_user_id, v_inviter, v_circle) ON CONFLICT DO NOTHING;
+    END IF;
+    -- No health verdict is written here. The questionnaire calls set_health_verdict, and until it
+    -- does, accept_request refuses this donor (BR020). Nothing is assumed on their behalf.
 END $$;
 
 -- ---------------------------------------------------------------
@@ -461,4 +557,375 @@ BEGIN
     DELETE FROM user_session WHERE user_id = p_user_id;
     UPDATE app_user SET account_type = 'guest', password_hash = NULL
      WHERE user_id = p_user_id AND account_type = 'staff';
+END $$;
+
+
+-- ---------------------------------------------------------------
+-- Fare (phase 1, slice 4). One published rate, no surge, ever.
+-- A straight line is not a road: the distance is multiplied by 1.4 and Dhaka traffic is taken at
+-- 18 km/h. Phase 2 replaces this with a real route from a routing service; the procedure call and
+-- the printed fare stay the same, which is the point of keeping the estimate in one function.
+-- ---------------------------------------------------------------
+CREATE OR REPLACE FUNCTION quote_fare(p_km numeric, p_min int DEFAULT 0)
+RETURNS int
+LANGUAGE sql STABLE AS $$
+    SELECT greatest(
+             fr.min_fare_bdt,
+             ceil(fr.base_bdt + fr.per_km_bdt * p_km + fr.per_min_bdt * coalesce(p_min, 0))::int)
+      FROM fare_rate fr
+     WHERE fr.effective_from <= now()
+     ORDER BY fr.effective_from DESC
+     LIMIT 1
+$$;
+
+CREATE OR REPLACE FUNCTION road_estimate(p_metres double precision)
+RETURNS TABLE (est_km numeric, est_min int)
+LANGUAGE sql IMMUTABLE AS $$
+    SELECT greatest(0.1, round((p_metres * 1.4 / 1000)::numeric, 2)),   -- a donor at the hospital door
+           greatest(1, ceil(p_metres * 1.4 / 1000 / 18 * 60)::int)      -- still has a short hop
+
+$$;
+
+-- ---------------------------------------------------------------
+-- rider_candidates: riders who could take this mission now, nearest first.
+-- A rider sees the area, the distance and their own plate number. Never the house, never the
+-- donor's phone (docs/DECISIONS.md, 1 Dec). Rider position is their circle's location: a rider is a
+-- student at a campus. Live GPS replaces that in phase 2 without changing this call.
+-- One active trip per rider, guaranteed by rider_active_trip_uidx.
+-- ---------------------------------------------------------------
+CREATE OR REPLACE FUNCTION rider_candidates(p_mission_id int, p_max_km numeric DEFAULT 8)
+RETURNS TABLE (rider_id int, full_name text, distance_km numeric, plate_no text)
+LANGUAGE sql STABLE AS $$
+    SELECT r.user_id, u.full_name,
+           round((ST_Distance(c.location, don.home_location) / 1000)::numeric, 2),
+           r.plate_no
+      FROM mission m
+      JOIN donor don ON don.user_id = m.donor_id
+      JOIN rider r ON r.on_duty
+      JOIN app_user u ON u.user_id = r.user_id
+      JOIN community c ON c.community_id = u.community_id
+     WHERE m.mission_id = p_mission_id
+       AND m.rider_id IS NULL
+       AND m.status IN ('reserved', 'en_route')
+       AND ST_DWithin(c.location, don.home_location, p_max_km * 1000)
+       AND NOT EXISTS (SELECT 1 FROM mission a
+                        WHERE a.rider_id = r.user_id
+                          AND a.status NOT IN ('completed', 'cancelled', 'failed_screening'))
+     ORDER BY ST_Distance(c.location, don.home_location)
+$$;
+
+-- ---------------------------------------------------------------
+-- accept_mission: the rider's "yes". The mission row is locked, so two riders pressing accept at
+-- the same moment are handled one after the other and exactly one wins (same shape as accept_request).
+-- Writes leg 1 of the trip with its quoted fare and both one-time codes.
+-- Named errors: BR021 mission_not_found  BR022 mission_taken  BR023 rider_not_available
+--               BR024 rider_busy        BR006 request_closed
+-- ---------------------------------------------------------------
+CREATE OR REPLACE PROCEDURE accept_mission(
+    p_mission_id int, p_rider_id int,
+    INOUT p_pickup_code char(4) DEFAULT NULL, INOUT p_dropoff_code char(4) DEFAULT NULL,
+    INOUT p_arrival_code char(4) DEFAULT NULL,
+    INOUT p_fare_bdt int DEFAULT NULL, INOUT p_est_km numeric DEFAULT NULL)
+LANGUAGE plpgsql AS $$
+DECLARE
+    v_status text;
+    v_rider  int;
+    v_metres double precision;
+    v_min    int;
+    v_rate   int;
+BEGIN
+    SELECT status, rider_id INTO v_status, v_rider
+      FROM mission WHERE mission_id = p_mission_id
+       FOR UPDATE;                                            -- the lock: one rider wins
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'mission_not_found: %', p_mission_id USING ERRCODE = 'BR021';
+    END IF;
+    IF v_rider IS NOT NULL THEN
+        RAISE EXCEPTION 'mission_taken: another rider already has mission %', p_mission_id USING ERRCODE = 'BR022';
+    END IF;
+    IF v_status NOT IN ('reserved', 'en_route') THEN
+        RAISE EXCEPTION 'request_closed: mission % is %', p_mission_id, v_status USING ERRCODE = 'BR006';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM rider WHERE user_id = p_rider_id AND on_duty) THEN
+        RAISE EXCEPTION 'rider_not_available: % is not on duty', p_rider_id USING ERRCODE = 'BR023';
+    END IF;
+    IF EXISTS (SELECT 1 FROM mission a WHERE a.rider_id = p_rider_id
+                AND a.status NOT IN ('completed', 'cancelled', 'failed_screening')) THEN
+        RAISE EXCEPTION 'rider_busy: % already has an active trip', p_rider_id USING ERRCODE = 'BR024';
+    END IF;
+
+    SELECT ST_Distance(d.home_location, h.location), fr.rate_id
+      INTO v_metres, v_rate
+      FROM mission m
+      JOIN donor d ON d.user_id = m.donor_id
+      JOIN blood_request r ON r.request_id = m.request_id
+      JOIN hospital h ON h.hospital_id = r.hospital_id
+      CROSS JOIN LATERAL (SELECT rate_id FROM fare_rate ORDER BY effective_from DESC LIMIT 1) fr
+     WHERE m.mission_id = p_mission_id;
+
+    SELECT est_km, est_min INTO p_est_km, v_min FROM road_estimate(v_metres);
+    p_fare_bdt   := quote_fare(p_est_km, v_min);
+    p_pickup_code  := lpad((floor(random() * 10000))::int::text, 4, '0');
+    p_dropoff_code := lpad((floor(random() * 10000))::int::text, 4, '0');
+    p_arrival_code := lpad((floor(random() * 10000))::int::text, 4, '0');
+
+    INSERT INTO trip (mission_id, leg_no, rate_id, direction, est_km, est_min, quoted_fare_bdt)
+    VALUES (p_mission_id, 1, v_rate, 'to_hospital', p_est_km, v_min, p_fare_bdt);
+
+    UPDATE mission
+       SET rider_id = p_rider_id, status = 'en_route', travel_mode = 'escorted',
+           pickup_code = p_pickup_code, dropoff_code = p_dropoff_code,
+           arrival_code = p_arrival_code
+     WHERE mission_id = p_mission_id;
+END $$;
+
+-- ---------------------------------------------------------------
+-- Feedback (phase 1, slice 2): masked contact. Short messages tied to one request, closed when the
+-- request closes. No phone number is ever sent, stored or shown (docs/DECISIONS.md, 1 Dec).
+-- Named errors: BR025 not_on_request
+-- ---------------------------------------------------------------
+CREATE OR REPLACE PROCEDURE send_message(
+    p_request_id int, p_from_user int, p_body text, INOUT p_message_id int DEFAULT NULL)
+LANGUAGE plpgsql AS $$
+DECLARE
+    v_status text;
+    v_ok     boolean;
+BEGIN
+    SELECT status INTO v_status FROM blood_request WHERE request_id = p_request_id;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'request_not_found: %', p_request_id USING ERRCODE = 'BR003';
+    END IF;
+    IF v_status IN ('closed', 'cancelled') THEN
+        RAISE EXCEPTION 'request_closed: request % is %', p_request_id, v_status USING ERRCODE = 'BR006';
+    END IF;
+    SELECT EXISTS (SELECT 1 FROM blood_request r
+                    WHERE r.request_id = p_request_id AND r.requester_id = p_from_user)
+        OR EXISTS (SELECT 1 FROM donor_alert a
+                    WHERE a.request_id = p_request_id AND a.donor_id = p_from_user
+                      AND a.response IN ('accepted', 'backup'))
+      INTO v_ok;
+    IF NOT v_ok THEN
+        RAISE EXCEPTION 'not_on_request: user % is not part of request %', p_from_user, p_request_id
+              USING ERRCODE = 'BR025';
+    END IF;
+    INSERT INTO message (request_id, from_user_id, body)
+    VALUES (p_request_id, p_from_user, btrim(p_body))
+    RETURNING message_id INTO p_message_id;
+END $$;
+
+-- ---------------------------------------------------------------
+-- The counter, the rest, and the way home (phase 1, slice 5).
+-- Named errors: BR030 rest_not_over  BR031 wrong_stage  BR032 code_mismatch
+--               BR033 checklist_missing  BR034 not_your_mission
+-- ---------------------------------------------------------------
+
+-- rider_checklist: the two things a rider must have before a donor gets on the bike.
+-- Borrowed from the complaint Pathao keeps in its own FAQ: a rider who arrives without a spare helmet.
+CREATE OR REPLACE PROCEDURE rider_checklist(
+    p_mission_id int, p_rider_id int, p_helmet boolean, p_phone_charged boolean,
+    INOUT p_ok boolean DEFAULT NULL)
+LANGUAGE plpgsql AS $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM mission WHERE mission_id = p_mission_id AND rider_id = p_rider_id) THEN
+        RAISE EXCEPTION 'not_your_mission: % is not rider %''s', p_mission_id, p_rider_id USING ERRCODE = 'BR034';
+    END IF;
+    UPDATE mission
+       SET checklist_at = CASE WHEN p_helmet AND p_phone_charged THEN now() ELSE NULL END
+     WHERE mission_id = p_mission_id;
+    p_ok := p_helmet AND p_phone_charged;
+END $$;
+
+-- confirm_pickup: the donor reads four digits out loud. The mission does NOT jump to the hospital:
+-- getting on the bike is not arriving. Staff at the counter confirm the arrival (arrival_at_counter).
+CREATE OR REPLACE PROCEDURE confirm_pickup(p_mission_id int, p_rider_id int, p_code text,
+                                           INOUT p_pickup_at timestamptz DEFAULT NULL)
+LANGUAGE plpgsql AS $$
+DECLARE
+    v_status text;
+BEGIN
+    SELECT status INTO v_status FROM mission WHERE mission_id = p_mission_id AND rider_id = p_rider_id
+       FOR UPDATE;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'not_your_mission: % is not rider %''s', p_mission_id, p_rider_id USING ERRCODE = 'BR034';
+    END IF;
+    IF v_status <> 'en_route' THEN
+        RAISE EXCEPTION 'wrong_stage: mission % is %', p_mission_id, v_status USING ERRCODE = 'BR031';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM mission WHERE mission_id = p_mission_id AND pickup_code = btrim(p_code)) THEN
+        RAISE EXCEPTION 'code_mismatch: that is not the pickup code' USING ERRCODE = 'BR032';
+    END IF;
+    IF (SELECT checklist_at FROM mission WHERE mission_id = p_mission_id) IS NULL THEN
+        RAISE EXCEPTION 'checklist_missing: tick the spare helmet and the charged phone first'
+              USING ERRCODE = 'BR033';
+    END IF;
+    UPDATE mission SET pickup_at = now() WHERE mission_id = p_mission_id
+    RETURNING pickup_at INTO p_pickup_at;
+END $$;
+
+-- arrival_at_counter: blood bank staff type the code the donor shows on their phone.
+-- This is the only way a mission becomes at_hospital.
+CREATE OR REPLACE PROCEDURE arrival_at_counter(p_mission_id int, p_staff_id int, p_code text,
+                                               INOUT p_status text DEFAULT NULL)
+LANGUAGE plpgsql AS $$
+DECLARE
+    v_status text;
+    v_hospital int;
+BEGIN
+    SELECT m.status, r.hospital_id INTO v_status, v_hospital
+      FROM mission m JOIN blood_request r USING (request_id)
+     WHERE m.mission_id = p_mission_id
+       FOR UPDATE OF m;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'mission_not_found: %', p_mission_id USING ERRCODE = 'BR021';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM app_user u LEFT JOIN hospital_staff hs ON hs.user_id = u.user_id
+                    WHERE u.user_id = p_staff_id
+                      AND (u.account_type = 'admin' OR hs.hospital_id = v_hospital)) THEN
+        RAISE EXCEPTION 'not_your_hospital: staff % cannot confirm arrival at %', p_staff_id, v_hospital
+              USING ERRCODE = 'BR035';
+    END IF;
+    IF v_status <> 'en_route' THEN
+        RAISE EXCEPTION 'wrong_stage: mission % is %', p_mission_id, v_status USING ERRCODE = 'BR031';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM mission WHERE mission_id = p_mission_id AND arrival_code = btrim(p_code)) THEN
+        RAISE EXCEPTION 'code_mismatch: that is not the arrival code on the donor''s phone'
+              USING ERRCODE = 'BR032';
+    END IF;
+    UPDATE mission SET status = 'at_hospital' WHERE mission_id = p_mission_id
+    RETURNING status INTO p_status;
+END $$;
+
+-- record_outcome: the three buttons. No reason is ever typed, and no disease is ever named.
+--   donated       -> a donation row, the 20-minute rest starts
+--   not_today     -> cancelled, the donor can try another day
+--   cannot_accept -> failed_screening, and the donor stops receiving alerts for now
+CREATE OR REPLACE PROCEDURE record_outcome(
+    p_mission_id int, p_staff_id int, p_outcome text,
+    INOUT p_status text DEFAULT NULL, INOUT p_donation_id int DEFAULT NULL)
+LANGUAGE plpgsql AS $$
+DECLARE
+    v_status text;
+    v_donor  int;
+    v_hospital int;
+BEGIN
+    IF p_outcome NOT IN ('donated', 'not_today', 'cannot_accept') THEN
+        RAISE EXCEPTION 'bad_outcome: % (donated, not_today, cannot_accept)', p_outcome USING ERRCODE = 'BR031';
+    END IF;
+    SELECT m.status, m.donor_id, r.hospital_id INTO v_status, v_donor, v_hospital
+      FROM mission m JOIN blood_request r USING (request_id)
+     WHERE m.mission_id = p_mission_id
+       FOR UPDATE OF m;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'mission_not_found: %', p_mission_id USING ERRCODE = 'BR021';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM app_user u LEFT JOIN hospital_staff hs ON hs.user_id = u.user_id
+                    WHERE u.user_id = p_staff_id
+                      AND (u.account_type = 'admin' OR hs.hospital_id = v_hospital)) THEN
+        RAISE EXCEPTION 'not_your_hospital: staff % cannot record an outcome at %', p_staff_id, v_hospital
+              USING ERRCODE = 'BR035';
+    END IF;
+    IF v_status <> 'at_hospital' THEN
+        RAISE EXCEPTION 'wrong_stage: mission % is %, not at the counter', p_mission_id, v_status
+              USING ERRCODE = 'BR031';
+    END IF;
+
+    IF p_outcome = 'donated' THEN
+        INSERT INTO donation (donor_id, mission_id, donated_on, source)
+        VALUES (v_donor, p_mission_id, current_date, 'bloodride')
+        ON CONFLICT (mission_id) DO NOTHING
+        RETURNING donation_id INTO p_donation_id;
+        IF p_donation_id IS NULL THEN
+            SELECT donation_id INTO p_donation_id FROM donation WHERE mission_id = p_mission_id;
+        END IF;
+        UPDATE mission SET status = 'resting', donated_at = now() WHERE mission_id = p_mission_id
+        RETURNING status INTO p_status;
+    ELSIF p_outcome = 'not_today' THEN
+        UPDATE mission SET status = 'cancelled' WHERE mission_id = p_mission_id RETURNING status INTO p_status;
+    ELSE
+        UPDATE mission SET status = 'failed_screening' WHERE mission_id = p_mission_id RETURNING status INTO p_status;
+        UPDATE donor SET is_available = false WHERE user_id = v_donor;   -- no more alerts for now
+    END IF;
+END $$;
+
+-- unlock_return: the way home. Locked for rest_minutes after the bag was taken, and the database
+-- says no. Writes leg 2 of the trip with its own quoted fare, so the rider is paid for both legs.
+CREATE OR REPLACE PROCEDURE unlock_return(p_mission_id int,
+    INOUT p_status text DEFAULT NULL, INOUT p_fare_bdt int DEFAULT NULL,
+    INOUT p_minutes_left int DEFAULT NULL)
+LANGUAGE plpgsql AS $$
+DECLARE
+    v_status  text;
+    v_donated timestamptz;
+    v_rest    int;
+    v_metres  double precision;
+    v_km      numeric;
+    v_min     int;
+    v_rate    int;
+BEGIN
+    SELECT status, donated_at, rest_minutes INTO v_status, v_donated, v_rest
+      FROM mission WHERE mission_id = p_mission_id
+       FOR UPDATE;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'mission_not_found: %', p_mission_id USING ERRCODE = 'BR021';
+    END IF;
+    IF v_status NOT IN ('resting', 'returning') THEN
+        RAISE EXCEPTION 'wrong_stage: mission % is %', p_mission_id, v_status USING ERRCODE = 'BR031';
+    END IF;
+    IF v_status = 'returning' THEN                        -- pressing it twice changes nothing
+        SELECT quoted_fare_bdt INTO p_fare_bdt FROM trip WHERE mission_id = p_mission_id AND leg_no = 2;
+        p_status := 'returning';
+        p_minutes_left := 0;
+        RETURN;
+    END IF;
+    p_minutes_left := greatest(0, ceil(extract(epoch FROM (v_donated + make_interval(mins => v_rest) - now())) / 60)::int);
+    IF p_minutes_left > 0 THEN
+        RAISE EXCEPTION 'rest_not_over: % minutes of rest left', p_minutes_left USING ERRCODE = 'BR030';
+    END IF;
+
+    SELECT ST_Distance(d.home_location, h.location), fr.rate_id INTO v_metres, v_rate
+      FROM mission m JOIN donor d ON d.user_id = m.donor_id
+      JOIN blood_request r USING (request_id) JOIN hospital h USING (hospital_id)
+      CROSS JOIN LATERAL (SELECT rate_id FROM fare_rate ORDER BY effective_from DESC LIMIT 1) fr
+     WHERE m.mission_id = p_mission_id;
+    SELECT est_km, est_min INTO v_km, v_min FROM road_estimate(v_metres);
+    p_fare_bdt := quote_fare(v_km, v_min);
+    INSERT INTO trip (mission_id, leg_no, rate_id, direction, est_km, est_min, quoted_fare_bdt)
+    VALUES (p_mission_id, 2, v_rate, 'return', v_km, v_min, p_fare_bdt)
+    ON CONFLICT (mission_id, leg_no) DO NOTHING;
+    UPDATE mission SET status = 'returning' WHERE mission_id = p_mission_id RETURNING status INTO p_status;
+END $$;
+
+-- book_car: nobody took the trip in five minutes, so the team pays for a car instead.
+-- The mission keeps travel_mode 'self' (there is no rider to escort), and the fare is still recorded.
+CREATE OR REPLACE PROCEDURE book_car(p_mission_id int, p_ops_id int,
+                                     INOUT p_car_booked_at timestamptz DEFAULT NULL)
+LANGUAGE plpgsql AS $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM app_user WHERE user_id = p_ops_id AND account_type IN ('admin', 'staff')) THEN
+        RAISE EXCEPTION 'not_ops: user % may not book a car', p_ops_id USING ERRCODE = 'BR035';
+    END IF;
+    -- a second press would book and pay for a second car, so the row is only touched once
+    UPDATE mission SET car_booked_at = now()
+     WHERE mission_id = p_mission_id AND rider_id IS NULL AND car_booked_at IS NULL
+       AND status IN ('reserved', 'en_route')
+    RETURNING car_booked_at INTO p_car_booked_at;
+    IF p_car_booked_at IS NULL THEN
+        RAISE EXCEPTION 'wrong_stage: mission % already has a rider, or is not waiting', p_mission_id
+              USING ERRCODE = 'BR031';
+    END IF;
+END $$;
+
+-- record_check_in: the next-day question. One word, and a note if they want to say more.
+CREATE OR REPLACE PROCEDURE record_check_in(p_donation_id int, p_donor_id int, p_feeling text,
+                                            p_note text DEFAULT NULL,
+                                            INOUT p_check_in_id int DEFAULT NULL)
+LANGUAGE plpgsql AS $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM donation WHERE donation_id = p_donation_id AND donor_id = p_donor_id) THEN
+        RAISE EXCEPTION 'not_your_donation: % is not donor %''s', p_donation_id, p_donor_id USING ERRCODE = 'BR034';
+    END IF;
+    INSERT INTO check_in (donation_id, feeling, note)
+    VALUES (p_donation_id, p_feeling, nullif(btrim(coalesce(p_note, '')), ''))
+    ON CONFLICT (donation_id) DO UPDATE SET feeling = excluded.feeling, note = excluded.note, created_at = now()
+    RETURNING check_in_id INTO p_check_in_id;
 END $$;
