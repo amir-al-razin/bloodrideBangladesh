@@ -1,7 +1,7 @@
 # Working in this repository as a team
 
-Five packages, one owner each, so two people never edit the same file. Read this before your first
-branch.
+Six packages, one owner each, so two people never edit the same file. Read this before your first
+branch. The hand-out message and each role's first week are at the bottom.
 
 ## The rules, in the order they will bite you
 
@@ -93,16 +93,16 @@ First tasks:
   often we may ask".
 - A donor who paused alerts should still see the requests they already answered.
 
-### 5. Family, ops, and the quality net - owner: the person who judges quality
-**Files:** `backend/app/routes/track.py`, `ops.py`, `frontend/app/track/`, `ops/`, `certificate/`, `scripts/`, `tests/`
+### 5. Family, ops and the leader console - owner: the person closest to the promise
+**Files:** `backend/app/routes/track.py`, `ops.py`, `leader.py`, `frontend/app/track/`, `ops/`, `certificate/`, `leader/`
 **Done means:** a family can follow a request, message, ask for a call, report misuse; the team sees
 everything that needs a human in one list; the reports add up.
 
 First tasks:
-- `web_check.sh` covers 13 pages; add the two signed-out failure cases (a wrong link, a closed link).
 - The five reports have numbers but no explanation. Add one line under each saying what to do with it.
 - Ops "on call" numbers are read-only. Let the team add and remove them.
-- Add a smoke test for the certificate print layout (it must fit one page).
+- A closed request should keep its page readable for 24 hours, then say it has expired.
+- The leader console cannot yet remove a member who is on an active trip. Decide what should happen.
 
 ## Who to ask
 
@@ -121,3 +121,45 @@ First tasks:
 - No reason typed next to a donation outcome. Staff press a button, not a diagnosis.
 - No money to a donor. Blood is free, the family pays the ride.
 - No auto-approval of a slip. A person checks it.
+
+
+### 6. Test and release - owner: the adversarial one
+**Files:** `scripts/`, `backend/tests/`, `AGENTS.md`
+**This is not the person who runs the tests other people wrote.** Their success is measured in things
+they broke on purpose, and in the check they added afterwards. They also own the demo: the state of the
+database when it is shown to a lab instructor is their responsibility.
+
+First tasks:
+- `web_check.sh` covers 13 pages. Add the failure cases: a wrong tracking link, a closed link, a donor
+  who is paused, a hospital with an empty queue.
+- `phase1_flow.sh` covers the happy path. Add one hostile run: cancel a trip mid-ride, let an alert
+  expire, replay a used code, answer a request someone else already filled.
+- Add `contract_check.sh` to the release ritual and list every contract line in `docs/TEAM.md`.
+- Keep a `docs/BUGS.md` with what is broken, what it takes to see it, and who owns it.
+
+---
+
+## The hand-out message
+
+Send this, one per person, with their number filled in:
+
+> You own **package N: <name>**. Read `AGENTS.md` first, then `docs/TEAM.md`, then
+> `bloodride/db/migrations/README.md` if you touch the database.
+>
+> You may change only the files listed under your package in `docs/packages.json`. CI fails your pull
+> request if it touches anything else, and tells you whose file it was. That is not a punishment, it is
+> how six people work at once without breaking each other.
+>
+> Start with `cd bloodride && ./run.sh`, then `bash scripts/test.sh` (75 tests, 3 seconds). Your first
+> pull request should be one of the "first tasks" in your section: small, with a test or a page check,
+> under five files. Ask for review from the person named next to you.
+>
+> Your assistant reads `AGENTS.md` too. If it suggests something the file forbids, the file wins.
+
+| Reviewer pairs | |
+|---|---|
+| 1 database checks | 3 hospital and 4 donor (they write the SQL those two call) |
+| 2 hospital checks | 5 family (same counter, two sides) |
+| 3 rider checks | 4 donor (both apps, shared mobile conventions) |
+| 5 family checks | 2 hospital (the two ends of one request) |
+| 6 test checks | everyone, and nobody merges without them green |

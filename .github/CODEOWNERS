@@ -25,14 +25,18 @@
 /bloodride/frontend/app/alert/              @amir-al-razin
 /bloodride/mobile/app/src/main/java/bd/bloodride/app/ui/DonorApp.kt  @amir-al-razin
 
-# ---- package 5: family, ops, and the quality net
+# ---- package 5: family, ops, leader console
 /bloodride/backend/app/routes/track.py      @amir-al-razin
 /bloodride/backend/app/routes/ops.py        @amir-al-razin
 /bloodride/frontend/app/track/              @amir-al-razin
 /bloodride/frontend/app/ops/                @amir-al-razin
 /bloodride/frontend/app/certificate/        @amir-al-razin
+/bloodride/frontend/app/leader/             @amir-al-razin
+
+# ---- package 6: test and release (the adversarial one)
 /bloodride/scripts/                         @amir-al-razin
 /bloodride/backend/tests/                   @amir-al-razin
+/AGENTS.md                                  @amir-al-razin
 
 # ---- shared ground: nobody edits these alone, ask in the group first
 /bloodride/backend/app/routes/auth.py       @amir-al-razin

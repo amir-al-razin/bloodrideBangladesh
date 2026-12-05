@@ -43,9 +43,15 @@
         "bloodride/frontend/app/track/**",
         "bloodride/frontend/app/ops/**",
         "bloodride/frontend/app/certificate/**",
-        "bloodride/frontend/app/leader/**",
+        "bloodride/frontend/app/leader/**"
+      ]
+    },
+    "6": {
+      "owner": "test and release",
+      "allowed": [
         "bloodride/scripts/**",
-        "bloodride/backend/tests/**"
+        "bloodride/backend/tests/**",
+        "AGENTS.md"
       ]
     }
   },
