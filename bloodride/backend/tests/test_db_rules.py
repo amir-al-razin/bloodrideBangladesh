@@ -138,8 +138,13 @@ def test_overdue_approval_is_escalated_once_and_never_auto_approved(conn):
     row = conn.execute("""SELECT s.check_status, r.status FROM blood_request r JOIN requisition_slip s USING (slip_id)
                            WHERE r.request_id = %s""", (rid,)).fetchone()
     assert (row["check_status"], row["status"]) == ("needs_review", "open")                          # still waiting
-    queue = conn.execute("SELECT request_id FROM v_slip_review_queue").fetchone()
-    assert queue["request_id"] == rid                                                                # top of the list
+    queue = conn.execute("SELECT request_id, escalated_at FROM v_slip_review_queue").fetchall()
+    ids = [r["request_id"] for r in queue]
+    assert rid in ids                                                    # it is in the queue
+    assert all(r["escalated_at"] is not None for r in queue[: ids.index(rid)])
+    # ^ top of the list: every row above it is also overdue, so no late request is hidden
+    #   below a fresh one. Written this way because the dev database may hold real
+    #   overdue requests from an earlier demo, and the view is not ours alone.
 
 
 # ---------- admin (24 Nov)
@@ -170,13 +175,13 @@ def test_sign_in_checks_the_password(conn):
 
 def test_donor_sign_up_and_a_guest_becomes_a_member(conn):
     new_request(conn, approve=False)                          # 01699999999 is now a guest (a patient)
-    uid = conn.execute("CALL register_donor('Test Donor', '01699999999', 'secret1', 'O+', 23.73, 90.39, NULL, true)"
+    uid = conn.execute("CALL register_donor('Test Donor', '01699999999', 'secret1', 'O+', 23.73, 90.39, NULL)"
                        ).fetchone()["p_user_id"]
     row = conn.execute("SELECT account_type FROM app_user WHERE user_id = %s", (uid,)).fetchone()
     assert row["account_type"] == "member"
     assert conn.execute("SELECT * FROM start_session('01699999999', 'secret1')").fetchone()["user_id"] == uid
     with pytest.raises(psycopg.Error) as exc:
-        conn.execute("CALL register_donor('Again', '01699999999', 'secret1', 'O+', 23.73, 90.39, NULL, false)")
+        conn.execute("CALL register_donor('Again', '01699999999', 'secret1', 'O+', 23.73, 90.39, NULL)")
     assert exc.value.sqlstate == "BR014"
 
 
