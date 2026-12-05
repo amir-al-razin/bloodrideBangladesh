@@ -15,14 +15,16 @@
         "AGENTS.md",
         "docs/packages.json"
       ],
-      "note": "db/migrations/ and backend/tests/ are shared: every feature owner adds their own numbered file"
+      "note": "db/migrations/ and backend/tests/ are shared: every feature owner adds their own numbered file",
+      "owner_person": "Amir"
     },
     "2": {
       "owner": "hospital side",
       "allowed": [
         "bloodride/backend/app/routes/staff.py",
         "bloodride/frontend/app/staff/**"
-      ]
+      ],
+      "owner_person": "Farhan"
     },
     "3": {
       "owner": "rider",
@@ -31,7 +33,8 @@
         "bloodride/frontend/app/rider/**",
         "bloodride/mobile/app/src/main/java/bd/bloodride/app/ui/RiderApp.kt",
         "bloodride/mobile/app/src/main/java/bd/bloodride/app/data/Location.kt"
-      ]
+      ],
+      "owner_person": "Abir"
     },
     "4": {
       "owner": "donor",
@@ -41,7 +44,8 @@
         "bloodride/frontend/app/donor/**",
         "bloodride/frontend/app/alert/**",
         "bloodride/mobile/app/src/main/java/bd/bloodride/app/ui/DonorApp.kt"
-      ]
+      ],
+      "owner_person": "Saa'd"
     },
     "5": {
       "owner": "family, ops and leader console (held by the hospital-side builder)",
@@ -54,7 +58,8 @@
         "bloodride/frontend/app/certificate/**",
         "bloodride/frontend/app/leader/**"
       ],
-      "handover": "Assigned to builder C from day one, not paused. When the sixth member returns they take this package whole; C keeps package 2. Moving it is one line in this file and one pull request."
+      "handover": "Assigned to builder C from day one, not paused. When the sixth member returns they take this package whole; C keeps package 2. Moving it is one line in this file and one pull request.",
+      "owner_person": "Farhan (until Mostafa returns)"
     },
     "6": {
       "owner": "test and release",
@@ -62,7 +67,8 @@
         "bloodride/scripts/**",
         "bloodride/backend/tests/**",
         "AGENTS.md"
-      ]
+      ],
+      "owner_person": "Ayman"
     }
   },
   "shared_always_allowed": [
