@@ -5,6 +5,7 @@ import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -19,11 +20,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import bd.bloodride.app.data.Api
+import bd.bloodride.app.data.LocationReporter
 import bd.bloodride.app.ui.DonorApp
 import bd.bloodride.app.ui.ErrorLine
 import bd.bloodride.app.ui.Grey
 import bd.bloodride.app.ui.Red
 import bd.bloodride.app.ui.RiderApp
+import bd.bloodride.app.ui.Onboarding
 import bd.bloodride.app.ui.SignIn
 import kotlin.concurrent.thread
 
@@ -37,16 +40,28 @@ class MainActivity : ComponentActivity() {
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT >= 33) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
 
+        // the rider app reports position while a trip is open; the server refuses it otherwise
+        if (Api.appRole == "rider") LocationReporter.start(this)
+
+        // verification build only: sign in and open a screen from the launch intent, because this
+        // device refuses adb input injection. Absent from every normal build.
+        var startAt: String? = null
+        if (BuildConfig.VERIFY_HOOKS) {
+            intent.getStringExtra("br_phone")?.let { phone ->
+                intent.getStringExtra("br_password")?.let { pw -> runCatching { Api.signIn(phone, pw) } }
+            }
+            startAt = intent.getStringExtra("br_open")
+        }
+        val openAt = startAt
+
         setContent {
             MaterialTheme {
-                Surface(color = Color(0xFFF4F4F5)) {
-                    Root(
-                        role = Api.appRole,
-                        onSignedOut = { }
-                    )
+                Surface(color = Color(0xFFF4F4F5), modifier = Modifier.fillMaxSize()) {
+                    Root(role = Api.appRole, startAt = openAt, onSignedOut = { })
                 }
             }
         }
@@ -54,9 +69,21 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun Root(role: String, onSignedOut: () -> Unit) {
+private fun Root(role: String, startAt: String?, onSignedOut: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val prefs = remember { context.getSharedPreferences("bloodride", android.content.Context.MODE_PRIVATE) }
+    var onboarded by remember { mutableStateOf(prefs.getBoolean("onboarded_$role", false)) }
     var state by remember { mutableStateOf("checking") }
     var error by remember { mutableStateOf<String?>(null) }
+
+    // three screens, once. A donor who opens this cold should not have to guess what it is for.
+    if (!onboarded) {
+        Onboarding(role) {
+            prefs.edit().putBoolean("onboarded_$role", true).apply()
+            onboarded = true
+        }
+        return
+    }
 
     LaunchedEffect(Unit) {
         thread {
@@ -82,16 +109,12 @@ private fun Root(role: String, onSignedOut: () -> Unit) {
             ErrorLine(error)
         }
 
-        "signed-out" -> SignIn(
-            onSignedIn = { state = "signed-in" },
-            hint = if (role == "rider") "Demo rider: 01900000001 · password sprint2-login"
-            else "Demo donor: 01800000001 · password bloodride123"
-        )
+        "signed-out" -> SignIn(role = role, onSignedIn = { state = "signed-in" })
 
         else -> if (role == "rider") {
-            RiderApp(onSignedOut = { Api.signOut(); state = "signed-out"; onSignedOut() })
+            RiderApp(startAt = startAt, onSignedOut = { Api.signOut(); state = "signed-out"; onSignedOut() })
         } else {
-            DonorApp(onSignedOut = { Api.signOut(); state = "signed-out"; onSignedOut() })
+            DonorApp(startAt = startAt, onSignedOut = { Api.signOut(); state = "signed-out"; onSignedOut() })
         }
     }
 }

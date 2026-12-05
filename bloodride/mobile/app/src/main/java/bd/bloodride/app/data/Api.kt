@@ -19,7 +19,7 @@ import java.net.URL
  */
 object Api {
 
-    val base: String = "http://10.0.2.2:8000"
+    val base: String = BuildConfig.API_BASE
 
     private val cookies = CookieManager(null, CookiePolicy.ACCEPT_ALL).also {
         java.net.CookieHandler.setDefault(it)
@@ -115,6 +115,15 @@ object Api {
 
     fun setAvailability(available: Boolean) =
         json("POST", "/api/me/settings", JSONObject().put("is_available", available))
+
+    fun setLimits(quietHours: String, maxKm: Double, perWeek: Int) = json(
+        "POST", "/api/me/settings",
+        JSONObject().put("quiet_hours", quietHours).put("max_km", maxKm).put("alerts_per_week", perWeek)
+    )
+
+    fun callMe(requestId: Int) = json("POST", "/api/alerts/$requestId/call-me", JSONObject())
+    fun report(requestId: Int, reason: String) =
+        json("POST", "/api/alerts/$requestId/report", JSONObject().put("reason", reason))
 
     fun certificates() = array("/api/me/certificates")
 

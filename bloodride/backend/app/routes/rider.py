@@ -105,6 +105,10 @@ async def trip(mission_id: int, user: dict = Depends(rider_user)):
                       u.full_name AS donor_first_name,
                       r.blood_group, r.urgency, h.name AS hospital, h.address AS hospital_address,
                       ST_Y(h.location::geometry) AS lat, ST_X(h.location::geometry) AS lng,
+                      CASE WHEN rd.location_at > now() - interval '5 minutes'
+                           THEN round(ST_Y(rd.last_location::geometry)::numeric, 5) END AS rider_lat,
+                      CASE WHEN rd.location_at > now() - interval '5 minutes'
+                           THEN round(ST_X(rd.last_location::geometry)::numeric, 5) END AS rider_lng,
                       t.quoted_fare_bdt, t.est_km, t.est_min,
                       (SELECT max(changed_at) FROM mission_event e WHERE e.mission_id = m.mission_id) AS last_change
                  FROM mission m
@@ -113,6 +117,7 @@ async def trip(mission_id: int, user: dict = Depends(rider_user)):
                  JOIN blood_request r USING (request_id)
                  JOIN hospital h USING (hospital_id)
                  LEFT JOIN trip t ON t.mission_id = m.mission_id AND t.leg_no = 1
+                 LEFT JOIN rider rd ON rd.user_id = m.rider_id
                 WHERE m.mission_id = %s AND m.rider_id = %s""", (mission_id, user["user_id"]))
         row = await cur.fetchone()
     if not row:
@@ -211,3 +216,27 @@ async def drop_off(mission_id: int, body: Code, user: dict = Depends(rider_user)
         raise HTTPException(409, {"error": "code_mismatch",
                                   "message": "That code does not match, or the return leg is not unlocked yet"})
     return {"status": "completed"}
+
+
+class Location(BaseModel):
+    lat: float
+    lng: float
+
+
+@router.post("/me/location")
+async def where_i_am(body: Location, user: dict = Depends(rider_user)):
+    """The phone reports its position while a trip is open. Off a trip, the call is refused, so a
+    rider is never tracked while they are simply going about their day."""
+    if not (20.5 <= body.lat <= 26.7 and 88.0 <= body.lng <= 92.7):
+        raise HTTPException(422, {"error": "bad_position", "message": "That position is outside Bangladesh"})
+    async with db.tx() as conn:
+        try:
+            cur = await conn.execute("CALL set_rider_location(%s::int, %s, %s, NULL)",
+                                     (user["user_id"], body.lat, body.lng))
+            row = await cur.fetchone()
+        except psycopg.Error as exc:
+            if exc.sqlstate == "BR038":
+                raise HTTPException(409, {"error": "not_on_a_trip",
+                                          "message": "You are not on a trip, so nothing is tracked"}) from exc
+            raise
+    return {"at": _json(row["p_at"])}

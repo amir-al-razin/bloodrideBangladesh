@@ -24,6 +24,9 @@ class Settings(BaseModel):
     is_available: bool | None = None
     community_id: int | None = None
     clear_community: bool = False
+    quiet_hours: str | None = None          # '22:00-07:00', or "" to clear
+    max_km: float | None = None
+    alerts_per_week: int | None = None
 
 
 class HealthAnswers(BaseModel):
@@ -88,6 +91,7 @@ async def donor_profile(donor_id: int):
                       d.is_available, d.next_eligible_date, u.created_at AS member_since,
                       (SELECT max(donated_on) FROM donation WHERE donor_id = d.user_id) AS last_donated,
                       (SELECT count(*) FROM donation WHERE donor_id = d.user_id) AS donations,
+                      d.quiet_hours, d.max_km, d.alerts_per_week,
                       hv.verdict AS health_verdict, hv.wait_until AS can_donate_from,
                       (SELECT count(*) FROM referral WHERE inviter_id = d.user_id) AS invites_joined,
                       EXISTS (SELECT 1 FROM notification_channel n WHERE n.user_id = d.user_id
@@ -114,6 +118,18 @@ async def update_settings(body: Settings, user: dict = Depends(donor_user)):
         await _donor_exists(conn, donor_id)
         if body.is_available is not None:
             await conn.execute("UPDATE donor SET is_available = %s WHERE user_id = %s", (body.is_available, donor_id))
+        if body.quiet_hours is not None:
+            await conn.execute("UPDATE donor SET quiet_hours = %s WHERE user_id = %s",
+                               (body.quiet_hours.strip() or None, donor_id))
+        if body.max_km is not None:
+            if not 1 <= body.max_km <= 60:
+                raise HTTPException(422, {"error": "bad_km", "message": "Pick a distance between 1 and 60 km"})
+            await conn.execute("UPDATE donor SET max_km = %s WHERE user_id = %s", (body.max_km, donor_id))
+        if body.alerts_per_week is not None:
+            if not 1 <= body.alerts_per_week <= 50:
+                raise HTTPException(422, {"error": "bad_cap", "message": "Between 1 and 50 alerts a week"})
+            await conn.execute("UPDATE donor SET alerts_per_week = %s WHERE user_id = %s",
+                               (body.alerts_per_week, donor_id))
         if body.clear_community:
             await conn.execute("UPDATE app_user SET community_id = NULL WHERE user_id = %s", (donor_id,))
         elif body.community_id is not None:

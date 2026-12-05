@@ -44,6 +44,42 @@ _LIVE_COLUMNS = ("mission_id", "donor_name", "blood_group", "status", "rest_minu
                  "fare_leg1", "fare_leg2", "hospital", "hospital_id", "last_move")
 
 
+@router.get("/calls")
+async def calls(user: dict = Depends(admin_user)):
+    """People who pressed 'call me'. This is the one place the two phone numbers sit together,
+    because a human is about to dial one of them."""
+    async with db.pool.connection() as conn:
+        cur = await conn.execute(
+            """SELECT rc.relay_id, rc.request_id, rc.note, rc.created_at,
+                      r.blood_group, h.name AS hospital,
+                      fromu.full_name AS asked_by_name, fromu.phone AS asked_by_phone,
+                      other.full_name AS other_name, other.phone AS other_phone,
+                      CASE WHEN rc.from_user_id = r.requester_id THEN 'family' ELSE 'donor' END AS asked_by
+                 FROM relay_call rc
+                 JOIN blood_request r USING (request_id)
+                 JOIN hospital h USING (hospital_id)
+                 JOIN app_user fromu ON fromu.user_id = rc.from_user_id
+                 LEFT JOIN LATERAL (
+                      SELECT u2.full_name, u2.phone
+                        FROM donor_alert a JOIN app_user u2 ON u2.user_id = a.donor_id
+                       WHERE a.request_id = rc.request_id AND a.donor_id <> rc.from_user_id
+                         AND a.response IN ('accepted', 'backup')
+                       LIMIT 1) other ON true
+                WHERE rc.done_at IS NULL
+                ORDER BY rc.created_at""")
+        return _json(await cur.fetchall())
+
+
+@router.post("/calls/{relay_id}/done")
+async def call_done(relay_id: int, user: dict = Depends(admin_user)):
+    async with db.tx() as conn:
+        try:
+            await conn.execute("CALL close_relay(%s::int, %s::int)", (relay_id, user["user_id"]))
+        except psycopg.Error as exc:
+            raise HTTPException(409, {"error": "relay_closed", "message": "That call was already closed"}) from exc
+    return {"done": True}
+
+
 @router.get("/reports")
 async def reports(user: dict = Depends(admin_user)):
     """The five analytical queries. Each is a view, so the number can be read and argued with."""

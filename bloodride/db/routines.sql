@@ -214,6 +214,41 @@ END $$;
 -- donors_in_ring: eligible donors of the request's blood group within
 -- p_max_km of the hospital, nearest first, not alerted for this request yet.
 -- ---------------------------------------------------------------
+-- ---------------------------------------------------------------
+-- Alert limits (phase 1, slice 6). A donor decides how often and how far; the search obeys.
+-- Named errors: BR036 relay_closed
+-- ---------------------------------------------------------------
+
+-- in_quiet_hours: '22:00-07:00' means quiet from ten at night until seven in the morning,
+-- Dhaka time, wrapping over midnight. Anything malformed is treated as "no quiet hours".
+CREATE OR REPLACE FUNCTION in_quiet_hours(p_quiet text) RETURNS boolean
+LANGUAGE sql STABLE AS $$
+    SELECT CASE
+        WHEN p_quiet IS NULL OR p_quiet !~ '^[0-2][0-9]:[0-5][0-9]-[0-2][0-9]:[0-5][0-9]$' THEN false
+        ELSE (
+            SELECT CASE WHEN x.qs <= x.qe THEN x.t >= x.qs AND x.t < x.qe
+                        ELSE x.t >= x.qs OR x.t < x.qe END
+              FROM (SELECT split_part(p_quiet, '-', 1)::time AS qs,
+                           split_part(p_quiet, '-', 2)::time AS qe,
+                           (now() AT TIME ZONE 'Asia/Dhaka')::time AS t) x
+        )
+    END
+$$;
+
+-- donor_will_take_alert: the three limits, in one predicate, so the search and the circle round
+-- cannot drift apart. Emergency bypasses quiet hours only: at 3 am, a haemorrhage is still a
+-- haemorrhage, and the donor said yes to emergencies when they signed up (docs/DECISIONS.md).
+CREATE OR REPLACE FUNCTION donor_will_take_alert(
+    p_donor int, p_urgency text) RETURNS boolean
+LANGUAGE sql STABLE AS $$
+    SELECT coalesce((
+        SELECT (NOT in_quiet_hours(d.quiet_hours) OR p_urgency = 'emergency')
+           AND (SELECT count(*) FROM donor_alert a
+                 WHERE a.donor_id = d.user_id AND a.sent_at > now() - interval '7 days')
+               < d.alerts_per_week
+          FROM donor d WHERE d.user_id = p_donor), false)
+$$;
+
 CREATE OR REPLACE FUNCTION donors_in_ring(p_request_id int, p_max_km numeric)
 RETURNS TABLE (donor_id int, distance_km numeric)
 LANGUAGE sql STABLE AS $$
@@ -232,11 +267,13 @@ LANGUAGE sql STABLE AS $$
        AND NOT EXISTS (SELECT 1 FROM mission am
                         WHERE am.donor_id = d.user_id
                           AND am.status NOT IN ('completed', 'cancelled', 'failed_screening'))
-       AND ST_DWithin(d.home_location, h.location, p_max_km * 1000)
+       AND ST_DWithin(d.home_location, h.location, least(p_max_km, d.max_km) * 1000)
+       AND donor_will_take_alert(d.user_id, r.urgency)
        AND NOT EXISTS (SELECT 1 FROM donor_alert a
                         WHERE a.request_id = r.request_id AND a.donor_id = d.user_id)
      ORDER BY ST_Distance(d.home_location, h.location)
 $$;
+
 
 -- ---------------------------------------------------------------
 -- send_circle_wave: round 0. Before any map circle is drawn, the donors who belong to the
@@ -286,6 +323,8 @@ BEGIN
            AND (hv.valid_until IS NULL OR hv.valid_until >= current_date)
            AND d.is_available
            AND (d.next_eligible_date IS NULL OR d.next_eligible_date <= current_date)
+           AND ST_DWithin(d.home_location, h.location, d.max_km * 1000)
+           AND donor_will_take_alert(d.user_id, r.urgency)
            AND d.user_id <> r.requester_id
            AND NOT EXISTS (SELECT 1 FROM mission am
                             WHERE am.donor_id = d.user_id
@@ -928,4 +967,115 @@ BEGIN
     VALUES (p_donation_id, p_feeling, nullif(btrim(coalesce(p_note, '')), ''))
     ON CONFLICT (donation_id) DO UPDATE SET feeling = excluded.feeling, note = excluded.note, created_at = now()
     RETURNING check_in_id INTO p_check_in_id;
+END $$;
+
+-- ---------------------------------------------------------------
+-- Reporting and the call relay (phase 1, slice 2).
+-- Named errors: BR037 not_on_request   BR026 already_reported
+-- ---------------------------------------------------------------
+
+-- report_user: one press from a donor or a family member. Two different people reporting the same
+-- account blocks it; one report is recorded and nothing else. No reason is ever shown to the
+-- reported person, and the ops desk sees the pair.
+CREATE OR REPLACE PROCEDURE report_user(
+    p_request_id int, p_from_user int, p_about_user int, p_reason text,
+    INOUT p_reports int DEFAULT NULL, INOUT p_blocked boolean DEFAULT NULL)
+LANGUAGE plpgsql AS $$
+DECLARE
+    v_ok boolean;
+BEGIN
+    IF p_reason NOT IN ('pressure', 'spam', 'offensive', 'other') THEN
+        RAISE EXCEPTION 'bad_reason: % (pressure, spam, offensive, other)', p_reason USING ERRCODE = 'BR031';
+    END IF;
+    -- both people have to be part of this request: a donor on it, its requester, or its rider
+    SELECT EXISTS (
+        SELECT 1 FROM blood_request r WHERE r.request_id = p_request_id AND r.requester_id = p_from_user
+        UNION ALL
+        SELECT 1 FROM donor_alert a WHERE a.request_id = p_request_id AND a.donor_id = p_from_user
+        UNION ALL
+        SELECT 1 FROM mission m WHERE m.request_id = p_request_id AND m.rider_id = p_from_user
+    ) AND EXISTS (
+        SELECT 1 FROM blood_request r WHERE r.request_id = p_request_id AND r.requester_id = p_about_user
+        UNION ALL
+        SELECT 1 FROM donor_alert a WHERE a.request_id = p_request_id AND a.donor_id = p_about_user
+        UNION ALL
+        SELECT 1 FROM mission m WHERE m.request_id = p_request_id AND m.rider_id = p_about_user
+    ) INTO v_ok;
+    IF NOT v_ok THEN
+        RAISE EXCEPTION 'not_on_request: both people must be part of request %', p_request_id
+              USING ERRCODE = 'BR037';
+    END IF;
+
+    INSERT INTO report (request_id, from_user_id, about_user_id, reason)
+    VALUES (p_request_id, p_from_user, p_about_user, p_reason)
+    ON CONFLICT (request_id, from_user_id, about_user_id) DO NOTHING;
+
+    SELECT count(DISTINCT from_user_id) INTO p_reports FROM report WHERE about_user_id = p_about_user;
+    IF p_reports >= 2 THEN
+        UPDATE app_user SET is_blocked = true WHERE user_id = p_about_user AND NOT is_blocked;
+        p_blocked := true;
+    ELSE
+        p_blocked := false;
+    END IF;
+END $$;
+
+-- request_call: one press asks the ops desk to phone. The queue carries both numbers, which is the
+-- only place in the system where the two sides are ever joined for a human to read.
+CREATE OR REPLACE PROCEDURE request_call(
+    p_request_id int, p_from_user int, p_note text DEFAULT NULL,
+    INOUT p_relay_id int DEFAULT NULL)
+LANGUAGE plpgsql AS $$
+DECLARE
+    v_ok boolean;
+BEGIN
+    SELECT EXISTS (
+        SELECT 1 FROM blood_request r WHERE r.request_id = p_request_id AND r.requester_id = p_from_user
+        UNION ALL
+        -- any donor who was alerted may ask: someone deciding whether to say yes has questions,
+        -- and a phone call is the only channel that carries no number to either side
+        SELECT 1 FROM donor_alert a WHERE a.request_id = p_request_id AND a.donor_id = p_from_user
+    ) INTO v_ok;
+    IF NOT v_ok THEN
+        RAISE EXCEPTION 'not_on_request: user % cannot ask for a call on request %', p_from_user, p_request_id
+              USING ERRCODE = 'BR037';
+    END IF;
+    INSERT INTO relay_call (request_id, from_user_id, note)
+    VALUES (p_request_id, p_from_user, nullif(btrim(coalesce(p_note, '')), ''))
+    RETURNING relay_id INTO p_relay_id;
+END $$;
+
+-- close_relay: the ops desk made the call.
+CREATE OR REPLACE PROCEDURE close_relay(p_relay_id int, p_ops_id int)
+LANGUAGE plpgsql AS $$
+BEGIN
+    UPDATE relay_call SET done_at = now(), done_by = p_ops_id
+     WHERE relay_id = p_relay_id AND done_at IS NULL;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'relay_closed: % is already done or does not exist', p_relay_id USING ERRCODE = 'BR036';
+    END IF;
+END $$;
+
+-- ---------------------------------------------------------------
+-- Live position (phase 1, slice 4). The rider's phone reports where it is while a trip is open, and
+-- only then: a rider who is not on a trip is not tracked. The family sees a dot; the app never sees
+-- the donor's exact position in return.
+-- Named errors: BR038 not_on_a_trip
+-- ---------------------------------------------------------------
+CREATE OR REPLACE PROCEDURE set_rider_location(
+    p_rider_id int, p_lat double precision, p_lng double precision,
+    INOUT p_at timestamptz DEFAULT NULL)
+LANGUAGE plpgsql AS $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM mission m
+         WHERE m.rider_id = p_rider_id
+           AND m.status IN ('en_route', 'at_hospital', 'resting', 'returning')
+    ) THEN
+        RAISE EXCEPTION 'not_on_a_trip: rider % has no open trip to track', p_rider_id USING ERRCODE = 'BR038';
+    END IF;
+    UPDATE rider
+       SET last_location = ST_SetSRID(ST_MakePoint(p_lng, p_lat), 4326)::geography,
+           location_at = now()
+     WHERE user_id = p_rider_id
+    RETURNING location_at INTO p_at;
 END $$;

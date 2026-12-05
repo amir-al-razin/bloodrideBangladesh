@@ -26,10 +26,19 @@ async def snapshot(conn, token: str) -> dict | None:
     cur = await conn.execute(
         """SELECT u.full_name AS donor, a.distance_km, m.status AS mission_status,
                   r2.full_name AS rider, rd.plate_no AS rider_plate,
-                  m.pickup_code IS NOT NULL AS codes_ready
+                  m.pickup_code IS NOT NULL AS codes_ready,
+                  CASE WHEN rd.location_at > now() - interval '5 minutes'
+                       THEN round(ST_Y(rd.last_location::geometry)::numeric, 5) END AS rider_lat,
+                  CASE WHEN rd.location_at > now() - interval '5 minutes'
+                       THEN round(ST_X(rd.last_location::geometry)::numeric, 5) END AS rider_lng,
+                  rd.location_at AS rider_seen_at,
+                  round(ST_Y(h.location::geometry)::numeric, 5) AS hospital_lat,
+                  round(ST_X(h.location::geometry)::numeric, 5) AS hospital_lng
              FROM mission m
              LEFT JOIN rider rd ON rd.user_id = m.rider_id
              LEFT JOIN app_user r2 ON r2.user_id = rd.user_id
+             JOIN hospital h ON h.hospital_id = (SELECT hospital_id FROM blood_request
+                                                  WHERE request_id = m.request_id)
              JOIN donor_alert a USING (request_id, donor_id)
              JOIN app_user u ON u.user_id = m.donor_id
             WHERE m.request_id = %s AND m.status NOT IN ('cancelled', 'failed_screening')
@@ -119,3 +128,18 @@ async def track_events(token: str):
     return StreamingResponse(stream(), media_type="text/event-stream",
                              # no-transform: proxies (Next.js gzip) must not compress, or they hold the stream back
                              headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"})
+
+
+@router.post("/{token}/call-me", status_code=201)
+async def ask_for_call(token: str, body: dict | None = None):
+    """The family presses once; the ops desk gets both numbers and a task."""
+    note = (body or {}).get("note")
+    async with db.tx() as conn:
+        cur = await conn.execute(
+            "SELECT request_id, requester_id FROM blood_request WHERE tracking_token = %s", (token,))
+        row = await cur.fetchone()
+        if not row:
+            raise HTTPException(404, {"error": "not_found", "message": "No request with this link"})
+        await conn.execute("CALL request_call(%s::int, %s::int, %s, NULL)",
+                           (row["request_id"], row["requester_id"], note))
+    return {"asked": True, "message": "Our team has your number and will call you shortly"}

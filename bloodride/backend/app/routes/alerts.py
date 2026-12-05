@@ -34,6 +34,13 @@ async def alert_details(request_id: int, user: dict = Depends(donor_user)):
                         AS rest_minutes_left,
                       (SELECT t.quoted_fare_bdt FROM trip t WHERE t.mission_id = mine.mission_id
                         AND t.leg_no = 2) AS return_fare,
+                      CASE WHEN rl.location_at > now() - interval '5 minutes'
+                           THEN round(ST_Y(rl.last_location::geometry)::numeric, 5) END AS rider_lat,
+                      CASE WHEN rl.location_at > now() - interval '5 minutes'
+                           THEN round(ST_X(rl.last_location::geometry)::numeric, 5) END AS rider_lng,
+                      rl.location_at AS rider_seen_at,
+                      round(ST_Y(h.location::geometry)::numeric, 5) AS hospital_lat,
+                      round(ST_X(h.location::geometry)::numeric, 5) AS hospital_lng,
                       (SELECT ru.full_name || ' · ' || rd.plate_no
                          FROM rider rd JOIN app_user ru ON ru.user_id = rd.user_id
                         WHERE rd.user_id = mine.rider_id) AS rider_card
@@ -42,6 +49,7 @@ async def alert_details(request_id: int, user: dict = Depends(donor_user)):
                  JOIN hospital h USING (hospital_id)
                  JOIN app_user u ON u.user_id = a.donor_id
                  LEFT JOIN mission mine ON mine.request_id = a.request_id AND mine.donor_id = a.donor_id
+                LEFT JOIN rider rl ON rl.user_id = mine.rider_id
                 WHERE a.request_id = %s AND a.donor_id = %s""", (request_id, donor_id))
         row = await cur.fetchone()
     if not row:
@@ -148,3 +156,42 @@ async def can_i_donate(request_id: int, user: dict = Depends(donor_user)):
     if row["verdict"] == "wait":
         return {"verdict": "wait", "message": f"You can donate from {row['wait_until']}"}
     return {"verdict": "cannot", "message": "Please talk to the blood bank doctor about donating"}
+
+
+@router.post("/{request_id}/report")
+async def report(request_id: int, body: dict, user: dict = Depends(donor_user)):
+    """Report the family. Two independent reports block the account; one is only recorded."""
+    reason = (body.get("reason") or "other").strip()
+    async with db.tx() as conn:
+        cur = await conn.execute("SELECT requester_id FROM blood_request WHERE request_id = %s", (request_id,))
+        row = await cur.fetchone()
+        if not row:
+            raise HTTPException(404, {"error": "not_found", "message": "No such request"})
+        try:
+            cur = await conn.execute("CALL report_user(%s::int, %s::int, %s::int, %s, NULL, NULL)",
+                                     (request_id, user["user_id"], row["requester_id"], reason))
+            out = await cur.fetchone()
+        except Exception as exc:                              # noqa: BLE001 - mapped below
+            if getattr(exc, "sqlstate", None) == "BR037":
+                raise HTTPException(403, {"error": "not_on_request",
+                                          "message": "You are not part of this request"}) from exc
+            raise HTTPException(422, {"error": "bad_report", "message": "Pick a reason"}) from exc
+    return {"recorded": True, "reports": out["p_reports"]}
+
+
+@router.post("/{request_id}/call-me")
+async def call_me(request_id: int, body: dict | None = None, user: dict = Depends(donor_user)):
+    """One press, and the ops desk has a number and a task. No number is ever sent to the app."""
+    note = (body or {}).get("note")
+    async with db.tx() as conn:
+        try:
+            cur = await conn.execute("CALL request_call(%s::int, %s::int, %s, NULL)",
+                                     (request_id, user["user_id"], note))
+            row = await cur.fetchone()
+        except Exception as exc:                              # noqa: BLE001
+            if getattr(exc, "sqlstate", None) == "BR037":
+                raise HTTPException(403, {"error": "not_on_request",
+                                          "message": "Only a donor on this request can ask for a call"}) from exc
+            raise
+    return {"asked": True, "relay_id": row["p_relay_id"],
+            "message": "Our team has your number and will call you"}

@@ -12,6 +12,7 @@ type Profile = {
   donor_id: number; full_name: string; phone: string; blood_group: string;
   community_id: number | null; community: string | null; community_kind: string | null;
   health_verdict: "can_donate" | "wait" | "cannot" | null; can_donate_from: string | null;
+  quiet_hours: string | null; max_km: string; alerts_per_week: number;
   invites_joined: number;
   is_available: boolean; next_eligible_date: string | null; last_donated: string | null;
   donations: number; times_shown: number; web_push: boolean; telegram: boolean;
@@ -286,6 +287,31 @@ function Settings({ p, save, onSignOut, onNote }: {
             onNote("Thank you. Your result is updated.");
           }}>Save answers</button>
         </details>
+      </section>
+
+      <section className="card stack">
+        <h3>How often we may ask</h3>
+        <p className="small">Your limits, not ours. We cannot alert you more often, further away, or later than this.</p>
+        <label className="field">
+          <span>Quiet hours</span>
+          <input className="input" defaultValue={p.quiet_hours ?? ""} placeholder="22:00-07:00"
+                 onBlur={(e) => save({ quiet_hours: e.target.value.trim() }, "Saved.")} />
+          <span className="hint">No alerts in this window, except a true emergency. Leave it empty for none.</span>
+        </label>
+        <label className="field">
+          <span>How far I will travel</span>
+          <select className="input" value={Number(p.max_km)}
+                  onChange={(e) => save({ max_km: Number(e.target.value) }, "Saved.")}>
+            {[3, 5, 10, 15, 25, 40, 60].map((km) => <option key={km} value={km}>{km} km</option>)}
+          </select>
+        </label>
+        <label className="field">
+          <span>Alerts in a week</span>
+          <select className="input" value={p.alerts_per_week}
+                  onChange={(e) => save({ alerts_per_week: Number(e.target.value) }, "Saved.")}>
+            {[1, 2, 3, 5, 10, 20].map((n) => <option key={n} value={n}>{n} a week</option>)}
+          </select>
+        </label>
       </section>
 
       <section className="card">

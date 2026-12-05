@@ -69,7 +69,11 @@ CREATE TABLE donor (
     blood_group        text NOT NULL CHECK (blood_group IN ('A+','A-','B+','B-','AB+','AB-','O+','O-')),
     home_location      geography(Point, 4326) NOT NULL,
     is_available       boolean NOT NULL DEFAULT true,
-    next_eligible_date date                                    -- derived: set only by trg_set_next_eligible
+    next_eligible_date date,                                   -- derived: set only by trg_set_next_eligible
+    -- What the donor agreed to, not what we would like. Enforced by the search, not by the page.
+    quiet_hours     text CHECK (quiet_hours IS NULL OR quiet_hours ~ '^[0-2][0-9]:[0-5][0-9]-[0-2][0-9]:[0-5][0-9]$'),
+    max_km          numeric(4, 1) NOT NULL DEFAULT 15 CHECK (max_km BETWEEN 1 AND 60),
+    alerts_per_week int NOT NULL DEFAULT 6 CHECK (alerts_per_week BETWEEN 1 AND 50)
 );
 
 -- The health questionnaire is table-driven, so the rules can be checked against a real blood bank form
@@ -98,7 +102,10 @@ CREATE TABLE rider (
     rider_type  text NOT NULL DEFAULT 'volunteer' CHECK (rider_type IN ('volunteer', 'assigned')),
     licence_no  text NOT NULL UNIQUE,
     plate_no    text NOT NULL UNIQUE,
-    on_duty     boolean NOT NULL DEFAULT false
+    on_duty     boolean NOT NULL DEFAULT false,
+    -- the rider's phone says where it is while a trip is open, and only then
+    last_location geography(Point, 4326),
+    location_at  timestamptz
 );
 
 CREATE TABLE notification_channel (
@@ -270,6 +277,31 @@ CREATE TABLE check_in (
     feeling     text NOT NULL CHECK (feeling IN ('fine', 'unwell')),
     note        text CHECK (note IS NULL OR char_length(note) <= 300),
     created_at  timestamptz NOT NULL DEFAULT now()
+);
+
+-- A donor, or a family, can report the other side. Two different people reporting the same account
+-- blocks it: one angry message is not evidence, two independent ones are.
+CREATE TABLE report (
+    report_id     serial PRIMARY KEY,
+    request_id    int NOT NULL REFERENCES blood_request ON DELETE CASCADE,
+    from_user_id  int NOT NULL REFERENCES app_user,
+    about_user_id int NOT NULL REFERENCES app_user,
+    reason        text NOT NULL CHECK (reason IN ('pressure', 'spam', 'offensive', 'other')),
+    created_at    timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (request_id, from_user_id, about_user_id),
+    CONSTRAINT not_about_yourself CHECK (from_user_id <> about_user_id)
+);
+
+-- "Please call me" - one press, and the ops desk has both numbers and a task. The app never carries
+-- a number, so a call is the one thing that has to be relayed by a human.
+CREATE TABLE relay_call (
+    relay_id    serial PRIMARY KEY,
+    request_id  int NOT NULL REFERENCES blood_request ON DELETE CASCADE,
+    from_user_id int NOT NULL REFERENCES app_user,
+    note        text CHECK (note IS NULL OR char_length(note) <= 200),
+    created_at  timestamptz NOT NULL DEFAULT now(),
+    done_at     timestamptz,
+    done_by     int REFERENCES app_user
 );
 
 CREATE TABLE payment (

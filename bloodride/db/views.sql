@@ -219,6 +219,12 @@ SELECT 'unwell_donor', ci.check_in_id,
   JOIN blood_request r USING (request_id)
  WHERE ci.feeling = 'unwell'
 UNION ALL
+SELECT 'call_waiting', rc.relay_id,
+       'Somebody pressed call me on request ' || rc.request_id || ' (the number is on the calls list)',
+       rc.created_at, r.hospital_id
+  FROM relay_call rc JOIN blood_request r USING (request_id)
+ WHERE rc.done_at IS NULL
+UNION ALL
 SELECT 'blocked_number', u.user_id,
        'Number ' || u.phone || ' is blocked after reports',
        u.created_at, NULL::int

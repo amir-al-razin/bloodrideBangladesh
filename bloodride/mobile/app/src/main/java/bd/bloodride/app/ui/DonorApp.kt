@@ -2,38 +2,35 @@ package bd.bloodride.app.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import bd.bloodride.app.data.Api
 import org.json.JSONArray
 import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
-/**
- * The donor's app. Home shows the one thing a donor needs before anything else: can I give today.
- * The alert screen is the only place with a decision on it, and the decision is refused by the
- * server if the health gate says no.
- */
+/** The donor's app. One question per screen: is there anything for me to do, and what is it. */
+
+private const val POLL_SECONDS = 15
+
+private fun clock(): String = SimpleDateFormat("HH:mm:ss", Locale.UK).format(Date())
 
 @Composable
-fun DonorApp(onSignedOut: () -> Unit) {
-    var screen by remember { mutableStateOf("home") }
-    var openRequest by remember { mutableStateOf<Int?>(null) }
-
-    when {
-        screen == "alert" && openRequest != null ->
-            AlertScreen(openRequest!!, onBack = { screen = "home"; openRequest = null })
-        else -> DonorHome(onSignOut = onSignedOut, onOpen = { openRequest = it; screen = "alert" })
-    }
+fun DonorApp(startAt: String? = null, onSignedOut: () -> Unit) {
+    var open by remember { mutableStateOf(startAt?.removePrefix("alert:")?.toIntOrNull()) }
+    if (open != null) AlertScreen(open!!, onBack = { open = null })
+    else DonorHome(onSignOut = onSignedOut, onOpen = { open = it })
 }
 
 @Composable
@@ -41,290 +38,506 @@ private fun DonorHome(onSignOut: () -> Unit, onOpen: (Int) -> Unit) {
     var profile by remember { mutableStateOf<JSONObject?>(null) }
     var alerts by remember { mutableStateOf<JSONArray?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    var tick by remember { mutableStateOf(0) }
+    var seenAt by remember { mutableStateOf<String?>(null) }
+    var loading by remember { mutableStateOf(true) }
+    var reload by remember { mutableStateOf(0) }
+    var showSettings by remember { mutableStateOf(false) }
 
-    LaunchedEffect(tick) {
-        Thread {
-            try {
-                profile = Api.donorProfile()
-                alerts = Api.myAlerts()
-                error = null
-            } catch (e: Exception) {
-                if (e is Api.Failure && e.status == 401) onSignOut() else error = e.message
-            }
-            tick = tick // no-op, keeps the state read
-        }.start()
+    suspend fun load() {
+        try {
+            val p = Api.donorProfile()
+            val a = Api.myAlerts()
+            if (p.toString() != profile?.toString()) profile = p
+            if (a.toString() != alerts?.toString()) alerts = a
+            seenAt = clock()
+            error = null
+        } catch (e: Exception) {
+            if (e is Api.Failure && e.status == 401) onSignOut() else error = e.message
+        } finally {
+            loading = false
+        }
     }
+
+    LaunchedEffect(reload) { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { load() } }
     LaunchedEffect(Unit) {
         while (true) {
-            kotlinx.coroutines.delay(8000)
-            runCatching { alerts = Api.myAlerts() }
+            kotlinx.coroutines.delay(POLL_SECONDS * 1000L)
+            load()
         }
     }
 
     val p = profile
-    Column(
-        Modifier.fillMaxSize().background(Soft).verticalScroll(rememberScrollState()).padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        Header("BloodRide", p?.optString("community")?.takeIf { it.isNotBlank() } ?: "Donor", onSignOut)
+    val list = alerts
+    var pending = 0
+    var newestPending: Int? = null
+    if (list != null) for (i in 0 until list.length()) {
+        if (list.getJSONObject(i).optString("response") == "pending") {
+            pending++
+            if (newestPending == null) newestPending = list.getJSONObject(i).optInt("request_id")
+        }
+    }
+
+    if (loading && p == null) { Centered(text = "Reading your record from BloodRide"); return }
+
+    Page {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("BloodRide", color = Red, fontSize = 22.sp, fontWeight = FontWeight.Black)
+                Text(
+                    listOfNotNull(p?.optString("full_name"), p?.optString("community")?.takeIf { it != "null" })
+                        .joinToString(" · "),
+                    color = Grey, fontSize = 12.sp
+                )
+            }
+            TextButton(onClick = { reload++ }) { Text("Refresh", color = Ink, fontSize = 12.sp) }
+            TextButton(onClick = onSignOut) { Text("Sign out", color = Grey, fontSize = 12.sp) }
+        }
+
+        Freshness(seenAt, POLL_SECONDS, onRefresh = { reload++ })
         ErrorLine(error)
 
-        if (p != null) {
-            val verdict = p.optString("health_verdict", "")
-            val when_ = p.optString("can_donate_from", "")
-            val headline = when (verdict) {
-                "can_donate" -> "You can donate today"
-                "wait" -> "You can donate from $when_"
-                "cannot" -> "Please talk to the blood bank doctor"
-                else -> "Answer the health questions on the website"
+        // ---- the one thing that matters right now
+        if (pending > 0 && newestPending != null) {
+            Card(colour = Color(0xFFFFF1F2)) {
+                Text(
+                    if (pending == 1) "One request is waiting for you" else "$pending requests are waiting for you",
+                    fontSize = 20.sp, fontWeight = FontWeight.Black, color = RedDeep
+                )
+                Text(
+                    "A hospital has approved the request and checked the doctor's slip. " +
+                        "Open it to see the hospital, how far it is, and answer yes or no. Saying no needs no reason.",
+                    color = Color(0xFF52525B), fontSize = 13.sp, lineHeight = 18.sp
+                )
+                Primary(if (pending == 1) "See the request" else "Start with the newest", onClick = { onOpen(newestPending!!) })
             }
-            Card(title = headline, subtitle = "${p.optString("blood_group")} · ${p.optInt("donations")} donation(s) · invited ${p.optInt("invites_joined")}") {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val available = p.optBoolean("is_available", true)
-                    Pill(if (available) "Available for alerts" else "Paused", if (available) Color(0xFFDCFCE7) else Soft)
-                    p.optString("next_eligible_date").takeIf { it.isNotBlank() && it != "null" }?.let {
-                        Pill("next: $it")
-                    }
-                }
-                Spacer(Modifier.height(4.dp))
-                Button(
-                    onClick = {
-                        Thread {
-                            runCatching { Api.setAvailability(!p.optBoolean("is_available", true)) }
-                                .onFailure { error = it.message }
-                            runCatching { profile = Api.donorProfile() }
-                        }.start()
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = if (p.optBoolean("is_available", true)) Soft else Red),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        if (p.optBoolean("is_available", true)) "Pause alerts" else "Start receiving alerts",
-                        color = if (p.optBoolean("is_available", true)) Ink else Color.White
-                    )
-                }
+        } else if (p != null) {
+            Card {
+                Text("Nothing needs you right now", fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    "We will send a request only when your blood group is needed, a hospital near you has " +
+                        "approved it, you are past your 90-day rest, and it is inside your limits.",
+                    color = Grey, fontSize = 13.sp, lineHeight = 18.sp
+                )
             }
         }
 
-        Label("Requests")
-        val list = alerts
+        // ---- can I donate today, and the controls that change it
+        if (p != null) {
+            Card {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            when (p.optString("health_verdict")) {
+                                "can_donate" -> "You can donate today"
+                                "wait" -> "You can donate from ${p.optString("can_donate_from")}"
+                                "cannot" -> "Please speak to the blood bank doctor"
+                                else -> "Health questions not answered yet"
+                            },
+                            fontWeight = FontWeight.Bold, fontSize = 15.sp,
+                            color = if (p.optString("health_verdict") == "can_donate") Green else Ink
+                        )
+                        Text(
+                            "${p.optString("blood_group")} · ${p.optInt("donations")} donation(s) · " +
+                                "${p.optInt("invites_joined")} friend(s) invited",
+                            color = Grey, fontSize = 12.sp
+                        )
+                    }
+                    Pill(
+                        if (p.optBoolean("is_available", true)) "Available" else "Paused",
+                        if (p.optBoolean("is_available", true)) GreenSoft else Soft,
+                        if (p.optBoolean("is_available", true)) Green else Grey
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Pill("within ${p.optString("max_km")} km")
+                    Pill("${p.optInt("alerts_per_week")} a week")
+                    val quiet = p.optString("quiet_hours")
+                    if (quiet.isNotBlank() && quiet != "null") Pill("quiet $quiet")
+                }
+                Secondary(
+                    if (p.optBoolean("is_available", true)) "Pause alerts for now" else "Start receiving alerts again"
+                ) {
+                    Thread {
+                        runCatching { Api.setAvailability(!p.optBoolean("is_available", true)) }
+                            .onFailure { error = it.message }
+                        reload++
+                    }.start()
+                }
+                TextButton(onClick = { showSettings = !showSettings }, contentPadding = PaddingValues(0.dp)) {
+                    Text(if (showSettings) "Hide my limits" else "Change how often we may ask", color = Ink, fontSize = 13.sp)
+                }
+            }
+            if (showSettings) LimitsCard(p) { reload++ }
+        }
+
+        // ---- everything else, newest first, one row each
+        Section("Your requests", "Tap one to see where it got to.")
         if (list == null) {
             Text("Loading…", color = Grey, fontSize = 13.sp)
         } else if (list.length() == 0) {
-            Card(subtitle = "Nothing yet. You are only alerted for your blood group, near you, from a hospital-approved request.") {}
+            Empty("Nothing yet", "You have not been alerted for anything. When you are, it appears here and on your phone.")
         } else {
             for (i in 0 until list.length()) {
                 val a = list.getJSONObject(i)
-                val pending = a.optString("response") == "pending"
-                Surface(
-                    color = Color.White, shape = RoundedCornerShape(16.dp), tonalElevation = 1.dp,
-                    onClick = { onOpen(a.getInt("request_id")) }
-                ) {
-                    Row(Modifier.padding(16.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(a.optString("blood_group"), color = Red, fontWeight = FontWeight.Black, fontSize = 20.sp)
-                        Spacer(Modifier.width(14.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(a.optString("hospital"), fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                            Text(
-                                "${a.optString("distance_km")} km · ${a.optString("urgency")}",
-                                color = Grey, fontSize = 12.sp
-                            )
-                        }
-                        Pill(
-                            when (a.optString("response")) {
-                                "pending" -> if (pending) "Needs you" else "Seen"
-                                "accepted" -> "You said yes"
-                                "backup" -> "Backup"
-                                else -> "No"
-                            },
-                            if (a.optString("response") == "pending") Red else Soft,
-                            if (a.optString("response") == "pending") Color.White else Ink
-                        )
-                    }
-                }
+                RequestRow(a) { onOpen(a.optInt("request_id")) }
             }
         }
+
+        Text(
+            "Blood is always free. A donor never pays, and nobody is paid for blood.",
+            color = Grey, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp)
+        )
     }
 }
 
 @Composable
+private fun RequestRow(a: JSONObject, onClick: () -> Unit) {
+    val response = a.optString("response")
+    Surface(color = Color.White, shape = RoundedCornerShape(16.dp), tonalElevation = 1.dp, onClick = onClick) {
+        Row(Modifier.padding(16.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(52.dp)) {
+                Text(a.optString("blood_group"), fontWeight = FontWeight.Black, fontSize = 18.sp, color = Red)
+            }
+            Column(Modifier.weight(1f)) {
+                Text(a.optString("hospital"), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                Text(
+                    "${a.optString("distance_km")} km · ${a.optString("urgency")}",
+                    color = Grey, fontSize = 12.sp
+                )
+            }
+            Pill(
+                when (response) {
+                    "pending" -> "Needs you"
+                    "accepted" -> "You said yes"
+                    "backup" -> "Backup"
+                    "declined" -> "You said no"
+                    else -> response
+                },
+                if (response == "pending") Red else Soft,
+                if (response == "pending") Color.White else Grey
+            )
+            Spacer(Modifier.width(6.dp))
+            Chevron()
+        }
+    }
+}
+
+/** The donor's own limits. The search obeys them; this card only writes them down. */
+@Composable
+private fun LimitsCard(p: JSONObject, onSaved: () -> Unit) {
+    var quiet by remember { mutableStateOf(p.optString("quiet_hours").takeIf { it != "null" } ?: "") }
+    var km by remember { mutableStateOf(p.optString("max_km", "15")) }
+    var perWeek by remember { mutableStateOf(p.optInt("alerts_per_week", 6).toString()) }
+    var note by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+
+    Card(colour = Soft) {
+        Text("How often we may ask", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+        Text(
+            "These are your limits, not ours. We cannot alert you more often, further away, or during " +
+                "your quiet hours. A true emergency is the only exception, and it is marked as one.",
+            color = Grey, fontSize = 12.sp, lineHeight = 17.sp
+        )
+        OutlinedTextField(
+            value = quiet, onValueChange = { quiet = it }, singleLine = true,
+            label = { Text("Quiet hours, for example 22:00-07:00") },
+            modifier = Modifier.fillMaxWidth()
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedTextField(
+                value = km, onValueChange = { km = it.filter { c -> c.isDigit() || c == '.' } },
+                singleLine = true, label = { Text("km") }, modifier = Modifier.weight(1f)
+            )
+            OutlinedTextField(
+                value = perWeek, onValueChange = { perWeek = it.filter { c -> c.isDigit() }.take(2) },
+                singleLine = true, label = { Text("alerts a week") }, modifier = Modifier.weight(1f)
+            )
+        }
+        Primary("Save my limits", enabled = !busy) {
+            busy = true; note = null
+            Thread {
+                try {
+                    Api.setLimits(quiet.trim(), km.toDoubleOrNull() ?: 15.0, perWeek.toIntOrNull() ?: 6)
+                    note = "Saved."
+                    onSaved()
+                } catch (e: Exception) {
+                    note = e.message
+                } finally {
+                    busy = false
+                }
+            }.start()
+        }
+        if (note != null) Text(note!!, color = Grey, fontSize = 12.sp)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// One request, and the whole journey in order. This screen is where a donor
+// should be able to answer "what happens now" without asking anyone.
+// ---------------------------------------------------------------------------
+
+@Composable
 private fun AlertScreen(requestId: Int, onBack: () -> Unit) {
-    var data by remember { mutableStateOf<JSONObject?>(null) }
+    var a by remember { mutableStateOf<JSONObject?>(null) }
     var health by remember { mutableStateOf<JSONObject?>(null) }
+    var messages by remember { mutableStateOf<JSONArray?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var note by remember { mutableStateOf<String?>(null) }
-    var message by remember { mutableStateOf("") }
-    var messages by remember { mutableStateOf<JSONArray?>(null) }
+    var text by remember { mutableStateOf("") }
+    var seenAt by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableStateOf(0) }
 
+    suspend fun load() {
+        try {
+            val fresh = Api.alert(requestId)
+            val h = Api.canIDonate(requestId)
+            val m = Api.messages(requestId)
+            if (fresh.toString() != a?.toString()) a = fresh
+            if (h.toString() != health?.toString()) health = h
+            if (m.toString() != messages?.toString()) messages = m
+            seenAt = clock()
+            error = null
+        } catch (e: Exception) {
+            error = e.message
+        }
+    }
+
     LaunchedEffect(reload) {
-        Thread {
-            try {
-                data = Api.alert(requestId)
-                health = Api.canIDonate(requestId)
-                messages = Api.messages(requestId)
-                error = null
-                Api.markSeen(requestId)
-            } catch (e: Exception) {
-                error = e.message
-            }
-        }.start()
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { load() }
+        runCatching { Api.markSeen(requestId) }
     }
     LaunchedEffect(Unit) {
         while (true) {
-            kotlinx.coroutines.delay(5000)
-            runCatching { data = Api.alert(requestId); messages = Api.messages(requestId) }
+            kotlinx.coroutines.delay(POLL_SECONDS * 1000L)
+            load()
         }
     }
 
-    val a = data
-    Column(
-        Modifier.fillMaxSize().background(Soft).verticalScroll(rememberScrollState()).padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        TextButton(onClick = onBack, contentPadding = PaddingValues(0.dp)) { Text("← All my requests", color = Grey) }
+    val data = a
+    if (data == null) {
+        Centered(text = if (error == null) "Opening the request" else error!!)
+        return
+    }
 
-        if (a == null) {
-            Text("Loading the request…", color = Grey)
-            ErrorLine(error)
-            return@Column
+    val response = data.optString("response")
+    val status = data.optString("mission_status")
+    val accepted = response == "accepted" || response == "backup"
+
+    Page {
+        TextButton(onClick = onBack, contentPadding = PaddingValues(0.dp)) {
+            Text("← Back to my requests", color = Grey, fontSize = 13.sp)
         }
 
-        Card(
-            title = a.optString("hospital"),
-            subtitle = "${a.optString("address")} · ${a.optString("distance_km")} km from you"
-        ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Pill(a.optString("blood_group"), Red, Color.White)
-                Pill("${a.optInt("bags_filled")} of ${a.optInt("bags_needed")} found")
-                Pill("Approved by the blood bank")
+        Text(data.optString("hospital"), fontSize = 24.sp, fontWeight = FontWeight.Black, color = Ink)
+        Text(
+            "${data.optString("address")} · ${data.optString("distance_km")} km from you · " +
+                "${data.optString("urgency")}, needed by " + data.optString("needed_by").take(16),
+            color = Grey, fontSize = 12.sp, lineHeight = 17.sp
+        )
+        Freshness(seenAt, POLL_SECONDS, onRefresh = { reload++ })
+        ErrorLine(error)
+        Note(note)
+
+        // ---- decide
+        if (response == "pending") {
+            val blocked = health?.optString("verdict") != "can_donate"
+            Card {
+                Text("Can you donate this one?", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                Text(
+                    health?.optString("message") ?: "Checking your health status",
+                    color = if (blocked) Amber else Green, fontSize = 13.sp, fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    "You would be giving one bag (450 ml) at ${data.optString("hospital")}. " +
+                        "A rider collects you, waits, and takes you home. Allow about two hours in total.",
+                    color = Grey, fontSize = 13.sp, lineHeight = 18.sp
+                )
+                Primary("I can donate", enabled = !blocked) {
+                    Thread {
+                        try {
+                            note = Api.accept(requestId).optString("message")
+                            reload++
+                        } catch (e: Exception) {
+                            error = e.message
+                        }
+                    }.start()
+                }
+                Secondary("Not this time") {
+                    Thread {
+                        try {
+                            Api.decline(requestId)
+                            reload++
+                        } catch (e: Exception) {
+                            error = e.message
+                        }
+                    }.start()
+                }
+                Text(
+                    if (blocked) "The blood bank decides on the day; this check exists so you do not travel for nothing."
+                    else "If you say yes, please go. A family is counting on it.",
+                    color = Grey, fontSize = 11.sp
+                )
             }
         }
 
-        ErrorLine(error)
-        if (note != null) Text(note!!, color = Color(0xFF166534), fontSize = 13.sp)
+        // ---- the journey, in order, with this donor's position in it
+        if (accepted) {
+            val steps = when (status) {
+                "reserved" -> 0
+                "en_route" -> if (data.optString("pickup_at") == "null" || data.optString("pickup_at").isBlank()) 1 else 2
+                "at_hospital" -> 3
+                "resting" -> 4
+                "returning" -> 5
+                "completed" -> 6
+                else -> 0
+            }
+            Card {
+                Text("Where this is up to", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                JourneyStep("A rider is assigned", if (data.optString("rider_card").isNotBlank()) data.optString("rider_card") else "We are finding one", if (steps > 0) "done" else "now")
+                JourneyStep("They collect you", "You give them four digits before you get on", if (steps > 1) "done" else if (steps == 1) "now" else "todo")
+                JourneyStep("You arrive and donate", "Show the counter the code below", if (steps > 3) "done" else if (steps >= 2) "now" else "todo")
+                JourneyStep("Twenty minutes of rest", "Juice, biscuits, and a chair", if (steps > 4) "done" else if (steps == 4) "now" else "todo")
+                JourneyStep("Home again, trip closed", "The ride home is booked for you", if (steps > 5) "done" else if (steps == 5) "now" else "todo", last = true)
+            }
 
-        if (a.optString("response") == "pending") {
-            val blocked = health?.optString("verdict") != "can_donate"
-            Card(title = "Can you donate?", subtitle = health?.optString("message")) {
-                if (blocked) {
+            if (steps in 2..3) {
+                BigCode("Show this at the blood bank counter", data.optString("arrival_code"))
+                Text(
+                    "The counter types it in, and that is how the hospital knows you are the donor we promised.",
+                    color = Grey, fontSize = 12.sp
+                )
+            }
+
+            if (status == "resting") {
+                val left = data.optInt("rest_minutes_left", 0)
+                Card(if (left > 0) Color.White else GreenSoft) {
                     Text(
-                        "The blood bank decides on the day. This is our own check so you do not travel for nothing.",
-                        color = Grey, fontSize = 12.sp
+                        if (left > 0) "$left minutes of rest to go" else "Rest finished",
+                        fontWeight = FontWeight.Black, fontSize = 20.sp,
+                        color = if (left > 0) Ink else Green
+                    )
+                    Text(
+                        if (left > 0) "Stay seated and drink something. The ride home unlocks by itself when the twenty minutes are up."
+                        else "Your rider can take you home now.",
+                        color = Grey, fontSize = 13.sp, lineHeight = 18.sp
                     )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Button(
-                        onClick = {
-                            Thread {
-                                try {
-                                    val r = Api.accept(requestId)
-                                    note = r.optString("message")
-                                    data = Api.alert(requestId)
-                                } catch (e: Exception) {
-                                    error = e.message
-                                }
-                            }.start()
-                        },
-                        enabled = !blocked,
-                        colors = ButtonDefaults.buttonColors(containerColor = Red),
-                        modifier = Modifier.weight(1f).height(50.dp)
-                    ) { Text(if (a.optInt("bags_filled") >= a.optInt("bags_needed")) "Join the backup list" else "I can donate") }
+            }
+
+            // ---- the map: the blood bank, and the rider while their phone has a position
+            val hLat = data.optString("hospital_lat").toDoubleOrNull()
+            val hLng = data.optString("hospital_lng").toDoubleOrNull()
+            val rLat = data.optString("rider_lat").toDoubleOrNull()
+            val rLng = data.optString("rider_lng").toDoubleOrNull()
+            if (status != "completed" && hLat != null && hLng != null) {
+                Section(
+                    "The map",
+                    if (rLat != null && rLng != null) "The red dot is the blood bank. The black dot is your rider, as of their phone's last position."
+                    else "The blood bank. Your rider's dot appears once their phone reports a position during the trip."
+                )
+                MapView(hLat, hLng, rLat, rLng, riderLabel = "Your rider")
+            }
+
+            if (data.optString("return_fare").let { it != "null" && it.isNotBlank() }) {
+                Text("The ride home is booked: Tk ${data.optString("return_fare")}, paid by the family. You pay nothing.",
+                    color = Grey, fontSize = 12.sp)
+            }
+        }
+        if (response == "declined") {
+            Empty("You said not this time", "Nothing else happens. Thank you for answering; we will not ask twice about this request.")
+        }
+        if (response == "backup") {
+            Note("You are on the backup list. If the first donor cannot come, we call you.", "ok")
+        }
+
+        // ---- help, always in the same place, never louder than the main action
+        Card(colour = Soft) {
+            Text("Something wrong, or a question?", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+            Text(
+                "One press asks our team to ring you. Nobody gets your number from this; we make the call.",
+                color = Grey, fontSize = 12.sp, lineHeight = 17.sp
+            )
+            Secondary("Ask BloodRide to call me") {
+                Thread {
+                    try {
+                        note = Api.callMe(requestId).optString("message")
+                    } catch (e: Exception) {
+                        error = e.message
+                    }
+                }.start()
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("pressure" to "Pressure", "spam" to "Spam", "offensive" to "Rude").forEach { (key, label) ->
                     OutlinedButton(
                         onClick = {
                             Thread {
-                                runCatching { Api.decline(requestId) }.onFailure { error = it.message }
-                                runCatching { data = Api.alert(requestId) }
-                            }.start()
-                        },
-                        modifier = Modifier.height(50.dp)
-                    ) { Text("Not this time") }
-                }
-                Text("Blood is free. Never accept money for it.", color = Grey, fontSize = 12.sp)
-            }
-        } else {
-            val status = a.optString("mission_status")
-            Card(
-                title = when (status) {
-                    "reserved" -> "We are finding a rider for you"
-                    "en_route" -> "A rider is coming to you"
-                    "at_hospital" -> "You are at the blood bank"
-                    "resting" -> "Resting, then the ride home"
-                    "returning" -> "On the way home"
-                    "completed" -> "Done. Thank you."
-                    else -> "You are reserved"
-                },
-                subtitle = a.optString("rider_card").takeIf { it.isNotBlank() && it != "null" }?.let { "Rider: $it" }
-            ) {
-                if (a.optBoolean("car_booked_at")) {
-                    Text("No rider was free, so we booked and paid for a car.", color = Grey, fontSize = 13.sp)
-                }
-                val arrival = a.optString("arrival_code")
-                if (arrival.isNotBlank() && arrival != "null" && status != "completed") {
-                    Surface(color = Soft, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("Show this at the blood bank counter", color = Grey, fontSize = 12.sp)
-                            Text(arrival, fontSize = 38.sp, fontWeight = FontWeight.Black, letterSpacing = 10.sp)
-                        }
-                    }
-                }
-                if (status == "resting") {
-                    val left = a.optInt("rest_minutes_left", 0)
-                    Text(
-                        if (left > 0) "$left minutes of rest left. The ride home unlocks by itself. Have some juice."
-                        else "Your rest is over. The ride home is ready.",
-                        color = Grey, fontSize = 13.sp
-                    )
-                }
-            }
-        }
-
-        // The thread only opens once the donor has said yes: the server refuses a stranger's message,
-        // so the app must not offer a box that cannot work.
-        val canMessage = a.optString("response") in listOf("accepted", "backup")
-        Card(title = "Messages with the family", subtitle = "No phone numbers. Closes when the donation is done.") {
-            if (!canMessage) {
-                Text("The message box opens when you say yes to this request.", color = Grey, fontSize = 13.sp)
-            } else {
-                val list = messages
-                if (list != null && list.length() > 0) {
-                    for (i in 0 until list.length()) {
-                        val m = list.getJSONObject(i)
-                        val mine = m.optString("from_role") == "donor"
-                        Text(
-                            (if (mine) "You: " else "The family: ") + m.optString("body"),
-                            color = if (mine) Ink else Grey, fontSize = 13.sp
-                        )
-                    }
-                } else {
-                    Text("Nothing yet. You can tell them you are on your way.", color = Grey, fontSize = 13.sp)
-                }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = message, onValueChange = { message = it },
-                        label = { Text("On my way, five minutes") }, singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Button(
-                        onClick = {
-                            val text = message.trim()
-                            if (text.isEmpty()) return@Button
-                            Thread {
                                 try {
-                                    Api.sendMessage(requestId, text)
-                                    message = ""
-                                    messages = Api.messages(requestId)
+                                    Api.report(requestId, key)
+                                    note = "Recorded. Nobody is told who reported."
                                 } catch (e: Exception) {
                                     error = e.message
                                 }
                             }.start()
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = Ink)
+                        shape = RoundedCornerShape(12.dp)
+                    ) { Text("Report $label", fontSize = 11.sp) }
+                }
+            }
+        }
+
+        // ---- the thread, only once there is someone to talk to
+        Card {
+            Text("Messages with the family", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+            Text(
+                "No phone numbers, either way. The thread closes when the donation is done.",
+                color = Grey, fontSize = 12.sp
+            )
+            if (!accepted) {
+                Text("Opens when you say yes to this request.", color = Grey, fontSize = 12.sp)
+            } else {
+                val list = messages
+                if (list == null || list.length() == 0) {
+                    Text("Nothing yet. You could say you are on your way.", color = Grey, fontSize = 12.sp)
+                } else {
+                    for (i in 0 until list.length()) {
+                        val m = list.getJSONObject(i)
+                        val mine = m.optString("from_role") == "donor"
+                        Surface(
+                            color = if (mine) GreenSoft else Soft,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(Modifier.padding(10.dp)) {
+                                Text(if (mine) "You" else "The family", color = Grey, fontSize = 10.sp)
+                                Text(m.optString("body"), fontSize = 13.sp)
+                            }
+                        }
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = text, onValueChange = { text = it }, singleLine = true,
+                        label = { Text("On my way, five minutes") }, modifier = Modifier.weight(1f)
+                    )
+                    Button(
+                        onClick = {
+                            val body = text.trim()
+                            if (body.isEmpty()) return@Button
+                            Thread {
+                                try {
+                                    Api.sendMessage(requestId, body)
+                                    text = ""
+                                    reload++
+                                } catch (e: Exception) {
+                                    error = e.message
+                                }
+                            }.start()
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = Ink),
+                        shape = RoundedCornerShape(12.dp)
                     ) { Text("Send") }
                 }
             }
         }
-        Spacer(Modifier.height(20.dp))
     }
 }

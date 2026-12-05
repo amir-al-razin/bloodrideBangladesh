@@ -35,7 +35,7 @@ def an_invite(conn, community_id, kind="family"):
 
 
 def a_donor(conn, group="AB-", metres_from_hospital=1000, community_id=None, verdict="can_donate",
-            wait_until=None, valid_until=None):
+            wait_until=None, valid_until=None, max_km=15, quiet_hours=None, alerts_per_week=3):
     """A donor at an exact distance from the hospital, with a health verdict unless told otherwise."""
     t = tag()
     phone = "0161" + str(abs(hash(t)) % 10_000_000).rjust(7, "0")[:7]
@@ -44,10 +44,10 @@ def a_donor(conn, group="AB-", metres_from_hospital=1000, community_id=None, ver
         " VALUES (%s, %s, crypt('x', gen_salt('bf')), 'member') RETURNING user_id",
         ("Donor " + t[:6], phone)).fetchone()["user_id"]
     conn.execute(
-        """INSERT INTO donor (user_id, blood_group, home_location)
-           SELECT %s, %s, ST_Project(h.location::geography, %s, radians(45))::geography
+        """INSERT INTO donor (user_id, blood_group, home_location, max_km, quiet_hours, alerts_per_week)
+           SELECT %s, %s, ST_Project(h.location::geography, %s, radians(45))::geography, %s, %s, %s
              FROM hospital h WHERE h.hospital_id = %s""",
-        (uid, group, metres_from_hospital, HOSPITAL))
+        (uid, group, metres_from_hospital, max_km, quiet_hours, alerts_per_week, HOSPITAL))
     if community_id:
         conn.execute("INSERT INTO community_member (community_id, user_id, proven_by) VALUES (%s, %s, 'invite_code')",
                      (community_id, uid))
@@ -109,7 +109,7 @@ def test_no_round_zero_without_a_verified_claim(conn):
 def test_round_zero_reaches_the_circle_before_the_map_circle(conn):
     circle = a_community(conn)
     code = an_invite(conn, circle, kind="family")
-    far_in_circle = a_donor(conn, community_id=circle, metres_from_hospital=40000)   # 40 km, same circle
+    far_in_circle = a_donor(conn, community_id=circle, metres_from_hospital=40000, max_km=45)  # 40 km, same circle
     near_stranger = a_donor(conn, community_id=None, metres_from_hospital=900)       # 900 m, no circle
     rid, _ = a_request(conn, community_id=circle, family_code=code)
 
@@ -370,3 +370,118 @@ def test_the_thread_closes_when_the_request_closes(conn):
     with pytest.raises(psycopg.Error) as exc:
         conn.execute("CALL send_message(%s, %s, 'still here?')", (rid, donor))
     assert exc.value.sqlstate == "BR006"
+
+
+# ---------- the donor's own limits (slice 6) ------------------------------
+def test_quiet_hours_suppress_an_urgent_alert_but_never_an_emergency(conn):
+    """A donor who asked for quiet hours still gets an emergency: at 3 am a haemorrhage is still one."""
+    quiet = "00:00-23:59"                      # quiet all day, so the test does not depend on the clock
+    donor = a_donor(conn, quiet_hours=quiet, metres_from_hospital=500)
+    rid, _ = a_request(conn, approve=True)     # 'urgent'
+    assert donor not in [r["donor_id"] for r in conn.execute("SELECT donor_id FROM donors_in_ring(%s, 10)", (rid,))]
+
+    emergency, _ = a_request(conn, approve=False)
+    conn.execute("UPDATE blood_request SET urgency = 'emergency' WHERE request_id = %s", (emergency,))
+    assert donor in [r["donor_id"] for r in conn.execute("SELECT donor_id FROM donors_in_ring(%s, 10)", (emergency,))]
+
+
+def test_a_donor_is_never_alerted_further_than_they_agreed(conn):
+    far = a_donor(conn, metres_from_hospital=9000, max_km=5)
+    near = a_donor(conn, metres_from_hospital=2000, max_km=5)
+    rid, _ = a_request(conn)
+    alerted = [r["donor_id"] for r in conn.execute("SELECT donor_id FROM donors_in_ring(%s, 20)", (rid,))]
+    assert near in alerted and far not in alerted
+
+
+def test_the_weekly_cap_holds_and_the_eighth_day_does_not(conn):
+    donor = a_donor(conn)
+    for _ in range(2):                                    # their limit is 2 by default in this helper
+        pass
+    conn.execute("UPDATE donor SET alerts_per_week = 2 WHERE user_id = %s", (donor,))
+    for i in range(2):
+        other, _ = a_request(conn)
+        conn.execute("INSERT INTO donor_alert (request_id, donor_id, round_no, distance_km) VALUES (%s, %s, 1, 1)",
+                     (other, donor))
+    third, _ = a_request(conn)
+    assert donor not in [r["donor_id"] for r in conn.execute("SELECT donor_id FROM donors_in_ring(%s, 10)", (third,))]
+    # a week later the same donor is eligible again
+    conn.execute("UPDATE donor_alert SET sent_at = now() - interval '8 days' WHERE donor_id = %s", (donor,))
+    assert donor in [r["donor_id"] for r in conn.execute("SELECT donor_id FROM donors_in_ring(%s, 10)", (third,))]
+
+
+def test_quiet_hours_helper_reads_the_dhaka_clock(conn):
+    assert conn.execute("SELECT in_quiet_hours('00:00-23:59') AS q").fetchone()["q"] is True
+    assert conn.execute("SELECT in_quiet_hours(NULL) AS q").fetchone()["q"] is False
+    assert conn.execute("SELECT in_quiet_hours('nonsense') AS q").fetchone()["q"] is False
+    dhaka = conn.execute("SELECT (now() AT TIME ZONE 'Asia/Dhaka')::time AS t").fetchone()["t"]
+    from datetime import datetime, timedelta
+    start = (datetime(2000, 1, 1, dhaka.hour, dhaka.minute) - timedelta(minutes=1)).strftime("%H:%M")
+    end = (datetime(2000, 1, 1, dhaka.hour, dhaka.minute) + timedelta(minutes=1)).strftime("%H:%M")
+    window = start + "-" + end if start <= end else end + "-" + start   # covers now, from either side
+    assert conn.execute("SELECT in_quiet_hours(%s) AS q", (window,)).fetchone()["q"] is True
+
+
+# ---------- reporting and the call relay (slice 2) ------------------------
+def test_two_independent_reports_block_an_account_and_one_does_not(conn):
+    def a_requester(conn):
+        rid, _ = a_request(conn)
+        who = conn.execute("SELECT requester_id FROM blood_request WHERE request_id = %s",
+                           (rid,)).fetchone()["requester_id"]
+        return rid, who
+
+    rid, requester = a_requester(conn)
+    one, two = a_donor(conn), a_donor(conn)
+    for d in (one, two):
+        conn.execute("INSERT INTO donor_alert (request_id, donor_id, round_no, distance_km) VALUES (%s, %s, 0, 1)",
+                     (rid, d))
+
+    first = conn.execute("CALL report_user(%s, %s, %s, 'pressure', NULL, NULL)",
+                         (rid, one, requester)).fetchone()
+    assert (first["p_reports"], first["p_blocked"]) == (1, False)
+    assert conn.execute("SELECT is_blocked FROM app_user WHERE user_id = %s",
+                        (requester,)).fetchone()["is_blocked"] is False
+
+    second = conn.execute("CALL report_user(%s, %s, %s, 'spam', NULL, NULL)",
+                          (rid, two, requester)).fetchone()
+    assert (second["p_reports"], second["p_blocked"]) == (2, True)
+    assert conn.execute("SELECT is_blocked FROM app_user WHERE user_id = %s",
+                        (requester,)).fetchone()["is_blocked"] is True
+
+
+def test_one_angry_person_cannot_block_anyone_alone(conn):
+    rid, _ = a_request(conn)
+    target = conn.execute("SELECT requester_id FROM blood_request WHERE request_id = %s",
+                          (rid,)).fetchone()["requester_id"]
+    donor = a_donor(conn)
+    conn.execute("INSERT INTO donor_alert (request_id, donor_id, round_no, distance_km) VALUES (%s, %s, 0, 1)",
+                 (rid, donor))
+    for reason in ("pressure", "spam", "offensive"):        # same pair, three times
+        row = conn.execute("CALL report_user(%s, %s, %s, %s, NULL, NULL)",
+                           (rid, donor, target, reason)).fetchone()
+        assert (row["p_reports"], row["p_blocked"]) == (1, False)
+    assert conn.execute("SELECT is_blocked FROM app_user WHERE user_id = %s",
+                        (target,)).fetchone()["is_blocked"] is False
+
+
+def test_a_stranger_cannot_report_anyone(conn):
+    rid, _ = a_request(conn)
+    stranger = a_donor(conn)
+    with pytest.raises(psycopg.Error) as exc:
+        with conn.transaction():
+            conn.execute("CALL report_user(%s, %s, %s, 'spam', NULL, NULL)",
+                         (rid, stranger, conn.execute("SELECT requester_id FROM blood_request WHERE request_id = %s",
+                                                      (rid,)).fetchone()["requester_id"]))
+    assert exc.value.sqlstate == "BR037"
+
+
+def test_a_donor_can_ask_for_a_call_and_ops_can_close_it(conn):
+    rid, donor, _ = an_accepted_mission(conn)
+    relay = conn.execute("CALL request_call(%s, %s, 'my phone is off', NULL)",
+                         (rid, donor)).fetchone()["p_relay_id"]
+    assert relay is not None
+    ops = conn.execute("SELECT user_id FROM app_user WHERE account_type = 'admin' LIMIT 1").fetchone()["user_id"]
+    conn.execute("CALL close_relay(%s, %s)", (relay, ops))
+    with pytest.raises(psycopg.Error) as exc:
+        with conn.transaction():
+            conn.execute("CALL close_relay(%s, %s)", (relay, ops))
+    assert exc.value.sqlstate == "BR036"

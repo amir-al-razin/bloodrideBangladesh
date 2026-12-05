@@ -136,6 +136,34 @@ export default function AlertView() {
       {closed && <p className="notice" style={{ marginTop: 20 }}>This request is closed. Thank you for checking.</p>}
       {error && <p className="error">{error}</p>}
 
+      <section className="card" style={{ marginTop: 20 }}>
+        <div className="spread">
+          <span className="small">
+            If anything about this feels wrong, say so. Two people reporting the same family blocks
+            their number. Nobody is told who reported.
+          </span>
+          <div className="row">
+            <button className="btn ghost sm" onClick={async () => {
+              await post(`/api/alerts/${requestId}/call-me`, { note: "asked from the app" });
+              alert("Our team has your number and will call you.");
+            }}>Ask us to call</button>
+            <select className="input" style={{ width: 150 }} defaultValue=""
+                    onChange={async (e) => {
+                      if (!e.target.value) return;
+                      await post(`/api/alerts/${requestId}/report`, { reason: e.target.value });
+                      alert("Recorded. Nobody is told who reported.");
+                      e.target.value = "";
+                    }}>
+              <option value="">Report…</option>
+              <option value="pressure">Pressure or begging</option>
+              <option value="spam">Spam or fake</option>
+              <option value="offensive">Offensive</option>
+              <option value="other">Something else</option>
+            </select>
+          </div>
+        </div>
+      </section>
+
       {a.response === "accepted" && a.mission_id && <Thread requestId={a.request_id} closed={["completed", "cancelled"].includes(a.mission_status ?? "") || ["closed", "cancelled"].includes(a.request_status)} />}
 
       <Link className="btn ghost" style={{ marginTop: 28 }} href="/donor">All my requests</Link>

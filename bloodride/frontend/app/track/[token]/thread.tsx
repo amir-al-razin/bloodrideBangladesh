@@ -13,6 +13,7 @@ export default function Thread({ token }: { token: string }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [asked, setAsked] = useState(false);
 
   const load = useCallback(() => {
     get<Message[]>(`/api/track/${token}/messages`).then(setMessages).catch(() => {});
@@ -57,6 +58,18 @@ export default function Thread({ token }: { token: string }) {
           </li>
         ))}
       </ul>
+      <div className="spread" style={{ marginTop: 10, gap: 10 }}>
+        <span className="small">Prefer a phone call? Press once. Our team rings you and the donor, and joins the call.</span>
+        <button className="btn ghost sm" onClick={async () => {
+          setError("");
+          try {
+            await post(`/api/track/${token}/call-me`, {});
+            setAsked(true);
+          } catch (err) {
+            setError((err as Error).message);
+          }
+        }} disabled={asked}>{asked ? "We are calling you" : "Ask us to call"}</button>
+      </div>
       <form onSubmit={send} className="row" style={{ gap: 8, marginTop: 10 }}>
         <input className="input" value={text} maxLength={500} placeholder="Write a short message"
                onChange={(e) => setText(e.target.value)} />

@@ -1,0 +1,49 @@
+package bd.bloodride.app.data
+
+import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.pm.PackageManager
+import android.location.LocationManager
+import android.os.Build
+import org.json.JSONObject
+import kotlin.concurrent.thread
+
+/**
+ * The rider's phone tells the server where it is, while a trip is open and only then: the server
+ * refuses the call otherwise (BR038), so a rider is never tracked off duty. No map SDK, no
+ * background service: a fix every 30 seconds from the platform LocationManager.
+ */
+object LocationReporter {
+
+    private const val EVERY_MS = 30_000L
+
+    fun start(activity: Activity, onDenied: () -> Unit = {}) {
+        if (Build.VERSION.SDK_INT >= 23 &&
+            activity.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            activity.requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION), 4711)
+            onDenied()
+            return
+        }
+        val manager = activity.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return
+        val listener = object : android.location.LocationListener {
+            override fun onLocationChanged(location: android.location.Location) {
+                thread {
+                    runCatching {
+                        Api.json(
+                            "POST", "/api/rider/me/location",
+                            JSONObject().put("lat", location.latitude).put("lng", location.longitude)
+                        )
+                    }   // a refused position (not on a trip) is not an error worth showing
+                }
+            }
+            override fun onProviderEnabled(provider: String) {}
+            override fun onProviderDisabled(provider: String) {}
+            override fun onStatusChanged(provider: String?, status: Int, extras: android.os.Bundle?) {}
+        }
+        runCatching {
+            manager.requestLocationUpdates(LocationManager.GPS_PROVIDER, EVERY_MS, 10f, listener)
+            manager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, EVERY_MS, 25f, listener)
+        }
+    }
+}

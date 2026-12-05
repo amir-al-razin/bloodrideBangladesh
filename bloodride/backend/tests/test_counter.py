@@ -248,3 +248,18 @@ def test_a_donor_cannot_be_on_two_trips_at_once(conn):
     # and the donor is not alerted for the second request while on the first
     conn.execute("DELETE FROM donor_alert WHERE request_id = %s AND donor_id = %s", (second, donor))
     assert donor not in [r["donor_id"] for r in conn.execute("SELECT donor_id FROM donors_in_ring(%s, 50)", (second,))]
+
+
+def test_a_rider_is_tracked_only_while_a_trip_is_open(conn):
+    mission, rider, _, _, _ = a_mission_ready(conn)      # en_route, so a trip is open
+    got = conn.execute("CALL set_rider_location(%s, 23.7337, 90.3929, NULL)", (rider,)).fetchone()
+    assert got["p_at"] is not None
+    row = conn.execute("SELECT location_at, ST_Y(last_location::geometry) AS lat FROM rider WHERE user_id = %s",
+                       (rider,)).fetchone()
+    assert abs(row["lat"] - 23.7337) < 0.0001
+
+    idle = a_rider(conn)                                  # no active trip
+    with pytest.raises(psycopg.Error) as exc:
+        with conn.transaction():
+            conn.execute("CALL set_rider_location(%s, 23.7, 90.4, NULL)", (idle,))
+    assert exc.value.sqlstate == "BR038"

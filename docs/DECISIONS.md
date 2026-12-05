@@ -132,3 +132,13 @@ Restored, with a rule written into the file: the push handlers stay, and the cac
 **Why:** it is a separate repository deployed by Cloudflare Pages straight from its own branch, it holds no database and no rules, and it is already live. The two projects share a typeface and a name, and nothing else. Pulling it into this monorepo would mean repointing a live deployment for no engineering gain, and merging it now, mid phase 1, would put marketing copy in the same tree as the schema the course marks.
 
 **What it means in practice:** no marketing work, no landing-page copy, no campaigns in this repository. If a screen here refers to the brand, it refers to the name, not to that site. Decided by the team on 5 December 2026.
+
+## 2026-12-05 - Six alerts a week, not three
+
+The donor's weekly cap was written as three. Then the pilot's own demo data ran dry: with one hospital
+and a 5 km first ring, the same donors are the nearest ones every time, and three requests in a day
+used up every AB- donor inside that ring. The search then alerted nobody and looked broken.
+
+Six is still "a few alerts a week", and it survives a real day at a single hospital. The number is the
+donor's to change, and the reason it is not higher is that a donor who is asked too often stops
+answering, which is the exact failure this whole project exists to prevent.

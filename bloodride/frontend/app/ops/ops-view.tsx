@@ -12,12 +12,17 @@ type Attention = { count: number; items: Item[] };
 type Mission = { mission_id: number; donor_first_name: string; blood_group: string; status: string;
                   hospital: string; travel_mode: string; car_booked_at: string | null; last_move: string };
 type Reports = Record<string, Record<string, unknown>[]>;
+type Relay = { relay_id: number; request_id: number; note: string | null; created_at: string;
+               blood_group: string; hospital: string; asked_by: string;
+               asked_by_name: string; asked_by_phone: string;
+               other_name: string | null; other_phone: string | null };
 
 const KIND: Record<string, string> = {
   late_approval: "Waiting for a decision",
   no_rider: "No rider took the trip",
   stalled_trip: "Trip stopped moving",
   unwell_donor: "Donor felt unwell",
+  call_waiting: "Somebody asked for a phone call",
   blocked_number: "Number blocked",
 };
 
@@ -62,6 +67,7 @@ export default function OpsView() {
   const [attention, setAttention] = useState<Attention | null>(null);
   const [live, setLive] = useState<Mission[]>([]);
   const [reports, setReports] = useState<Reports | null>(null);
+  const [calls, setCalls] = useState<Relay[]>([]);
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
 
@@ -70,6 +76,7 @@ export default function OpsView() {
     get<Attention>("/api/ops/attention").then(setAttention).catch(() => {});
     get<Mission[]>("/api/ops/live").then(setLive).catch(() => {});
     get<Reports>("/api/ops/reports").then(setReports).catch(() => {});
+    get<Relay[]>("/api/ops/calls").then(setCalls).catch(() => {});
   }, []);
   useEffect(loadMe, [loadMe]);
   useEffect(() => {
@@ -139,6 +146,29 @@ export default function OpsView() {
           {(it.kind === "late_approval" || it.kind === "stalled_trip") && (
             <span className="small">Chase the blood bank, or the rider, on the phone.</span>
           )}
+        </article>
+      ))}
+
+      <h2 style={{ marginTop: 36 }}>Calls to make {calls.length > 0 && <span className="count">{calls.length}</span>}</h2>
+      {calls.length === 0 && <p className="card soft">Nobody is waiting for a call.</p>}
+      {calls.map((c) => (
+        <article className="card stack" key={c.relay_id} style={{ marginTop: 12 }}>
+          <div className="spread">
+            <span>
+              <b>{c.asked_by === "family" ? "The family" : "A donor"} on request {c.request_id}</b>
+              <span className="small" style={{ display: "block" }}>
+                {c.hospital} · {c.blood_group}{c.note ? ` · “${c.note}”` : ""}
+              </span>
+            </span>
+            <span className="tag amber">{when(c.created_at)}</span>
+          </div>
+          <div className="row" style={{ gap: 10, flexWrap: "wrap" }}>
+            <a className="btn sm" href={`tel:${c.asked_by_phone}`}>Call {c.asked_by_name} · {c.asked_by_phone}</a>
+            {c.other_phone && (
+              <a className="btn ghost sm" href={`tel:${c.other_phone}`}>Call {c.other_name} · {c.other_phone}</a>
+            )}
+            <button className="btn ghost sm" onClick={() => call(`/api/ops/calls/${c.relay_id}/done`)}>Done</button>
+          </div>
         </article>
       ))}
 
