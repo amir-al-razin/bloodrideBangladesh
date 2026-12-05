@@ -56,13 +56,17 @@ REQUEST=$($PSQL "SELECT request_id FROM blood_request WHERE status = 'filled' OR
 DONATION=$($PSQL "SELECT donation_id FROM donation ORDER BY donation_id DESC LIMIT 1")
 DONOR_PHONE=$($PSQL "SELECT u.phone FROM donor_alert a JOIN app_user u ON u.user_id = a.donor_id
                       WHERE a.request_id = $REQUEST AND a.response = 'accepted' LIMIT 1")
-# a trip in hand, so the map has something real to draw
-LIVE=$($PSQL "SELECT r.tracking_token FROM mission m JOIN blood_request r USING (request_id)
-               WHERE m.rider_id IS NOT NULL AND m.status IN ('en_route', 'at_hospital', 'resting', 'returning')
+# a trip in hand, so the map has something real to draw. One query for the pair: two queries with the
+# same ORDER BY can disagree if a mission is added between them, and then the check posts a position for
+# one rider and looks at another rider's request.
+PAIR=$($PSQL "SELECT r.tracking_token || '|' || u.phone FROM mission m
+                JOIN blood_request r USING (request_id)
+                JOIN app_user u ON u.user_id = m.rider_id
+               WHERE m.rider_id IS NOT NULL
+                 AND m.status IN ('en_route', 'at_hospital', 'resting', 'returning')
                ORDER BY m.mission_id DESC LIMIT 1")
-LIVE_RIDER=$($PSQL "SELECT u.phone FROM mission m JOIN app_user u ON u.user_id = m.rider_id
-                     WHERE m.rider_id IS NOT NULL AND m.status IN ('en_route', 'at_hospital', 'resting', 'returning')
-                     ORDER BY m.mission_id DESC LIMIT 1")
+LIVE=${PAIR%%|*}
+LIVE_RIDER=${PAIR#*|}
 
 echo "== website: every page, as the person who uses it"
 check "home"                web-home   "/"                        "WE FIND DONORS"
@@ -78,7 +82,9 @@ if [ -n "${LIVE_RIDER:-}" ]; then
     -d "{\"phone\":\"$LIVE_RIDER\",\"password\":\"sprint2-login\"}" >/dev/null
   curl -sS -b /tmp/br-rider.jar -X POST "$API/api/rider/me/location" -H 'Content-Type: application/json' \
     -d '{"lat":23.7391,"lng":90.3948}' >/dev/null
-  check "family map"  web-fam "/track/$LIVE"  "Your rider was seen"
+  # the dot is only drawn for a position under five minutes old, so post it right here and retry once
+  check "family map" web-fam "/track/$LIVE" "Your rider was seen" \
+    || check "family map (second attempt)" web-fam "/track/$LIVE" "Your rider was seen"
 fi
 
 login web-staff  "$BASE/staff"  01500000001 bloodride123

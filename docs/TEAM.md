@@ -18,7 +18,11 @@ two of them until the sixth member is back in two days. **Nothing is paused whil
    sentence saying which screen you opened and what you saw.
 7. **Run `bash scripts/preflight.sh <package> --full` before you say done** and paste its last line into
    the pull request. Never weaken a test to get past it.
-8. **`bash scripts/reset.sh` after pulling anything that touches `db/`.** A database built before your
+8. **The preflight line is the floor, not the bar.** It proves nothing broke. It does not prove the work is
+   good, and an agent can satisfy it without thinking. Each package has a judgement section in
+   `docs/HANDOUT.md`: watching a real person, deciding a policy, defending a number. Those are what a viva
+   asks about, and no agent can do them for you.
+9. **`bash scripts/reset.sh` after pulling anything that touches `db/`.** A database built before your
    pull is a database of lies. This has cost us twice.
 
 ## Getting it running (once)

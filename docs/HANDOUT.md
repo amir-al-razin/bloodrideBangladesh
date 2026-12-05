@@ -23,7 +23,14 @@ the owner of that file in this group. Do not edit it and apologise later.
 `0002_something.sql`. You do not edit the existing database files. The check in `scripts/check_migrations.py`
 will stop you if you try, and that is on purpose.
 
-**When you are finished, this is the only thing that counts.** Run:
+**The floor and the bar.** The checks below are the floor. They prove the code did not break anything.
+They do not prove the work is good, and your agent can satisfy them for you. The bar is the judgement
+section under your name: watching a real person use it, deciding a policy, defending a number. Your agent
+cannot watch a person, cannot decide what a donor should feel, and cannot take responsibility for either.
+That is the part I will ask you about in the viva, and the part that decides whether this project is
+better than a working demo.
+
+**The floor, before you open a pull request.** Run:
 
 ```
 bash scripts/preflight.sh <your package number> --full
@@ -55,8 +62,17 @@ The features you are responsible for: alerts inside the donor's own limits, the 
 shown as steps, the message thread, the certificate, and that a donor's phone number never leaves the
 server. That last one is not negotiable and a check will fail if you break it.
 
-How you know it works: the app runs on your phone or the emulator, `scripts/preflight.sh 4 --full` passes,
-and you open the page yourself and read it.
+Your judgement, not a checklist:
+1. Sit with one real person who has never seen this, a friend from another department is fine, and watch
+   them sign up and answer an alert. Do not help. Write down the three moments they hesitated. If you
+   cannot name three, you were not watching closely enough.
+2. Decide, in three sentences: a donor says yes, then the request fills without them. What do they see,
+   and does it leave them glad they said yes? You own that answer, not the agent.
+3. Read your alert text out loud, as if a stranger sent it to you at eleven at night. If you would ignore
+   it, rewrite it before you close the ticket.
+
+The floor: the app runs on your phone or the emulator, `scripts/preflight.sh 4 --full` passes, and you
+opened the page and read it.
 
 ---
 
@@ -79,8 +95,16 @@ The features you are responsible for: one trip at a time, the checklist before a
 code, the arrival at the counter, twenty minutes of rest, the way home, the drop-off code, and the
 position the family sees. No rider ever sees a donor's phone number.
 
-How you know it works: a full trip on the app, `scripts/preflight.sh 3 --full` passes, and a screenshot of
-the map in the repository.
+Your judgement, not a checklist:
+1. Take one real trip on the app, on a bike, in traffic, between two places you actually go. Write down
+   what the app failed to tell you while you were riding. That list is the work.
+2. Answer this honestly in the pull request: would you let a first-year student ride for this service with
+   only what the screen shows them? If the answer is no, name the two most dangerous gaps, not all of them.
+3. Decide the dispute rule: the rider says the drop-off was further than the quoted fare. What does the app
+   do, and who decides? That is a policy answer. Code follows the decision, not the other way round.
+
+The floor: a full trip on the app, `scripts/preflight.sh 3 --full` passes, and a screenshot of the map in
+the repository.
 
 ---
 
@@ -103,7 +127,17 @@ The features you are responsible for: approving or rejecting a slip, confirming 
 three outcome buttons, the family's tracking page with its map and message thread, asking us for a phone
 call, reporting misuse, the ops board, and the five reports.
 
-How you know it works: `scripts/preflight.sh 2 --full` passes, and you look at both desks in the browser.
+Your judgement, not a checklist:
+1. Sit with a real blood bank person, or a lab instructor willing to play one, and let them run the counter
+   without any instruction from you. Write down every question they asked. Each question is a missing word
+   on a screen.
+2. Show the family tracking page to someone whose relative has been in hospital. Ask whether they would
+   understand it in a hurry. Quote their words in the pull request, not your summary of their words.
+3. Decide two policies and write them down: how long a family's tracking link keeps working after the
+   request closes, and what the donor is told after staff press "Cannot accept". Defend both numbers and
+   both sentences.
+
+The floor: `scripts/preflight.sh 2 --full` passes, and you looked at both desks in the browser.
 
 ---
 
@@ -124,7 +158,15 @@ What to do first, in this order:
 What you are responsible for: `scripts/`, `backend/tests/conftest.py`, `docs/BUGS.md`, and the honesty of
 our five open bugs. You tell the group what is broken before the lab instructor does.
 
-How you know it works: you have broken it at least five times and each break now has a check.
+Your judgement, not a checklist:
+1. Find three failures that our checks could not catch, and explain for each why the check was blind. A
+   test that passes for the wrong reason is worth more of your time than a bug that is already in BUGS.md.
+2. Prove or disprove this sentence: there is a promise in `docs/DECISIONS.md` that the code breaks while
+   every test stays green. Bring the proof or the reason it cannot happen.
+3. Decide, and write it down, which three bugs would end the demo if they happened in front of the lab
+   instructor. Those three get their checks first, before anything cosmetic.
+
+The floor: you have broken it at least five times and each break now has a check.
 
 ---
 
@@ -141,6 +183,13 @@ before merging:
 3. Open the screen they changed and read it.
 
 I also own the frozen database files, the CI configuration, and the demo state on lab day.
+
+My judgement, and this one is mine alone:
+1. Decide, in writing, whether this is demoable to a doctor, using three criteria I invent and defend. Not
+   "the tests pass", because that is not a judgement.
+2. For every pull request, answer one question before merging: does this make a donor's day better, or only
+   the code shorter? Merge on the first, ask for more on the second.
+3. Keep one page, `docs/RELEASE.md`, that says exactly what I will do if the demo fails at minute two.
 
 ---
 
