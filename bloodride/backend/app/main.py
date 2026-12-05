@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from . import db, notify, search, slip_check
 from .config import CORS_ORIGINS
-from .routes import admin, alerts, auth, donors, requests, staff, track
+from .routes import admin, alerts, auth, donors, leader, ops, requests, rider, staff, track
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
 
@@ -26,7 +26,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="BloodRide API", version="0.2.0-stage1", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=CORS_ORIGINS, allow_methods=["*"], allow_headers=["*"])
 
-for r in (auth, requests, track, alerts, donors, staff, admin):
+for r in (auth, requests, track, alerts, donors, rider, staff, admin, ops, leader):
     app.include_router(r.router)
 
 

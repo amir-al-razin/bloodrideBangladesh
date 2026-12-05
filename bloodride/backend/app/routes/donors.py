@@ -22,9 +22,13 @@ class PushSubscription(BaseModel):
 class Settings(BaseModel):
     """Only the fields that are sent are changed."""
     is_available: bool | None = None
-    listed_for_reveal: bool | None = None
-    campus_id: int | None = None
-    clear_campus: bool = False
+    community_id: int | None = None
+    clear_community: bool = False
+
+
+class HealthAnswers(BaseModel):
+    """The keys the donor said yes to. Used for one moment and thrown away: only the verdict is stored."""
+    yes: list[str] = []
 
 
 class SelfReport(BaseModel):
@@ -51,11 +55,23 @@ async def push_public_key():
     return {"public_key": notify.VAPID_PUBLIC_KEY}
 
 
-@router.get("/campuses")
-async def campuses():
+@router.get("/health/questions")
+async def health_questions():
+    """The questionnaire itself. The questions live in a table, so a blood bank's form can be
+    matched without a code change. The answers are never stored, only the verdict."""
     async with db.pool.connection() as conn:
-        cur = await conn.execute("SELECT campus_id, name FROM campus ORDER BY name")
-        return await cur.fetchall()
+        cur = await conn.execute(
+            "SELECT q_key, question, sort FROM health_question WHERE active ORDER BY sort")
+        return _json(await cur.fetchall())
+
+
+@router.get("/communities")
+async def communities():
+    """The circles a donor can belong to, and a family can aim a request at."""
+    async with db.pool.connection() as conn:
+        cur = await conn.execute(
+            "SELECT community_id, name, kind, join_policy, email_domain FROM community ORDER BY kind, name")
+        return _json(await cur.fetchall())
 
 
 @router.get("/me/profile")
@@ -67,16 +83,21 @@ async def donor_profile(donor_id: int):
     """Everything the dashboard shows at the top and in Settings."""
     async with db.pool.connection() as conn:
         cur = await conn.execute(
-            """SELECT d.user_id AS donor_id, u.full_name, u.phone, d.blood_group, u.campus_id, c.name AS campus,
-                      d.is_available, d.listed_for_reveal, d.next_eligible_date, u.created_at AS member_since,
+            """SELECT d.user_id AS donor_id, u.full_name, u.phone, d.blood_group, u.community_id,
+                      c.name AS community, c.kind AS community_kind,
+                      d.is_available, d.next_eligible_date, u.created_at AS member_since,
                       (SELECT max(donated_on) FROM donation WHERE donor_id = d.user_id) AS last_donated,
                       (SELECT count(*) FROM donation WHERE donor_id = d.user_id) AS donations,
-                      (SELECT count(*) FROM contact_reveal WHERE donor_id = d.user_id) AS times_shown,
+                      hv.verdict AS health_verdict, hv.wait_until AS can_donate_from,
+                      (SELECT count(*) FROM referral WHERE inviter_id = d.user_id) AS invites_joined,
                       EXISTS (SELECT 1 FROM notification_channel n WHERE n.user_id = d.user_id
                               AND n.channel_type = 'web_push' AND n.is_active) AS web_push,
                       EXISTS (SELECT 1 FROM notification_channel n WHERE n.user_id = d.user_id
                               AND n.channel_type = 'telegram' AND n.is_active) AS telegram
-                 FROM donor d JOIN app_user u USING (user_id) LEFT JOIN campus c USING (campus_id)
+                 FROM donor d
+                 JOIN app_user u USING (user_id)
+                 LEFT JOIN community c USING (community_id)
+                 LEFT JOIN health_verdict hv ON hv.donor_id = d.user_id
                 WHERE d.user_id = %s""", (donor_id,))
         row = await cur.fetchone()
     if not row:
@@ -88,18 +109,19 @@ async def donor_profile(donor_id: int):
 async def update_settings(body: Settings, user: dict = Depends(donor_user)):
     donor_id = user["user_id"]
     """Availability (unavailable donors are never alerted, trg_check_donor_eligibility), showing the number
-    to verified patients (unlocked_donors), and campus."""
+    and which circle they belong to. There is no "show my number": that feature is gone."""
     async with db.tx() as conn:
         await _donor_exists(conn, donor_id)
         if body.is_available is not None:
             await conn.execute("UPDATE donor SET is_available = %s WHERE user_id = %s", (body.is_available, donor_id))
-        if body.listed_for_reveal is not None:
-            await conn.execute("UPDATE donor SET listed_for_reveal = %s WHERE user_id = %s",
-                               (body.listed_for_reveal, donor_id))
-        if body.clear_campus:
-            await conn.execute("UPDATE app_user SET campus_id = NULL WHERE user_id = %s", (donor_id,))
-        elif body.campus_id is not None:
-            await conn.execute("UPDATE app_user SET campus_id = %s WHERE user_id = %s", (body.campus_id, donor_id))
+        if body.clear_community:
+            await conn.execute("UPDATE app_user SET community_id = NULL WHERE user_id = %s", (donor_id,))
+        elif body.community_id is not None:
+            await conn.execute("UPDATE app_user SET community_id = %s WHERE user_id = %s",
+                               (body.community_id, donor_id))
+            await conn.execute("""INSERT INTO community_member (community_id, user_id, proven_by)
+                                  VALUES (%s, %s, 'leader') ON CONFLICT DO NOTHING""",
+                               (body.community_id, donor_id))
     return await donor_profile(donor_id)
 
 
@@ -160,20 +182,15 @@ async def report_donation(body: SelfReport, user: dict = Depends(donor_user)):
     return await donor_profile(donor_id)
 
 
-@router.get("/me/reveals")
-async def donor_reveals(user: dict = Depends(donor_user)):
-    donor_id = user["user_id"]
-    """Who saw this donor's number through 'reveal all numbers' (the donor's notice)."""
-    async with db.pool.connection() as conn:
-        await _donor_exists(conn, donor_id)
-        cur = await conn.execute(
-            """SELECT cr.revealed_at, r.blood_group, h.name AS hospital, r.status AS request_status
-                 FROM contact_reveal cr
-                 JOIN blood_request r USING (request_id)
-                 JOIN hospital h USING (hospital_id)
-                WHERE cr.donor_id = %s
-                ORDER BY cr.revealed_at DESC LIMIT 50""", (donor_id,))
-        return _json(await cur.fetchall())
+@router.post("/me/health")
+async def answer_health(body: HealthAnswers, user: dict = Depends(donor_user)):
+    """The questionnaire. The answers arrive, the verdict is computed in the database, and only the
+    verdict is kept. A donor who may not donate cannot accept an alert (accept_request, BR020)."""
+    async with db.tx() as conn:
+        cur = await conn.execute("CALL set_health_verdict(%s::int, %s::text[], NULL)",
+                                 (user["user_id"], body.yes))
+        row = await cur.fetchone()
+    return {"verdict": row["p_verdict"]}
 
 
 @router.post("/me/webpush", status_code=201)
@@ -204,3 +221,53 @@ async def donor_alerts(user: dict = Depends(donor_user)):
                  FROM donor_alert a JOIN blood_request r USING (request_id) JOIN hospital h USING (hospital_id)
                 WHERE a.donor_id = %s ORDER BY a.sent_at DESC LIMIT 20""", (donor_id,))
         return _json(await cur.fetchall())
+
+
+# ---------------------------------------------------------------
+# After the donation (phase 1, slice 5): certificate, attendance letter, next-day check-in.
+# ---------------------------------------------------------------
+@router.get("/me/certificates")
+async def my_certificates(user: dict = Depends(donor_user)):
+    async with db.pool.connection() as conn:
+        cur = await conn.execute(
+            """SELECT donation_id, donated_on, hospital, hospital_address, mission_id,
+                      check_in_feeling, checked_in_at
+                 FROM v_certificate WHERE donor_id = %s ORDER BY donated_on DESC""",
+            (user["user_id"],))
+        return _json(await cur.fetchall())
+
+
+@router.get("/me/certificates/{donation_id}")
+async def certificate(donation_id: int, user: dict = Depends(donor_user)):
+    async with db.pool.connection() as conn:
+        cur = await conn.execute(
+            "SELECT * FROM v_certificate WHERE donation_id = %s AND donor_id = %s",
+            (donation_id, user["user_id"]))
+        row = await cur.fetchone()
+    if not row:
+        raise HTTPException(404, {"error": "not_found", "message": "No such donation"})
+    return _json(row)
+
+
+@router.post("/me/check-in")
+async def check_in(user: dict = Depends(donor_user)):
+    """The next-day question. One word, and only 'unwell' reaches a human."""
+    raise HTTPException(405, {"error": "use_post_body", "message": "Send donation_id and feeling"})
+
+
+@router.post("/me/check-in/{donation_id}")
+async def record_check_in(donation_id: int, body: dict, user: dict = Depends(donor_user)):
+    feeling = (body.get("feeling") or "").strip()
+    if feeling not in ("fine", "unwell"):
+        raise HTTPException(422, {"error": "bad_feeling", "message": "Say how you felt: fine or unwell"})
+    async with db.tx() as conn:
+        try:
+            cur = await conn.execute("CALL record_check_in(%s::int, %s::int, %s, %s, NULL)",
+                                     (donation_id, user["user_id"], feeling, body.get("note")))
+            row = await cur.fetchone()
+        except Exception as exc:                              # noqa: BLE001 - mapped below
+            if getattr(exc, "sqlstate", None) == "BR034":
+                raise HTTPException(404, {"error": "not_found",
+                                          "message": "That donation is not yours"}) from exc
+            raise
+    return {"check_in_id": row["p_check_in_id"], "feeling": feeling}

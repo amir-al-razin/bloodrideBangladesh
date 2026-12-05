@@ -3,13 +3,14 @@ alert round straight away. A BloodRide admin sees every hospital."""
 import json
 from pathlib import Path
 
+import psycopg
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse
 
 from .. import db
 from ..auth import staff_user
 from ..config import UPLOAD_DIR
-from .requests import start_alert_round
+from .requests import start_alert_round, start_circle_round
 
 router = APIRouter(prefix="/api/staff")
 
@@ -79,6 +80,7 @@ async def _decide(request_id: int, user: dict, approve: bool) -> dict:
                            (row["slip_id"], user["user_id"], approve))
     result = {"request_id": request_id, "approved": approve}
     if approve:
+        result["circle"] = await start_circle_round(request_id)   # round 0: the family's circle first
         result["search"] = await start_alert_round(request_id)
     return result
 
@@ -91,3 +93,56 @@ async def approve(request_id: int, user: dict = Depends(staff_user)):
 @router.post("/requests/{request_id}/reject")
 async def reject(request_id: int, user: dict = Depends(staff_user)):
     return await _decide(request_id, user, False)
+
+
+# ---------------------------------------------------------------
+# The counter (phase 1, slice 5). Staff confirm the arrival with the code on the donor's phone,
+# then press one of three buttons. No reason is ever typed, and no disease is ever named.
+# ---------------------------------------------------------------
+@router.get("/counter")
+async def counter(user: dict = Depends(staff_user)):
+    where, args = _scope(user, "hospital_id")
+    async with db.pool.connection() as conn:
+        cur = await conn.execute(
+            f"""SELECT mission_id, request_id, donor_name AS donor_first_name, blood_group, status, travel_mode,
+                       car_booked_at, pickup_at, donated_at, rest_minutes_left, fare_leg1, fare_leg2,
+                       hospital
+                  FROM v_live_missions
+                 WHERE status IN ('en_route', 'at_hospital', 'resting', 'returning') AND {where}
+                 ORDER BY last_move DESC""", args)
+        return json.loads(json.dumps(await cur.fetchall(), default=str))
+
+
+@router.post("/missions/{mission_id}/arrival")
+async def arrival(mission_id: int, body: dict, user: dict = Depends(staff_user)):
+    async with db.tx() as conn:
+        try:
+            cur = await conn.execute("CALL arrival_at_counter(%s::int, %s::int, %s, NULL)",
+                                     (mission_id, user["user_id"], (body.get("code") or "").strip()))
+            row = await cur.fetchone()
+        except psycopg.Error as exc:
+            raise _counter_error(exc) from exc
+    return {"status": row["p_status"]}
+
+
+@router.post("/missions/{mission_id}/outcome")
+async def outcome(mission_id: int, body: dict, user: dict = Depends(staff_user)):
+    async with db.tx() as conn:
+        try:
+            cur = await conn.execute("CALL record_outcome(%s::int, %s::int, %s, NULL, NULL)",
+                                     (mission_id, user["user_id"], body.get("outcome")))
+            row = await cur.fetchone()
+        except psycopg.Error as exc:
+            raise _counter_error(exc) from exc
+    return {"status": row["p_status"], "donation_id": row["p_donation_id"]}
+
+
+def _counter_error(exc: psycopg.Error) -> HTTPException:
+    if exc.sqlstate == "BR032":
+        return HTTPException(409, {"error": "code_mismatch",
+                                   "message": "That code does not match the donor's phone"})
+    if exc.sqlstate == "BR031":
+        return HTTPException(409, {"error": "wrong_stage", "message": str(exc).split(": ", 1)[-1]})
+    if exc.sqlstate in ("BR021", "BR035"):
+        return HTTPException(404, {"error": "not_found", "message": "That mission is not yours"})
+    return HTTPException(400, {"error": exc.sqlstate, "message": str(exc)})

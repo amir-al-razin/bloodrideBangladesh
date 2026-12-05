@@ -24,9 +24,12 @@ async def snapshot(conn, token: str) -> dict | None:
     if not board:
         return None
     cur = await conn.execute(
-        """SELECT u.full_name AS donor, a.distance_km, m.phone_shared,
-                  CASE WHEN m.phone_shared THEN u.phone END AS phone, m.status AS mission_status
+        """SELECT u.full_name AS donor, a.distance_km, m.status AS mission_status,
+                  r2.full_name AS rider, rd.plate_no AS rider_plate,
+                  m.pickup_code IS NOT NULL AS codes_ready
              FROM mission m
+             LEFT JOIN rider rd ON rd.user_id = m.rider_id
+             LEFT JOIN app_user r2 ON r2.user_id = rd.user_id
              JOIN donor_alert a USING (request_id, donor_id)
              JOIN app_user u ON u.user_id = m.donor_id
             WHERE m.request_id = %s AND m.status NOT IN ('cancelled', 'failed_screening')
@@ -37,25 +40,8 @@ async def snapshot(conn, token: str) -> dict | None:
     board["radius_km"] = ALERT_RADII_KM[max(0, min(board["rounds"], len(ALERT_RADII_KM)) - 1)]
     board["wave_minutes"] = WAVE_MINUTES
     board["approval_minutes"] = APPROVAL_MINUTES.get(board["urgency"], 15)
-    # "show donor numbers": allowed once the hospital has approved, while the request is open, for 48 hours
-    verified = board["slip_status"] == "verified"
-    open_ = board["status"] not in ("closed", "cancelled")
-    unlocked = board["contacts_unlocked_at"]
-    board["reveal"] = {
-        "state": ("unlocked" if unlocked and open_ and not await _expired(conn, board["request_id"])
-                  else "closed" if unlocked or not open_
-                  else "available" if verified
-                  else "needs_verification"),
-        "unlocked_at": unlocked,
-    }
+    # No phone number and no "show numbers" state: masked contact only (docs/DECISIONS.md, 1 Dec).
     return json.loads(json.dumps(board, default=str))         # timestamps and numerics as text
-
-
-async def _expired(conn, request_id: int) -> bool:
-    cur = await conn.execute(
-        "SELECT now() > contacts_unlocked_at + interval '48 hours' AS expired FROM blood_request WHERE request_id = %s",
-        (request_id,))
-    return (await cur.fetchone())["expired"]
 
 
 @router.get("/{token}")
@@ -67,23 +53,37 @@ async def track(token: str):
     return board
 
 
-@router.post("/{token}/unlock")
-async def unlock(token: str):
-    """Show donor numbers: free (numbers are never sold). Needs a hospital-approved request."""
+@router.get("/{token}/messages")
+async def messages(token: str):
+    """The masked thread for this request: what was said, never who's number it is."""
+    async with db.pool.connection() as conn:
+        cur = await conn.execute(
+            """SELECT m.message_id, m.from_role, m.full_name, m.body, m.created_at
+                 FROM v_request_messages m
+                 JOIN blood_request r USING (request_id)
+                WHERE r.tracking_token = %s
+                ORDER BY m.created_at""", (token,))
+        return json.loads(json.dumps(await cur.fetchall(), default=str))
+
+
+@router.post("/{token}/messages", status_code=201)
+async def send_message(token: str, body: dict):
+    """The family writes to the donor. Nothing here can reveal either side's number."""
+    text = (body.get("body") or "").strip()
+    if not 1 <= len(text) <= 500:
+        raise HTTPException(422, {"error": "bad_message", "message": "Write between 1 and 500 characters"})
     async with db.tx() as conn:
-        cur = await conn.execute("CALL unlock_contacts(%s, NULL, NULL)", (token,))
+        cur = await conn.execute(
+            "SELECT request_id, requester_id FROM blood_request WHERE tracking_token = %s", (token,))
         row = await cur.fetchone()
-    return {"unlocked_at": str(row["p_unlocked_at"])}
-
-
-@router.get("/{token}/donors")
-async def revealed_donors(token: str):
-    """The current list of donors who chose to share their number with verified patients.
-    Re-checked on every call, so the page can poll it and stay up to date."""
-    async with db.tx() as conn:                              # the function also logs who was shown
-        cur = await conn.execute("SELECT * FROM unlocked_donors(%s)", (token,))
-        donors = await cur.fetchall()
-    return json.loads(json.dumps({"count": len(donors), "donors": donors}, default=str))
+        if not row:
+            raise HTTPException(404, {"error": "not_found", "message": "No request with this link"})
+        try:
+            await conn.execute("CALL send_message(%s::int, %s::int, %s)",
+                               (row["request_id"], row["requester_id"], text))
+        except psycopg.Error as exc:
+            raise HTTPException(409, {"error": "closed", "message": "This request is closed"}) from exc
+    return {"sent": True}
 
 
 @router.get("/{token}/events")

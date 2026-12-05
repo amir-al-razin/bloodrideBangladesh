@@ -6,6 +6,8 @@ after a staff member approves it (routes/staff.py), then search.py widens the se
 """
 import asyncio
 import hashlib
+
+import psycopg
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
@@ -38,6 +40,14 @@ async def hospital(hospital_id: int):
     return row
 
 
+@router.get("/communities")
+async def communities():
+    """The circles a family can aim a request at. A claim needs a family code to be trusted."""
+    async with db.pool.connection() as conn:
+        cur = await conn.execute("SELECT community_id, name, kind FROM community ORDER BY kind, name")
+        return await cur.fetchall()
+
+
 @router.get("/hospitals/{hospital_id}/donors")
 async def donors_near_hospital(hospital_id: int):
     """Eligible, available donors per blood group within the first-round radius of a hospital.
@@ -56,6 +66,23 @@ async def donors_near_hospital(hospital_id: int):
     if not rows:
         raise HTTPException(404, {"error": "hospital_not_found", "message": "Unknown hospital"})
     return {"radius_km": ALERT_RADIUS_KM, "groups": {r["blood_group"]: r["nearby"] for r in rows}}
+
+
+async def start_circle_round(request_id: int) -> dict:
+    """Round 0: the circle the family named, before any map circle is drawn.
+    A family that could not prove it belongs to the circle gets no round 0; that is not an error."""
+    async with db.tx() as conn:
+        try:
+            cur = await conn.execute("SELECT send_circle_wave(%s::int, %s::int)",
+                                     (request_id, ALERT_BATCH))
+            alerted = (await cur.fetchone())["send_circle_wave"]
+        except psycopg.Error as exc:
+            if exc.sqlstate == "BR017":                # circle_unverified
+                return {"circle": "unverified", "alerted": 0}
+            raise
+    if alerted:
+        background(notify.alert_round(request_id, 0))
+    return {"circle": "alerted", "alerted": alerted}
 
 
 async def start_alert_round(request_id: int) -> dict:
@@ -91,6 +118,8 @@ async def create_request(
     urgency: str = Form(...),
     needed_by: str = Form(...),             # from <input type="datetime-local">, Dhaka time
     slip: UploadFile = File(...),
+    community_id: int | None = Form(None),
+    community_code: str | None = Form(None),      # a family invite code; without it the claim is unproven
 ):
     phone = clean_phone(phone)
     if blood_group not in GROUPS:
@@ -119,9 +148,9 @@ async def create_request(
 
     async with db.tx() as conn:
         cur = await conn.execute(
-            "CALL submit_request(%s::int, %s, %s, %s, %s::int, %s, %s::timestamptz, %s, %s)",
+            "CALL submit_request(%s::int, %s, %s, %s, %s::int, %s, %s::timestamptz, %s, %s, %s::int, %s)",
             (hospital_id, full_name.strip(), phone, blood_group, bags_needed, urgency, when,
-             str(path), digest))
+             str(path), digest, community_id, (community_code or "").strip().upper() or None))
         created = await cur.fetchone()
     path.write_bytes(data)                     # only after the database accepted it (not a reused slip)
 

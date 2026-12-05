@@ -2,6 +2,7 @@
 import re
 
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Response
+import psycopg
 from pydantic import BaseModel, Field
 
 from .. import db
@@ -31,8 +32,9 @@ class Signup(BaseModel):
     blood_group: str
     lat: float = Field(ge=20.5, le=26.7)          # inside Bangladesh
     lng: float = Field(ge=88.0, le=92.7)
-    campus_id: int | None = None
-    listed_for_reveal: bool = False
+    community_id: int | None = None
+    invite_code: str | None = None                 # joins a circle, and records who vouched
+    health_yes: list[str] = []                     # the question keys the donor said yes to
 
 
 async def _open_session(response: Response, phone: str, password: str) -> dict:
@@ -69,8 +71,20 @@ async def signup(body: Signup, response: Response):
     if body.blood_group not in GROUPS:
         raise HTTPException(422, {"error": "bad_blood_group", "message": "Choose your blood group"})
     async with db.tx() as conn:
-        await conn.execute(
-            "CALL register_donor(%s, %s, %s, %s, %s, %s, %s, %s)",
-            (body.full_name.strip(), phone, body.password, body.blood_group,
-             body.lat, body.lng, body.campus_id, body.listed_for_reveal))
+        try:
+            cur = await conn.execute(
+                "CALL register_donor(%s, %s, %s, %s, %s, %s, %s, %s, NULL)",
+                (body.full_name.strip(), phone, body.password, body.blood_group,
+                 body.lat, body.lng, body.community_id, body.invite_code))
+            uid = (await cur.fetchone())["p_user_id"]
+        except psycopg.Error as exc:
+            if exc.sqlstate == "BR018":
+                raise HTTPException(422, {"error": "invite_bad",
+                                          "message": "That invite code is not valid any more"}) from exc
+            if exc.sqlstate == "BR014":
+                raise HTTPException(409, {"error": "phone_taken",
+                                          "message": "That number already has an account"}) from exc
+            raise
+        # The questionnaire is answered at sign-up, and only the verdict is kept.
+        await conn.execute("CALL set_health_verdict(%s::int, %s::text[], NULL)", (uid, body.health_yes))
     return await _open_session(response, phone, body.password)

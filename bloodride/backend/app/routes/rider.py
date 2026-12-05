@@ -1,0 +1,213 @@
+"""The rider's side (phase 1, slice 4). Owner: Abir with Farhan.
+
+A rider is a vetted student on a motorbike. They see the area and the distance of a trip, never the
+house and never the donor's number, until they accept. Then the pickup code, the drop-off code and
+the address appear, and the family watches them arrive.
+
+Pages: GET /api/rider/trips (open trips near me + my active trip), POST /api/rider/trips/{id}/accept,
+GET /api/rider/trips/{id}, POST /api/rider/trips/{id}/pickup, POST /api/rider/trips/{id}/checklist.
+"""
+import json
+
+import psycopg
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
+
+from .. import db
+from ..auth import any_user
+
+router = APIRouter(prefix="/api/rider")
+
+
+def _json(data):
+    return json.loads(json.dumps(data, default=str))
+
+
+async def rider_user(user: dict = Depends(any_user)) -> dict:
+    """Signed in, and actually a rider. Checked in the database, not in the browser."""
+    async with db.pool.connection() as conn:
+        cur = await conn.execute(
+            "SELECT rider_type, plate_no, on_duty FROM rider WHERE user_id = %s", (user["user_id"],))
+        row = await cur.fetchone()
+    if not row:
+        raise HTTPException(403, {"error": "not_rider", "message": "This is a rider page"})
+    return {**user, "rider": row}
+
+
+class Code(BaseModel):
+    code: str
+
+
+@router.get("/me")
+async def me(user: dict = Depends(rider_user)):
+    return {"full_name": user["full_name"], **user["rider"]}
+
+
+@router.post("/me/on-duty")
+async def go_on_duty(body: dict, user: dict = Depends(rider_user)):
+    on = bool(body.get("on_duty", True))
+    async with db.tx() as conn:
+        await conn.execute("UPDATE rider SET on_duty = %s WHERE user_id = %s", (on, user["user_id"]))
+    return {"on_duty": on}
+
+
+@router.get("/trips")
+async def trips(user: dict = Depends(rider_user)):
+    """My active trip, plus the missions waiting for a rider near me. Before accepting, a candidate
+    row carries the area and the distance only: no address, no donor name, no phone."""
+    me_ = user["user_id"]
+    async with db.pool.connection() as conn:
+        cur = await conn.execute(
+            """SELECT m.mission_id, m.status, r.blood_group, r.urgency, h.name AS hospital,
+                      h.address AS hospital_address, a.distance_km AS donor_km,
+                      round(t.quoted_fare_bdt) AS fare_bdt, t.est_km, t.est_min,
+                      m.pickup_code, m.dropoff_code, m.arrival_code, m.pickup_at, m.checklist_at,
+                      m.rest_minutes, m.donated_at,
+                      greatest(0, ceil(extract(epoch FROM (coalesce(m.donated_at, now())
+                        + make_interval(mins => m.rest_minutes) - now())) / 60)::int) AS rest_minutes_left
+                 FROM mission m
+                 JOIN blood_request r USING (request_id)
+                 JOIN hospital h USING (hospital_id)
+                 JOIN donor_alert a USING (request_id, donor_id)
+                 LEFT JOIN trip t ON t.mission_id = m.mission_id AND t.leg_no = 1
+                WHERE m.rider_id = %s AND m.status NOT IN ('completed', 'cancelled', 'failed_screening')""",
+            (me_,))
+        mine = await cur.fetchall()
+
+        cur = await conn.execute(
+            """SELECT m.mission_id, r.blood_group, r.urgency, h.name AS hospital,
+                      (SELECT c.name FROM app_user u JOIN community c USING (community_id)
+                        WHERE u.user_id = m.donor_id) AS area,
+                      round((ST_Distance(d.home_location, h.location) / 1000)::numeric, 2) AS distance_km,
+                      quote_fare(t.est_km, t.est_min) AS fare_bdt, t.est_km, t.est_min
+                 FROM mission m
+                 JOIN blood_request r USING (request_id)
+                 JOIN hospital h USING (hospital_id)
+                 JOIN donor d ON d.user_id = m.donor_id
+                 CROSS JOIN LATERAL road_estimate(ST_Distance(d.home_location, h.location)) t
+                WHERE m.rider_id IS NULL
+                  AND m.car_booked_at IS NULL
+                  AND m.status IN ('reserved', 'en_route')
+                  AND ST_DWithin(d.home_location, h.location, 8000)
+                  AND NOT EXISTS (SELECT 1 FROM mission a WHERE a.rider_id = %s
+                                   AND a.status NOT IN ('completed', 'cancelled', 'failed_screening'))
+                ORDER BY distance_km""", (me_,))
+        open_ = await cur.fetchall()
+    return _json({"active": mine, "open": open_})
+
+
+@router.get("/trips/{mission_id}")
+async def trip(mission_id: int, user: dict = Depends(rider_user)):
+    """After accepting: the pickup area, the donor's first name only, both codes, the fare."""
+    async with db.pool.connection() as conn:
+        cur = await conn.execute(
+            """SELECT m.mission_id, m.status, m.pickup_code, m.dropoff_code, m.travel_mode,
+                      u.full_name AS donor_first_name,
+                      r.blood_group, r.urgency, h.name AS hospital, h.address AS hospital_address,
+                      ST_Y(h.location::geometry) AS lat, ST_X(h.location::geometry) AS lng,
+                      t.quoted_fare_bdt, t.est_km, t.est_min,
+                      (SELECT max(changed_at) FROM mission_event e WHERE e.mission_id = m.mission_id) AS last_change
+                 FROM mission m
+                 JOIN donor_alert a USING (request_id, donor_id)
+                 JOIN app_user u ON u.user_id = m.donor_id
+                 JOIN blood_request r USING (request_id)
+                 JOIN hospital h USING (hospital_id)
+                 LEFT JOIN trip t ON t.mission_id = m.mission_id AND t.leg_no = 1
+                WHERE m.mission_id = %s AND m.rider_id = %s""", (mission_id, user["user_id"]))
+        row = await cur.fetchone()
+    if not row:
+        raise HTTPException(404, {"error": "not_found",
+                                  "message": "That trip is not yours, or it is no longer active"})
+    return _json(row)
+
+
+@router.post("/trips/{mission_id}/accept")
+async def accept(mission_id: int, user: dict = Depends(rider_user)):
+    async with db.tx() as conn:
+        try:
+            cur = await conn.execute("CALL accept_mission(%s::int, %s::int, NULL, NULL, NULL, NULL)",
+                                     (mission_id, user["user_id"]))
+            row = await cur.fetchone()
+        except psycopg.Error as exc:
+            message = {  # the database's own words, said kindly
+                "BR021": (404, "That trip is gone"),
+                "BR022": (409, "Another rider took this trip first"),
+                "BR024": (409, "Finish your current trip first"),
+                "BR023": (403, "Go on duty before taking a trip"),
+            }.get(exc.sqlstate, (409, "This trip cannot be taken"))
+            raise HTTPException(message[0], {"error": exc.sqlstate, "message": message[1]}) from exc
+    return {"accepted": True, "pickup_code": row["p_pickup_code"],
+            "fare_bdt": row["p_fare_bdt"], "est_km": _json(row["p_est_km"])}
+
+
+class Checklist(BaseModel):
+    helmet: bool
+    phone_charged: bool
+
+
+@router.post("/trips/{mission_id}/checklist")
+async def checklist(mission_id: int, body: Checklist, user: dict = Depends(rider_user)):
+    """Before anyone gets on the bike: spare helmet, charged phone. Ticked, logged, visible to ops."""
+    async with db.tx() as conn:
+        try:
+            cur = await conn.execute("CALL rider_checklist(%s::int, %s::int, %s, %s, NULL)",
+                                     (mission_id, user["user_id"], body.helmet, body.phone_charged))
+            row = await cur.fetchone()
+        except psycopg.Error as exc:
+            raise HTTPException(404, {"error": "not_found", "message": "That trip is not yours"}) from exc
+    return {"ready": row["p_ok"]}
+
+
+@router.post("/trips/{mission_id}/pickup")
+async def pickup(mission_id: int, body: Code, user: dict = Depends(rider_user)):
+    """The donor reads four digits out loud. The trip stays en_route: getting on the bike is not arriving."""
+    async with db.tx() as conn:
+        try:
+            cur = await conn.execute("CALL confirm_pickup(%s::int, %s::int, %s, NULL)",
+                                     (mission_id, user["user_id"], body.code.strip()))
+            row = await cur.fetchone()
+        except psycopg.Error as exc:
+            if exc.sqlstate == "BR033":
+                raise HTTPException(409, {"error": "checklist_missing",
+                                          "message": "Tick the spare helmet and the phone first"}) from exc
+            if exc.sqlstate == "BR034":
+                raise HTTPException(404, {"error": "not_found", "message": "That trip is not yours"}) from exc
+            raise HTTPException(409, {"error": "code_mismatch",
+                                      "message": "That code does not match. Ask the donor to read it again"}) from exc
+    return {"status": "picked_up", "pickup_at": _json(row["p_pickup_at"])}
+
+
+@router.post("/trips/{mission_id}/return")
+async def unlock_return(mission_id: int, user: dict = Depends(rider_user)):
+    """The way home, after the rest. The database counts the minutes and refuses early."""
+    async with db.tx() as conn:
+        cur = await conn.execute(
+            "SELECT rider_id FROM mission WHERE mission_id = %s", (mission_id,))
+        row = await cur.fetchone()
+        if not row or row["rider_id"] != user["user_id"]:
+            raise HTTPException(404, {"error": "not_found", "message": "That trip is not yours"})
+        try:
+            cur = await conn.execute("CALL unlock_return(%s::int, NULL, NULL, NULL)", (mission_id,))
+            out = await cur.fetchone()
+        except psycopg.Error as exc:
+            if exc.sqlstate == "BR030":
+                raise HTTPException(409, {"error": "rest_not_over",
+                                          "message": "The donor is still resting"}) from exc
+            raise
+    return {"status": out["p_status"], "fare_bdt": out["p_fare_bdt"],
+            "minutes_left": out["p_minutes_left"]}
+
+
+@router.post("/trips/{mission_id}/drop-off")
+async def drop_off(mission_id: int, body: Code, user: dict = Depends(rider_user)):
+    """The last four digits, and the trip is closed for good."""
+    async with db.tx() as conn:
+        cur = await conn.execute(
+            """UPDATE mission SET status = 'completed'
+                WHERE mission_id = %s AND rider_id = %s AND dropoff_code = %s AND status IN ('returning', 'resting')""",
+            (mission_id, user["user_id"], body.code.strip()))
+        changed = cur.rowcount
+    if not changed:
+        raise HTTPException(409, {"error": "code_mismatch",
+                                  "message": "That code does not match, or the return leg is not unlocked yet"})
+    return {"status": "completed"}
