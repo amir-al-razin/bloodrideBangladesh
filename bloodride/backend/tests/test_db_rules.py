@@ -224,7 +224,7 @@ def test_ab_positive_text_does_not_pass_a_b_positive_request(conn):
 def test_mission_status_is_logged_and_only_moves_forward(verified_request):
     rid, donors = verified_request
     with connect() as c:
-        mid = c.execute("CALL accept_request(%s, %s, false)", (rid, donors[0])).fetchone()["p_mission_id"]
+        mid = c.execute("CALL accept_request(%s, %s, NULL, NULL)", (rid, donors[0])).fetchone()["p_mission_id"]
         c.execute("UPDATE mission SET status = 'en_route' WHERE mission_id = %s", (mid,))
         events = c.execute("SELECT from_status, to_status FROM mission_event WHERE mission_id = %s ORDER BY seq",
                            (mid,)).fetchall()

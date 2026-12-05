@@ -1,5 +1,6 @@
 package bd.bloodride.app.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -26,6 +27,12 @@ private const val POLL_SECONDS = 15
 
 /** JSON gives us the four letters 'null' as a string when a column is empty; treat it as empty. */
 private fun JSONObject.txt(key: String): String = optString(key, "").let { if (it == "null") "" else it }
+
+/** 2026-12-05T18:34:00+06:00 -> "5 Dec, 18:34": a person should not have to read ISO. */
+private fun prettyDate(iso: String): String = runCatching {
+    val d = java.time.OffsetDateTime.parse(iso)
+    d.format(java.time.format.DateTimeFormatter.ofPattern("d MMM, HH:mm", Locale.UK))
+}.getOrElse { iso.take(16) }
 
 private fun clock(): String = SimpleDateFormat("HH:mm:ss", Locale.UK).format(Date())
 
@@ -62,10 +69,11 @@ private fun DonorHome(onSignOut: () -> Unit, onOpen: (Int) -> Unit) {
     }
 
     LaunchedEffect(reload) { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { load() } }
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(Unit) {
         while (true) {
             kotlinx.coroutines.delay(POLL_SECONDS * 1000L)
-            load()
+            if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) load()
         }
     }
 
@@ -74,9 +82,11 @@ private fun DonorHome(onSignOut: () -> Unit, onOpen: (Int) -> Unit) {
     var pending = 0
     var newestPending: Int? = null
     if (list != null) for (i in 0 until list.length()) {
-        if (list.getJSONObject(i).optString("response") == "pending") {
+        val a = list.getJSONObject(i)
+        val stillOpen = a.optString("request_status") in listOf("open", "searching")
+        if (a.optString("response") == "pending" && stillOpen) {
             pending++
-            if (newestPending == null) newestPending = list.getJSONObject(i).optInt("request_id")
+            if (newestPending == null) newestPending = a.optInt("request_id")
         }
     }
 
@@ -301,6 +311,7 @@ private fun AlertScreen(requestId: Int, onBack: () -> Unit) {
             seenAt = clock()
             error = null
         } catch (e: Exception) {
+            if (e is Api.Failure && e.status == 401) { onBack(); return }
             error = e.message
         }
     }
@@ -315,6 +326,9 @@ private fun AlertScreen(requestId: Int, onBack: () -> Unit) {
             load()
         }
     }
+
+    // the system back button must go back to the list, not out of the app
+    BackHandler { onBack() }
 
     val data = a
     if (data == null) {
@@ -334,7 +348,7 @@ private fun AlertScreen(requestId: Int, onBack: () -> Unit) {
         Text(data.optString("hospital"), fontSize = 24.sp, fontWeight = FontWeight.Black, color = Ink)
         Text(
             "${data.optString("address")} · ${data.optString("distance_km")} km from you · " +
-                "${data.optString("urgency")}, needed by " + data.optString("needed_by").take(16),
+                "${data.optString("urgency")}, needed by " + prettyDate(data.txt("needed_by")),
             color = Grey, fontSize = 12.sp, lineHeight = 17.sp
         )
         Freshness(seenAt, POLL_SECONDS, onRefresh = { reload++ })
@@ -344,8 +358,19 @@ private fun AlertScreen(requestId: Int, onBack: () -> Unit) {
         // ---- decide
         if (response == "pending") {
             val blocked = health?.optString("verdict") != "can_donate"
+            val filled = data.optString("request_status") == "filled"
             Card {
-                Text("Can you donate this one?", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                Text(
+                    if (filled) "Enough donors said yes" else "Can you donate this one?",
+                    fontWeight = FontWeight.Bold, fontSize = 17.sp
+                )
+                if (filled) {
+                    Text(
+                        "This request is covered. If you still say yes you join the backup list, and we call you " +
+                            "only if the first donor cannot come.",
+                        color = Grey, fontSize = 13.sp, lineHeight = 18.sp
+                    )
+                }
                 Text(
                     health?.optString("message") ?: "Checking your health status",
                     color = if (blocked) Amber else Green, fontSize = 13.sp, fontWeight = FontWeight.SemiBold
@@ -355,7 +380,7 @@ private fun AlertScreen(requestId: Int, onBack: () -> Unit) {
                         "A rider collects you, waits, and takes you home. Allow about two hours in total.",
                     color = Grey, fontSize = 13.sp, lineHeight = 18.sp
                 )
-                Primary("I can donate", enabled = !blocked) {
+                Primary(if (filled) "Put me on the backup list" else "I can donate", enabled = !blocked) {
                     Thread {
                         try {
                             note = Api.accept(requestId).optString("message")

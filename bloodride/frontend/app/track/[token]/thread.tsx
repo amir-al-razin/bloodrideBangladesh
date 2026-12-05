@@ -70,6 +70,29 @@ export default function Thread({ token }: { token: string }) {
           }
         }} disabled={asked}>{asked ? "We are calling you" : "Ask us to call"}</button>
       </div>
+      {!closed && (
+        <div className="spread" style={{ marginTop: 8 }}>
+          <span className="small">If the donor pressures you for money or behaves badly, tell us.</span>
+          <select className="input" style={{ width: 170 }} defaultValue="" onChange={async (e) => {
+            if (!e.target.value) return;
+            try {
+              await post(`/api/track/${token}/report`, { reason: e.target.value });
+              setError("");
+              alert("Recorded. Two independent reports block that account.");
+            } catch (err) {
+              setError((err as Error).message);
+            }
+            e.target.value = "";
+          }}>
+            <option value="">Report the donor…</option>
+            <option value="pressure">Asked for money</option>
+            <option value="offensive">Rude or threatening</option>
+            <option value="spam">Never turned up</option>
+            <option value="other">Something else</option>
+          </select>
+        </div>
+      )}
+
       <form onSubmit={send} className="row" style={{ gap: 8, marginTop: 10 }}>
         <input className="input" value={text} maxLength={500} placeholder="Write a short message"
                onChange={(e) => setText(e.target.value)} />

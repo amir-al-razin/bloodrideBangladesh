@@ -168,7 +168,7 @@ async def donor_history(user: dict = Depends(donor_user)):
                 ORDER BY dn.donated_on DESC, dn.donation_id DESC""", (donor_id,))
         donations = await cur.fetchall()
         cur = await conn.execute(
-            """SELECT m.mission_id, m.status, m.created_at, m.phone_shared, h.name AS hospital, r.blood_group
+            """SELECT m.mission_id, m.status, m.created_at, h.name AS hospital, r.blood_group
                  FROM mission m
                  JOIN blood_request r USING (request_id)
                  JOIN hospital h USING (hospital_id)
@@ -263,12 +263,6 @@ async def certificate(donation_id: int, user: dict = Depends(donor_user)):
     if not row:
         raise HTTPException(404, {"error": "not_found", "message": "No such donation"})
     return _json(row)
-
-
-@router.post("/me/check-in")
-async def check_in(user: dict = Depends(donor_user)):
-    """The next-day question. One word, and only 'unwell' reaches a human."""
-    raise HTTPException(405, {"error": "use_post_body", "message": "Send donation_id and feeling"})
 
 
 @router.post("/me/check-in/{donation_id}")

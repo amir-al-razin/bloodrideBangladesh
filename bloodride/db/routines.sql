@@ -400,7 +400,7 @@ END $$;
 -- p_result: 'accepted' or 'backup'.
 -- ---------------------------------------------------------------
 CREATE OR REPLACE PROCEDURE accept_request(
-    p_request_id int, p_donor_id int, p_share_phone boolean,
+    p_request_id int, p_donor_id int,
     INOUT p_result text DEFAULT NULL, INOUT p_mission_id int DEFAULT NULL)
 LANGUAGE plpgsql AS $$
 DECLARE
@@ -444,8 +444,8 @@ BEGIN
      WHERE request_id = p_request_id AND status NOT IN ('failed_screening', 'cancelled');
 
     IF v_active < v_bags THEN
-        INSERT INTO mission (request_id, donor_id, phone_shared)
-        VALUES (p_request_id, p_donor_id, p_share_phone)
+        INSERT INTO mission (request_id, donor_id)
+        VALUES (p_request_id, p_donor_id)
         RETURNING mission_id INTO p_mission_id;
         UPDATE donor_alert SET response = 'accepted', responded_at = now(), seen_at = coalesce(seen_at, now())
          WHERE request_id = p_request_id AND donor_id = p_donor_id;
@@ -684,6 +684,12 @@ BEGIN
     END IF;
     IF v_status NOT IN ('reserved', 'en_route') THEN
         RAISE EXCEPTION 'request_closed: mission % is %', p_mission_id, v_status USING ERRCODE = 'BR006';
+    END IF;
+    -- the donor may have dropped, or the hospital cancelled, while the trip was waiting
+    IF EXISTS (SELECT 1 FROM mission m JOIN blood_request r USING (request_id)
+                WHERE m.mission_id = p_mission_id AND r.status IN ('cancelled', 'closed')) THEN
+        RAISE EXCEPTION 'request_closed: the request behind mission % is closed', p_mission_id
+              USING ERRCODE = 'BR006';
     END IF;
     IF NOT EXISTS (SELECT 1 FROM rider WHERE user_id = p_rider_id AND on_duty) THEN
         RAISE EXCEPTION 'rider_not_available: % is not on duty', p_rider_id USING ERRCODE = 'BR023';

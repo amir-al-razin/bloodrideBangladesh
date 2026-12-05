@@ -167,7 +167,6 @@ CREATE TABLE blood_request (
     tracking_token text NOT NULL UNIQUE DEFAULT replace(gen_random_uuid()::text, '-', ''),
     status         text NOT NULL DEFAULT 'open'
                    CHECK (status IN ('open', 'searching', 'filled', 'closed', 'cancelled')),
-    contacts_unlocked_at timestamptz,                          -- "show donor numbers" pressed (free)
     search_round   int NOT NULL DEFAULT 0,                     -- alert rounds sent so far (each one wider)
     last_wave_at   timestamptz,                                -- when the last round went out
     escalated_at   timestamptz,                                -- staff didn't decide in time: BloodRide team alerted
@@ -220,7 +219,6 @@ CREATE TABLE mission (
                  CHECK (status IN ('reserved', 'en_route', 'at_hospital', 'donated', 'resting',
                                    'returning', 'completed', 'failed_screening', 'cancelled')),
     travel_mode  text NOT NULL DEFAULT 'self' CHECK (travel_mode IN ('self', 'escorted')),
-    phone_shared boolean NOT NULL DEFAULT false,               -- the donor's choice on accepting
     pickup_code  char(4),                                      -- the donor tells the rider: escort begins
     dropoff_code char(4),                                      -- the donor tells the rider: trip is over
     arrival_code char(4),                                      -- the donor shows the blood bank counter

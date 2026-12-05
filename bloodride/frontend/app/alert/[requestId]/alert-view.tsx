@@ -40,7 +40,7 @@ export default function AlertView() {
     setBusy(true);
     setError("");
     try {
-      const res = await post<{ result: string; message: string }>(`/api/alerts/${requestId}/${yes ? "accept" : "decline"}`, yes ? {} : undefined);
+      const res = await post<{ result: string; message: string }>(`/api/alerts/${requestId}/${yes ? "accept" : "decline"}`, undefined);
       setResult({ kind: res.result, message: res.message });
       setA(await get<AlertData>(`/api/alerts/${requestId}`));
     } catch (e) {

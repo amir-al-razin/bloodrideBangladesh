@@ -141,7 +141,12 @@ export default function OpsView() {
               Book and pay for a car
             </button>
           )}
-          {it.kind === "blocked_number" && <span className="small">Already blocked. Nothing to do.</span>}
+          {it.kind === "blocked_number" && (
+            <div className="spread">
+              <span className="small">Blocked automatically by two reports. The reports stay on record either way.</span>
+              <button className="btn ghost sm" onClick={() => call(`/api/ops/numbers/${it.id}/unblock`)}>Unblock</button>
+            </div>
+          )}
           {it.kind === "unwell_donor" && <span className="small">Call the donor. Nothing here is public.</span>}
           {(it.kind === "late_approval" || it.kind === "stalled_trip") && (
             <span className="small">Chase the blood bank, or the rider, on the phone.</span>

@@ -25,7 +25,7 @@ def a_mission_ready(conn):
     donor = a_donor(conn, metres_from_hospital=2500)
     conn.execute("INSERT INTO donor_alert (request_id, donor_id, round_no, distance_km) VALUES (%s, %s, 1, 2.5)",
                  (rid, donor))
-    mission = conn.execute("CALL accept_request(%s, %s, false)", (rid, donor)).fetchone()["p_mission_id"]
+    mission = conn.execute("CALL accept_request(%s, %s, NULL, NULL)", (rid, donor)).fetchone()["p_mission_id"]
     rider = a_rider(conn)
     codes = conn.execute("CALL accept_mission(%s, %s)", (mission, rider)).fetchone()
     conn.execute("CALL rider_checklist(%s, %s, true, true, NULL)", (mission, rider))
@@ -46,7 +46,7 @@ def test_the_pickup_code_needs_the_checklist_and_the_right_digits(conn):
     donor = a_donor(conn)
     conn.execute("INSERT INTO donor_alert (request_id, donor_id, round_no, distance_km) VALUES (%s, %s, 1, 1)",
                  (rid, donor))
-    mission = conn.execute("CALL accept_request(%s, %s, false)", (rid, donor)).fetchone()["p_mission_id"]
+    mission = conn.execute("CALL accept_request(%s, %s, NULL, NULL)", (rid, donor)).fetchone()["p_mission_id"]
     rider = a_rider(conn)
     codes = conn.execute("CALL accept_mission(%s, %s)", (mission, rider)).fetchone()
 
@@ -196,7 +196,7 @@ def test_a_trip_with_no_rider_can_be_given_a_car(conn):
     donor = a_donor(conn)
     conn.execute("INSERT INTO donor_alert (request_id, donor_id, round_no, distance_km) VALUES (%s, %s, 1, 1)",
                  (rid, donor))
-    mission = conn.execute("CALL accept_request(%s, %s, false)", (rid, donor)).fetchone()["p_mission_id"]
+    mission = conn.execute("CALL accept_request(%s, %s, NULL, NULL)", (rid, donor)).fetchone()["p_mission_id"]
     ops = conn.execute("SELECT user_id FROM app_user WHERE account_type = 'admin' LIMIT 1").fetchone()["user_id"]
     got = conn.execute("CALL book_car(%s, %s, NULL)", (mission, ops)).fetchone()
     assert got["p_car_booked_at"] is not None
@@ -244,7 +244,7 @@ def test_a_donor_cannot_be_on_two_trips_at_once(conn):
                  (second, donor))
     with pytest.raises(psycopg.errors.UniqueViolation):
         with conn.transaction():                 # savepoint, so the test can keep going after the error
-            conn.execute("CALL accept_request(%s, %s, false)", (second, donor))
+            conn.execute("CALL accept_request(%s, %s, NULL, NULL)", (second, donor))
     # and the donor is not alerted for the second request while on the first
     conn.execute("DELETE FROM donor_alert WHERE request_id = %s AND donor_id = %s", (second, donor))
     assert donor not in [r["donor_id"] for r in conn.execute("SELECT donor_id FROM donors_in_ring(%s, 50)", (second,))]
@@ -263,3 +263,34 @@ def test_a_rider_is_tracked_only_while_a_trip_is_open(conn):
         with conn.transaction():
             conn.execute("CALL set_rider_location(%s, 23.7, 90.4, NULL)", (idle,))
     assert exc.value.sqlstate == "BR038"
+
+
+def test_a_rider_cannot_take_a_trip_whose_request_died(conn):
+    """The donor may have dropped, or the hospital cancelled, while the trip was waiting."""
+    rid, _ = a_request(conn)
+    donor = a_donor(conn)
+    conn.execute("INSERT INTO donor_alert (request_id, donor_id, round_no, distance_km) VALUES (%s, %s, 1, 1)",
+                 (rid, donor))
+    mission = conn.execute("CALL accept_request(%s, %s, NULL, NULL)", (rid, donor)).fetchone()["p_mission_id"]
+    conn.execute("UPDATE blood_request SET status = 'cancelled' WHERE request_id = %s", (rid,))
+    rider = a_rider(conn)
+    with pytest.raises(psycopg.Error) as exc:
+        with conn.transaction():
+            conn.execute("CALL accept_mission(%s, %s)", (mission, rider))
+    assert exc.value.sqlstate == "BR006"
+
+
+def test_the_attention_list_follows_the_urgency_not_a_flat_fifteen(conn):
+    """An emergency waiting 6 minutes is late. A scheduled one waiting 6 minutes is not."""
+    def waiting(urgency, minutes):
+        rid, _ = a_request(conn, approve=False)
+        conn.execute("UPDATE blood_request SET urgency = %s, created_at = now() - make_interval(mins => %s)"
+                     " WHERE request_id = %s", (urgency, minutes, rid))
+        return rid
+
+    emergency = waiting("emergency", 6)
+    scheduled = waiting("scheduled", 6)
+    flagged = [r["id"] for r in conn.execute(
+        "SELECT id FROM v_ops_attention WHERE kind = 'late_approval'").fetchall()]
+    assert emergency in flagged
+    assert scheduled not in flagged

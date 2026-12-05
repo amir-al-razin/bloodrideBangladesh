@@ -113,6 +113,16 @@ async def book_car(mission_id: int, user: dict = Depends(admin_user)):
     return {"car_booked_at": _json(row["p_car_booked_at"])}
 
 
+@router.post("/numbers/{user_id}/unblock")
+async def unblock(user_id: int, user: dict = Depends(admin_user)):
+    """A block from two reports can be wrong. The team can lift it, and the reports stay on record."""
+    async with db.tx() as conn:
+        cur = await conn.execute("UPDATE app_user SET is_blocked = false WHERE user_id = %s", (user_id,))
+        if cur.rowcount == 0:
+            raise HTTPException(404, {"error": "not_found", "message": "No such account"})
+    return {"blocked": False}
+
+
 @router.post("/numbers/{user_id}/block")
 async def block(user_id: int, user: dict = Depends(admin_user)):
     async with db.tx() as conn:

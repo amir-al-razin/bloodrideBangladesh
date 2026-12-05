@@ -30,7 +30,7 @@ if [ ! -x .venv/bin/python ]; then
   else python3 -m venv .venv && .venv/bin/pip install -q -r requirements.txt; fi
 fi
 [ -f .env ] || cp .env.example .env
-.venv/bin/python run.py & API=$!
+.venv/bin/python run.py --reload & API=$!
 
 echo "== Website (Next.js, port 3000)"
 cd "$ROOT/frontend"

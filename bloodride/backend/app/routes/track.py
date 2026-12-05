@@ -143,3 +143,31 @@ async def ask_for_call(token: str, body: dict | None = None):
         await conn.execute("CALL request_call(%s::int, %s::int, %s, NULL)",
                            (row["request_id"], row["requester_id"], note))
     return {"asked": True, "message": "Our team has your number and will call you shortly"}
+
+
+@router.post("/{token}/report", status_code=201)
+async def report_donor(token: str, body: dict):
+    """The family reports the donor who took their request. Two independent families reporting the
+    same account blocks it, exactly as it does in the other direction."""
+    reason = (body.get("reason") or "other").strip()
+    async with db.tx() as conn:
+        cur = await conn.execute(
+            "SELECT request_id, requester_id FROM blood_request WHERE tracking_token = %s", (token,))
+        row = await cur.fetchone()
+        if not row:
+            raise HTTPException(404, {"error": "not_found", "message": "No request with this link"})
+        cur = await conn.execute(
+            """SELECT donor_id FROM donor_alert
+                WHERE request_id = %s AND response IN ('accepted', 'backup') LIMIT 1""",
+            (row["request_id"],))
+        donor = await cur.fetchone()
+        if not donor:
+            raise HTTPException(409, {"error": "no_donor_yet",
+                                      "message": "Nobody has taken this request yet"})
+        try:
+            cur = await conn.execute("CALL report_user(%s::int, %s::int, %s::int, %s, NULL, NULL)",
+                                     (row["request_id"], row["requester_id"], donor["donor_id"], reason))
+            out = await cur.fetchone()
+        except Exception as exc:                              # noqa: BLE001 - mapped below
+            raise HTTPException(422, {"error": "bad_report", "message": "Pick a reason"}) from exc
+    return {"recorded": True, "reports": out["p_reports"]}

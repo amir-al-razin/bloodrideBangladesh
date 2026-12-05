@@ -170,7 +170,7 @@ def test_a_donor_waiting_cannot_accept(conn):
     conn.execute("INSERT INTO donor_alert (request_id, donor_id, round_no, distance_km) VALUES (%s, %s, 1, 1)",
                  (rid, waiting))
     with pytest.raises(psycopg.Error) as exc:
-        conn.execute("CALL accept_request(%s, %s, false)", (rid, waiting))
+        conn.execute("CALL accept_request(%s, %s, NULL, NULL)", (rid, waiting))
     assert exc.value.sqlstate == "BR020"
 
 
@@ -180,7 +180,7 @@ def test_a_donor_with_no_verdict_cannot_accept(conn):
     conn.execute("INSERT INTO donor_alert (request_id, donor_id, round_no, distance_km) VALUES (%s, %s, 1, 1)",
                  (rid, unasked))
     with pytest.raises(psycopg.Error) as exc:
-        conn.execute("CALL accept_request(%s, %s, false)", (rid, unasked))
+        conn.execute("CALL accept_request(%s, %s, NULL, NULL)", (rid, unasked))
     assert exc.value.sqlstate == "BR020"
 
 
@@ -239,7 +239,7 @@ def an_accepted_mission(conn):
     donor = a_donor(conn, metres_from_hospital=3000)
     conn.execute("INSERT INTO donor_alert (request_id, donor_id, round_no, distance_km) VALUES (%s, %s, 1, 3)",
                  (rid, donor))
-    mission = conn.execute("CALL accept_request(%s, %s, false)", (rid, donor)).fetchone()["p_mission_id"]
+    mission = conn.execute("CALL accept_request(%s, %s, NULL, NULL)", (rid, donor)).fetchone()["p_mission_id"]
     return rid, donor, mission
 
 
@@ -294,7 +294,7 @@ def test_two_riders_accept_at_the_same_moment_and_exactly_one_wins():
                   " VALUES (%s, 'can_donate', current_date + 90)", (donor,))
         c.execute("INSERT INTO donor_alert (request_id, donor_id, round_no, distance_km) VALUES (%s, %s, 1, 1)",
                   (rid, donor))
-        mission = c.execute("CALL accept_request(%s, %s, false)", (rid, donor)).fetchone()["p_mission_id"]
+        mission = c.execute("CALL accept_request(%s, %s, NULL, NULL)", (rid, donor)).fetchone()["p_mission_id"]
         riders = []
         for i, phone in enumerate(phones[2:]):
             uid = c.execute("INSERT INTO app_user (full_name, phone, password_hash, account_type)"

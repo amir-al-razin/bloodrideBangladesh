@@ -1,5 +1,6 @@
 package bd.bloodride.app.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -67,6 +68,7 @@ private fun RiderHome(onSignOut: () -> Unit, onOpen: (Int) -> Unit) {
         }
     }
 
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     if (loading && me == null) { Centered(text = "Reading your rider record"); return }
     val onDuty = me?.optBoolean("on_duty") ?: false
     val active = trips?.optJSONArray("active")
@@ -247,6 +249,8 @@ private fun TripScreen(missionId: Int, onBack: () -> Unit) {
         }
     }
 
+    BackHandler { onBack() }
+
     val trip = t
     if (trip == null) { Centered(text = if (error == null) "Opening the trip" else error!!); return }
 
@@ -277,6 +281,13 @@ private fun TripScreen(missionId: Int, onBack: () -> Unit) {
 
         if (hLat != null && hLng != null && status != "completed") {
             MapView(hLat, hLng, myLat, myLng, riderLabel = "You")
+            if (myLat == null) {
+                Text(
+                    "Location is off or has not reported yet, so the family cannot see you on this map. " +
+                        "Allow location for BloodRide Rider, if you are willing to be seen while you ride.",
+                    color = Grey, fontSize = 11.sp, lineHeight = 16.sp
+                )
+            }
         }
 
         // ---- one thing at a time, in the order it has to happen

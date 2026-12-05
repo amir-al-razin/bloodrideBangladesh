@@ -12,7 +12,6 @@ SELECT r.request_id,
        r.created_at,
        h.name                                                  AS hospital,
        s.check_status                                          AS slip_status,
-       r.contacts_unlocked_at,
        count(a.donor_id)                                       AS alerted,
        count(a.donor_id) FILTER (WHERE a.seen_at IS NOT NULL)  AS seen,
        count(a.donor_id) FILTER (WHERE a.response = 'declined') AS declined,
@@ -190,7 +189,10 @@ SELECT 'late_approval' AS kind, r.request_id AS id,
   JOIN hospital h USING (hospital_id)
   JOIN requisition_slip s USING (slip_id)
  WHERE r.status = 'open' AND s.check_status IN ('needs_review', 'auto_verified')
-   AND r.created_at < now() - interval '15 minutes'
+   AND r.created_at < now() - make_interval(mins => CASE r.urgency
+                                                     WHEN 'emergency' THEN 5
+                                                     WHEN 'urgent'    THEN 15
+                                                     ELSE 60 END)
 UNION ALL
 SELECT 'no_rider', m.mission_id,
        'Mission ' || m.mission_id || ' has had no rider for over 5 minutes',

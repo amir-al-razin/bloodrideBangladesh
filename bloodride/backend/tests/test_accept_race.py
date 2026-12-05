@@ -19,7 +19,7 @@ def test_two_donors_accept_at_the_same_moment(verified_request):
         try:
             with connect() as c:
                 start.wait()                                   # both threads call at the same instant
-                row = c.execute("CALL accept_request(%s, %s, false)", (rid, donor_id)).fetchone()
+                row = c.execute("CALL accept_request(%s, %s, NULL, NULL)", (rid, donor_id)).fetchone()
                 results[donor_id] = row["p_result"]
         except Exception as exc:                               # noqa: BLE001 - reported below
             errors.append(exc)
@@ -48,7 +48,7 @@ def test_many_donors_race_for_one_bag(verified_request):
     def accept(donor_id):
         with connect() as c:
             start.wait()
-            results.append(c.execute("CALL accept_request(%s, %s, false)", (rid, donor_id)).fetchone()["p_result"])
+            results.append(c.execute("CALL accept_request(%s, %s, NULL, NULL)", (rid, donor_id)).fetchone()["p_result"])
 
     threads = [threading.Thread(target=accept, args=(d,)) for d in donors]
     for t in threads:
@@ -63,9 +63,9 @@ def test_many_donors_race_for_one_bag(verified_request):
 def test_accepting_twice_is_refused(verified_request):
     rid, donors = verified_request
     with connect() as c:
-        c.execute("CALL accept_request(%s, %s, true)", (rid, donors[0]))
+        c.execute("CALL accept_request(%s, %s, NULL, NULL)", (rid, donors[0]))
         try:
-            c.execute("CALL accept_request(%s, %s, true)", (rid, donors[0]))
+            c.execute("CALL accept_request(%s, %s, NULL, NULL)", (rid, donors[0]))
             raise AssertionError("second accept should fail")
         except psycopg.Error as err:
             assert err.sqlstate == "BR007"                     # already_responded

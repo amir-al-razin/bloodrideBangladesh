@@ -11,10 +11,6 @@ from ..auth import donor_user
 router = APIRouter(prefix="/api/alerts")
 
 
-class AcceptBody(BaseModel):
-    share_phone: bool = False
-
-
 @router.get("/{request_id}")
 async def alert_details(request_id: int, user: dict = Depends(donor_user)):
     donor_id = user["user_id"]
@@ -68,12 +64,12 @@ async def mark_seen(request_id: int, user: dict = Depends(donor_user)):
 
 
 @router.post("/{request_id}/accept")
-async def accept(request_id: int, body: AcceptBody, user: dict = Depends(donor_user)):
+async def accept(request_id: int, user: dict = Depends(donor_user)):
     donor_id = user["user_id"]
     async with db.tx() as conn:
         try:
-            cur = await conn.execute("CALL accept_request(%s::int, %s::int, %s::boolean)",
-                                     (request_id, donor_id, body.share_phone))
+            cur = await conn.execute("CALL accept_request(%s::int, %s::int, NULL, NULL)",
+                                     (request_id, donor_id))
             res = await cur.fetchone()
         except psycopg.Error as exc:
             messages = {
