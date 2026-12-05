@@ -34,7 +34,6 @@ services:
       MIGRATE_SEED: ${MIGRATE_SEED:-0}
     depends_on:
       db:
-    restart: unless-stopped
         condition: service_healthy
     ports:
       - "8000:8000"
@@ -52,7 +51,6 @@ services:
       API_ORIGIN: http://api:8000      # and again at run time, for anything read late
     depends_on:
       api:
-    restart: unless-stopped
         condition: service_healthy
     ports:
       - "3000:3000"

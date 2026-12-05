@@ -77,6 +77,16 @@ jobs:
           done
           cd .. && CONTRACT_API=http://localhost:8000 bash scripts/contract_check.sh
 
+  config:
+    # two files decide how the system runs, and both are easy to break with a careless edit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: the compose file parses
+        run: docker compose -f bloodride/docker-compose.yml config --quiet
+      - name: every SQL migration records itself, and the baseline is untouched
+        run: python3 bloodride/scripts/check_migrations.py --files
+
   website:
     runs-on: ubuntu-latest
     steps:

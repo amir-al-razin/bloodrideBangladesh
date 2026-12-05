@@ -55,6 +55,23 @@ That is also how you update a live pilot: deploy the new image, and the migratio
   into the build, so a container built without it proxies every call to `127.0.0.1:8000`, which inside the
   container is nothing. The symptom is a 500 on every API call while the API itself is healthy.
 
+## Both ways must pass the same checks
+
+Whichever way you run it, the work is not done until these pass against it:
+
+```bash
+# against the containers (default ports)
+bash scripts/phase1_flow.sh
+bash scripts/contract_check.sh
+bash scripts/web_check.sh
+
+# against ./run.sh (default ports)
+# the same three commands, nothing to change
+```
+
+If you run a stack on other ports, point the checks at it instead of guessing: `API_URL`, `WEB_URL` and
+`CONTRACT_API` are read by those scripts, and they take the database from `DATABASE_URL`.
+
 ## What is verified
 
 Built and running on this machine: three services up and healthy, the demo database seeded with 3,002

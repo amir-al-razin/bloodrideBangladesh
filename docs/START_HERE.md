@@ -21,6 +21,8 @@ bash ~/bloodrideBangladesh/start.sh status   # is it up?
 bash ~/bloodrideBangladesh/start.sh stop     # stop the containers
 ```
 
+Both are equal citizens: whatever you change has to pass the same three checks under either one.
+
 `demo` prints when the API is up. Then open <http://localhost:3000>. Demo logins are in `AGENTS.md`.
 `demo` needs only Docker; `dev` needs Docker, Python 3.12 and Node 20.
 

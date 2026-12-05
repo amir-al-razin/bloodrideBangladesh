@@ -91,6 +91,10 @@ bash /path/to/bloodrideBangladesh/start.sh status    # what is running, and whet
 bash /path/to/bloodrideBangladesh/start.sh stop      # stop the containers
 ```
 
+Whichever way you run it, the same three checks prove it: `phase1_flow.sh`, `contract_check.sh`,
+`web_check.sh`. If your stack is on other ports, pass `API_URL`, `WEB_URL` and `CONTRACT_API` rather than
+editing the scripts.
+
 `demo` ends with the API answering on :8000 and the website on :3000. `dev` needs Python, Node and Docker
 on the machine; `demo` needs only Docker. Use `demo` for a lab, a deploy, or a laptop that fights with
 Node; use `dev` when you are changing code, because it reloads.
