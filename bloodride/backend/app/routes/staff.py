@@ -24,6 +24,7 @@ def _scope(user: dict, column: str = "hospital_id") -> tuple[str, tuple]:
 
 @router.get("/queue")
 async def queue(user: dict = Depends(staff_user)):
+    """Slips waiting for a decision at this hospital, oldest first and overdue on top."""
     where, args = _scope(user)
     async with db.pool.connection() as conn:
         cur = await conn.execute(f"SELECT * FROM v_slip_review_queue WHERE {where}", args)
@@ -65,6 +66,7 @@ async def _slip_of(conn, request_id: int, user: dict) -> dict:
 
 @router.get("/requests/{request_id}/slip")
 async def slip_image(request_id: int, user: dict = Depends(staff_user)):
+    """The slip photo itself, behind the staff session."""
     async with db.pool.connection() as conn:
         row = await _slip_of(conn, request_id, user)
     path = Path(row["image_path"])
@@ -87,11 +89,13 @@ async def _decide(request_id: int, user: dict, approve: bool) -> dict:
 
 @router.post("/requests/{request_id}/approve")
 async def approve(request_id: int, user: dict = Depends(staff_user)):
+    """Approve the slip. Round 0 goes to the family's circle, then the first distance round."""
     return await _decide(request_id, user, True)
 
 
 @router.post("/requests/{request_id}/reject")
 async def reject(request_id: int, user: dict = Depends(staff_user)):
+    """Reject the slip. No donor is ever alerted for it."""
     return await _decide(request_id, user, False)
 
 
@@ -101,6 +105,7 @@ async def reject(request_id: int, user: dict = Depends(staff_user)):
 # ---------------------------------------------------------------
 @router.get("/counter")
 async def counter(user: dict = Depends(staff_user)):
+    """Every donor on the way, at the counter, or resting at this hospital."""
     where, args = _scope(user, "hospital_id")
     async with db.pool.connection() as conn:
         cur = await conn.execute(
@@ -115,6 +120,7 @@ async def counter(user: dict = Depends(staff_user)):
 
 @router.post("/missions/{mission_id}/arrival")
 async def arrival(mission_id: int, body: dict, user: dict = Depends(staff_user)):
+    """The counter types the code on the donor's phone. That is the only way a mission becomes at_hospital."""
     async with db.tx() as conn:
         try:
             cur = await conn.execute("CALL arrival_at_counter(%s::int, %s::int, %s, NULL)",
@@ -127,6 +133,7 @@ async def arrival(mission_id: int, body: dict, user: dict = Depends(staff_user))
 
 @router.post("/missions/{mission_id}/outcome")
 async def outcome(mission_id: int, body: dict, user: dict = Depends(staff_user)):
+    """Donated, not today, or cannot accept. No reason is ever typed."""
     async with db.tx() as conn:
         try:
             cur = await conn.execute("CALL record_outcome(%s::int, %s::int, %s, NULL, NULL)",

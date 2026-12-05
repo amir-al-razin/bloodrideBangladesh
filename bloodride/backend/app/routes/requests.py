@@ -23,6 +23,7 @@ GROUPS = {"A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"}
 
 @router.get("/hospitals")
 async def hospitals():
+    """The hospitals a family can choose from, for the QR poster and the form."""
     async with db.pool.connection() as conn:
         cur = await conn.execute(
             "SELECT hospital_id, name, address FROM hospital ORDER BY hospital_id")
@@ -31,6 +32,7 @@ async def hospitals():
 
 @router.get("/hospitals/{hospital_id}")
 async def hospital(hospital_id: int):
+    """One hospital, by id."""
     async with db.pool.connection() as conn:
         cur = await conn.execute(
             "SELECT hospital_id, name, address FROM hospital WHERE hospital_id = %s", (hospital_id,))
@@ -121,6 +123,7 @@ async def create_request(
     community_id: int | None = Form(None),
     community_code: str | None = Form(None),      # a family invite code; without it the claim is unproven
 ):
+    """A family sends a request with a photo of the doctor's slip. No account needed."""
     phone = clean_phone(phone)
     if blood_group not in GROUPS:
         raise HTTPException(422, {"error": "bad_blood_group", "message": "Choose a blood group"})

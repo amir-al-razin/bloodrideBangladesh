@@ -14,7 +14,7 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 TEST_DB=${TEST_DB:-bloodride_test}
 
-unset PGHOST PGPORT PGUSER PGDATABASE PGPASSWORD
+unset PGHOST PGPORT PGUSER PGDATABASE   # keep PGPASSWORD: CI passes it
 
 URL=${TEST_BASE_URL:-$(sed -n 's/^DATABASE_URL=//p' "$ROOT/backend/.env" | head -1)}
 URL=${URL:-postgresql://postgres@localhost:5433/bloodride}
@@ -38,11 +38,10 @@ psql_ -d postgres -qc "DROP DATABASE IF EXISTS $TEST_DB WITH (FORCE)" \
 psql_ -d "$TEST_DB" -q -f "$ROOT/db/build.sql" > /dev/null
 
 cd "$ROOT/backend"
-if [ ! -x .venv/bin/python ]; then
-  echo "no backend/.venv yet. Run ./run.sh once to create it." >&2
-  exit 1
+PY=.venv/bin/python
+if [ ! -x "$PY" ]; then
+  PY=python3                        # CI installs the requirements into the runner's python
 fi
 
 echo "== $TEST_DB built from db/build.sql, running pytest"
-TEST_DATABASE_URL="postgresql://$DB_USER@$DB_HOST:$DB_PORT/$TEST_DB" \
-  .venv/bin/python -m pytest -q "$@"
+TEST_DATABASE_URL="postgresql://$DB_USER@$DB_HOST:$DB_PORT/$TEST_DB" "$PY" -m pytest -q "$@"

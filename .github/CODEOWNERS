@@ -1,0 +1,44 @@
+# Who owns which files. GitHub asks the owner for review automatically, which is the cheapest way to
+# stop two people editing the same file.
+#
+# REPLACE the placeholders with the GitHub handles of the six team members before the first PR.
+# Until then everything routes to Amir so nothing is left unreviewed.
+
+# ---- package 1: the database and the rules (SERIALIZED: one owner, everyone else opens an issue)
+/bloodride/db/                      @amir-al-razin
+/docs/DECISIONS.md                  @amir-al-razin
+
+# ---- package 2: the hospital side (approvals, the counter)
+/bloodride/backend/app/routes/staff.py      @amir-al-razin
+/bloodride/frontend/app/staff/              @amir-al-razin
+
+# ---- package 3: the rider (dispatch, trip, rider app)
+/bloodride/backend/app/routes/rider.py      @amir-al-razin
+/bloodride/frontend/app/rider/              @amir-al-razin
+/bloodride/mobile/app/src/main/java/bd/bloodride/app/ui/RiderApp.kt  @amir-al-razin
+/bloodride/mobile/app/src/main/java/bd/bloodride/app/data/Location.kt @amir-al-razin
+
+# ---- package 4: the donor (alerts, health, limits, donor app)
+/bloodride/backend/app/routes/alerts.py     @amir-al-razin
+/bloodride/backend/app/routes/donors.py     @amir-al-razin
+/bloodride/frontend/app/donor/              @amir-al-razin
+/bloodride/frontend/app/alert/              @amir-al-razin
+/bloodride/mobile/app/src/main/java/bd/bloodride/app/ui/DonorApp.kt  @amir-al-razin
+
+# ---- package 5: family, ops, and the quality net
+/bloodride/backend/app/routes/track.py      @amir-al-razin
+/bloodride/backend/app/routes/ops.py        @amir-al-razin
+/bloodride/frontend/app/track/              @amir-al-razin
+/bloodride/frontend/app/ops/                @amir-al-razin
+/bloodride/frontend/app/certificate/        @amir-al-razin
+/bloodride/scripts/                         @amir-al-razin
+/bloodride/backend/tests/                   @amir-al-razin
+
+# ---- shared ground: nobody edits these alone, ask in the group first
+/bloodride/backend/app/routes/auth.py       @amir-al-razin
+/bloodride/backend/app/routes/requests.py   @amir-al-razin
+/bloodride/backend/app/routes/leader.py     @amir-al-razin
+/bloodride/frontend/lib/                    @amir-al-razin
+/bloodride/frontend/components/             @amir-al-razin
+/bloodride/mobile/app/build.gradle.kts      @amir-al-razin
+*                                           @amir-al-razin

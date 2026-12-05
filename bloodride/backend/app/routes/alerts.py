@@ -13,6 +13,7 @@ router = APIRouter(prefix="/api/alerts")
 
 @router.get("/{request_id}")
 async def alert_details(request_id: int, user: dict = Depends(donor_user)):
+    """One alert, with the journey so far, the arrival code, and the rider's last position."""
     donor_id = user["user_id"]
     async with db.pool.connection() as conn:
         cur = await conn.execute(
@@ -55,6 +56,7 @@ async def alert_details(request_id: int, user: dict = Depends(donor_user)):
 
 @router.post("/{request_id}/seen")
 async def mark_seen(request_id: int, user: dict = Depends(donor_user)):
+    """The donor opened the alert."""
     donor_id = user["user_id"]
     async with db.tx() as conn:
         cur = await conn.execute(
@@ -65,6 +67,7 @@ async def mark_seen(request_id: int, user: dict = Depends(donor_user)):
 
 @router.post("/{request_id}/accept")
 async def accept(request_id: int, user: dict = Depends(donor_user)):
+    """I can donate. The first donor wins under a row lock; the health gate can refuse it."""
     donor_id = user["user_id"]
     async with db.tx() as conn:
         try:
@@ -92,6 +95,7 @@ async def accept(request_id: int, user: dict = Depends(donor_user)):
 
 @router.post("/{request_id}/decline")
 async def decline(request_id: int, user: dict = Depends(donor_user)):
+    """Not this time. No reason is asked for."""
     donor_id = user["user_id"]
     async with db.tx() as conn:
         cur = await conn.execute(
@@ -123,6 +127,7 @@ async def thread(request_id: int, user: dict = Depends(donor_user)):
 
 @router.post("/{request_id}/messages", status_code=201)
 async def send(request_id: int, body: dict, user: dict = Depends(donor_user)):
+    """A short masked message to the family. No number either way."""
     text = (body.get("body") or "").strip()
     if not 1 <= len(text) <= 500:
         raise HTTPException(422, {"error": "bad_message", "message": "Write between 1 and 500 characters"})

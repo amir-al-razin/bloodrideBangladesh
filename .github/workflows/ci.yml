@@ -1,0 +1,67 @@
+# The net under five people working at once. Nothing merges unless this is green.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  database-and-api:
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      TEST_BASE_URL: postgresql://postgres:postgres@localhost:5432/bloodride
+      PGPASSWORD: postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: install the API requirements
+        run: pip install -r bloodride/backend/requirements.txt
+      - name: build a throwaway database and run every test
+        run: bash bloodride/scripts/test.sh
+
+  website:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: bloodride/frontend/package-lock.json
+      - name: install
+        working-directory: bloodride/frontend
+        run: npm ci
+      - name: types are part of the contract
+        working-directory: bloodride/frontend
+        run: npx tsc --noEmit
+      - name: build
+        working-directory: bloodride/frontend
+        run: npm run build
+
+  apps:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: build both flavours (this is the compile check; no device here)
+        working-directory: bloodride/mobile
+        run: ./gradlew :app:assembleDonorDebug :app:assembleRiderDebug --no-daemon

@@ -79,6 +79,7 @@ async def communities():
 
 @router.get("/me/profile")
 async def my_profile(user: dict = Depends(donor_user)):
+    """Everything the donor's page shows: group, circle, verdict, limits, counts."""
     return await donor_profile(user["user_id"])
 
 
@@ -154,6 +155,7 @@ async def update_location(body: Location, user: dict = Depends(donor_user)):
 
 @router.get("/me/history")
 async def donor_history(user: dict = Depends(donor_user)):
+    """Donations and the next eligible date."""
     donor_id = user["user_id"]
     """Donations (through BloodRide or reported) and the requests this donor accepted."""
     async with db.pool.connection() as conn:
@@ -228,6 +230,7 @@ async def telegram_link(user: dict = Depends(donor_user)):
 
 @router.get("/me/alerts")
 async def donor_alerts(user: dict = Depends(donor_user)):
+    """The donor's inbox, newest first. Works without push or Telegram."""
     donor_id = user["user_id"]
     """The donor's inbox: works even when no push or Telegram is set up."""
     async with db.pool.connection() as conn:
@@ -244,6 +247,7 @@ async def donor_alerts(user: dict = Depends(donor_user)):
 # ---------------------------------------------------------------
 @router.get("/me/certificates")
 async def my_certificates(user: dict = Depends(donor_user)):
+    """Every donation through BloodRide, newest first."""
     async with db.pool.connection() as conn:
         cur = await conn.execute(
             """SELECT donation_id, donated_on, hospital, hospital_address, mission_id,
@@ -255,6 +259,7 @@ async def my_certificates(user: dict = Depends(donor_user)):
 
 @router.get("/me/certificates/{donation_id}")
 async def certificate(donation_id: int, user: dict = Depends(donor_user)):
+    """One certificate, with the hospital and the date."""
     async with db.pool.connection() as conn:
         cur = await conn.execute(
             "SELECT * FROM v_certificate WHERE donation_id = %s AND donor_id = %s",
@@ -267,6 +272,7 @@ async def certificate(donation_id: int, user: dict = Depends(donor_user)):
 
 @router.post("/me/check-in/{donation_id}")
 async def record_check_in(donation_id: int, body: dict, user: dict = Depends(donor_user)):
+    """How the donor felt the next day. Only 'unwell' reaches a human."""
     feeling = (body.get("feeling") or "").strip()
     if feeling not in ("fine", "unwell"):
         raise HTTPException(422, {"error": "bad_feeling", "message": "Say how you felt: fine or unwell"})
