@@ -195,6 +195,13 @@ SELECT req.request_id, d.user_id, 1 + (req.request_id % 2), round((1 + random() 
                    AND (d.next_eligible_date IS NULL OR d.next_eligible_date <= current_date)
                  ORDER BY d.user_id LIMIT 1 OFFSET (req.request_id * 7 % 900)) d ON true;
 
+-- Who the ops desk rings. Real numbers go here before a pilot; these are the demo placeholders.
+INSERT INTO ops_contact (role, name, phone, sort) VALUES
+  ('Ops on call',            'BloodRide duty phone', '01700000000', 1),
+  ('Dhaka Medical blood bank','DMCH blood bank desk', '01500000001', 2),
+  ('BMU blood bank',         'BMU blood bank desk',  '01500000002', 3),
+  ('Square blood bank',      'Square blood bank desk','01500000003', 4);
+
 -- The health questionnaire (phase 1, slice 3). The rules live in a table so they can be checked
 -- against a real blood bank's donor form without touching code. block_days null = permanent refusal.
 -- The app sends only the keys the donor said yes to, and set_health_verdict stores only the verdict.

@@ -302,6 +302,17 @@ CREATE TABLE relay_call (
     done_by     int REFERENCES app_user
 );
 
+-- The numbers the ops desk rings when a blood bank is late, or a rider is stuck. Kept in the
+-- database rather than in someone's head.
+CREATE TABLE ops_contact (
+    contact_id serial PRIMARY KEY,
+    role       text NOT NULL,
+    name       text NOT NULL,
+    phone      text NOT NULL,
+    sort       int NOT NULL DEFAULT 0,
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+
 CREATE TABLE payment (
     payment_id   serial PRIMARY KEY,
     request_id   int NOT NULL REFERENCES blood_request,

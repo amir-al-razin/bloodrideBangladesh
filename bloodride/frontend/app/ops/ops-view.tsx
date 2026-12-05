@@ -12,6 +12,7 @@ type Attention = { count: number; items: Item[] };
 type Mission = { mission_id: number; donor_first_name: string; blood_group: string; status: string;
                   hospital: string; travel_mode: string; car_booked_at: string | null; last_move: string };
 type Reports = Record<string, Record<string, unknown>[]>;
+type Contact = { contact_id: number; role: string; name: string; phone: string };
 type Relay = { relay_id: number; request_id: number; note: string | null; created_at: string;
                blood_group: string; hospital: string; asked_by: string;
                asked_by_name: string; asked_by_phone: string;
@@ -68,6 +69,7 @@ export default function OpsView() {
   const [live, setLive] = useState<Mission[]>([]);
   const [reports, setReports] = useState<Reports | null>(null);
   const [calls, setCalls] = useState<Relay[]>([]);
+  const [contacts, setContacts] = useState<Contact[]>([]);
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
 
@@ -77,6 +79,7 @@ export default function OpsView() {
     get<Mission[]>("/api/ops/live").then(setLive).catch(() => {});
     get<Reports>("/api/ops/reports").then(setReports).catch(() => {});
     get<Relay[]>("/api/ops/calls").then(setCalls).catch(() => {});
+    get<Contact[]>("/api/ops/contacts").then(setContacts).catch(() => {});
   }, []);
   useEffect(loadMe, [loadMe]);
   useEffect(() => {
@@ -184,6 +187,21 @@ export default function OpsView() {
           <Table rows={live as unknown as Record<string, unknown>[]} />
         </div>
       )}
+
+      <h2 style={{ marginTop: 36 }}>On call</h2>
+      <p className="small">Who to ring when a blood bank is late or a rider is stuck. These are the numbers, not a memory.</p>
+      <ul className="list card" style={{ marginTop: 12 }}>
+        {contacts.map((c) => (
+          <li key={c.contact_id}>
+            <span>
+              <b>{c.role}</b>
+              <span className="small" style={{ display: "block" }}>{c.name}</span>
+            </span>
+            <a className="btn ghost sm" href={`tel:${c.phone}`}>{c.phone}</a>
+          </li>
+        ))}
+        {contacts.length === 0 && <li><span className="small">No numbers yet. Add them in ops_contact.</span></li>}
+      </ul>
 
       <h2 style={{ marginTop: 36 }}>The five reports</h2>
       {REPORT_TITLES.map(([key, title]) => (

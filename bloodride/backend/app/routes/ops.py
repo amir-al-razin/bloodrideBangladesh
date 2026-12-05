@@ -80,6 +80,27 @@ async def call_done(relay_id: int, user: dict = Depends(admin_user)):
     return {"done": True}
 
 
+@router.get("/contacts")
+async def contacts(user: dict = Depends(admin_user)):
+    """The numbers to ring when a blood bank is late or a rider is stuck."""
+    async with db.pool.connection() as conn:
+        cur = await conn.execute("SELECT contact_id, role, name, phone FROM ops_contact ORDER BY sort, role")
+        return await cur.fetchall()
+
+
+@router.post("/contacts")
+async def add_contact(body: dict, user: dict = Depends(admin_user)):
+    role = (body.get("role") or "").strip()
+    name = (body.get("name") or "").strip()
+    phone = (body.get("phone") or "").strip()
+    if not role or not name or not phone:
+        raise HTTPException(422, {"error": "incomplete", "message": "Role, name and number are all needed"})
+    async with db.tx() as conn:
+        await conn.execute("INSERT INTO ops_contact (role, name, phone, sort) VALUES (%s, %s, %s, 99)",
+                           (role, name, phone))
+    return {"added": True}
+
+
 @router.get("/reports")
 async def reports(user: dict = Depends(admin_user)):
     """The five analytical queries. Each is a view, so the number can be read and argued with."""
