@@ -44,7 +44,7 @@
       ]
     },
     "5": {
-      "owner": "family, ops and leader console",
+      "owner": "family, ops and leader console (held by the hospital-side builder)",
       "allowed": [
         "bloodride/backend/app/routes/track.py",
         "bloodride/backend/app/routes/ops.py",
@@ -54,8 +54,7 @@
         "bloodride/frontend/app/certificate/**",
         "bloodride/frontend/app/leader/**"
       ],
-      "state": "optional, unassigned until the sixth member returns",
-      "while_unassigned": "Frozen: no new features. The integrator may fix bugs here and must say so in the pull request. The adversary keeps it covered with scripts/web_check.sh, which walks these pages every run."
+      "handover": "Assigned to builder C from day one, not paused. When the sixth member returns they take this package whole; C keeps package 2. Moving it is one line in this file and one pull request."
     },
     "6": {
       "owner": "test and release",

@@ -1,8 +1,8 @@
 # Working in this repository as a team
 
-Six people, three jobs: three **builders** (one surface each), one **integrator** (merges, reviews SQL,
-runs the release), one **adversary** (breaks it on purpose). A fourth builder surface is **optional** and
-sits frozen until the sixth member is back in two days. Nobody owns a file another person needs.
+Six people, three jobs: three **builders**, one **integrator** (merges, reviews SQL, runs the release),
+one **adversary** (breaks it on purpose). There are four surfaces and three builders, so one builder holds
+two of them until the sixth member is back in two days. **Nothing is paused while we wait.**
 
 ## The rules, in the order they will bite you
 
@@ -51,35 +51,35 @@ Every day, before you start: `git pull && bash scripts/reset.sh`.
 |---|---|---|---|
 | **Builder A** | 1 | Donor: app, alerts, health, limits, certificate | 4 |
 | **Builder B** | 1 | Rider: app, dispatch, trip, the map dot | 3 |
-| **Builder C** | 1 | Hospital side: approvals and the counter | 2 |
-| **Builder D** | *optional* | Family, ops and the leader console | 5, frozen |
+| **Builder C** | 1 | Hospital side: approvals and the counter, **and** family, ops and the leader console | 2 + 5 |
 | **Integrator** | 1 | merges everything, reviews every piece of SQL, runs the release, holds the demo state | 1 |
 | **Adversary** | 1 | breaks it on purpose, one check per break, keeps `docs/BUGS.md` | 6 |
 
-### The optional fourth surface, until the sixth member is back
+### The fourth surface is held, not parked
 
-Package 5 (family, ops, leader) has no owner for the next two days. It is **frozen**:
+Package 5 (family, ops, leader console) is assigned to **builder C** from day one. It is not frozen, not
+waiting, and it ships with the rest: the family pages are what a patient's brother actually sees, so
+they cannot be the thing we get to later.
 
-- no new features there, because two of its four pages carry the promises a family sees;
-- the integrator may fix a bug there and says so in the pull request;
-- the adversary keeps it covered without touching it: `scripts/web_check.sh` walks those pages on every
-  run, and `contract_check.sh` asserts their payloads;
-- when the sixth member returns, they take package 5 and the `state` line disappears from
-  `docs/packages.json`. Nothing else changes.
+Why C: their work is web only (no app), and family plus ops are the other ends of the counter C already
+owns. One person, one mental model of a request from three sides.
 
-`check_ownership.py` refuses a pull request that claims package 5 while it has no owner:
+When the sixth member returns, they take package 5 whole. That is one line in `docs/packages.json` and
+one pull request:
 
-```
-package 5 has no owner yet: optional, unassigned until the sixth member returns
-  Frozen: no new features. The integrator may fix bugs here and must say so in the pull request.
-  A pull request here must be opened by the integrator until someone is assigned.
+```json
+"5": { "owner": "family, ops and leader console", ... }
 ```
 
-### The load is not equal, and that is fine
+Nothing else moves, no branch is thrown away, and no work restarts. Their first two days are the tasks
+listed under package 5 below, which C will have started; they pick up where C leaves off.
 
-Builder A and B each carry an app and a server side; C is web only. So C also takes the release
-rehearsal: on the day before a demo, C runs `reset.sh`, `phase1_flow.sh`, `web_check.sh` and drives the
-demo with the integrator. That is a real job and it fits the lightest surface.
+### The load is not equal, and that is why the release is the integrator's
+
+A and B each carry an app and a server side. C carries three surfaces, all web, which is a comparable
+load. So the rehearsal does not fall on C as well: **the integrator runs the release with the adversary**
+the day before a demo - `reset.sh`, `phase1_flow.sh`, `web_check.sh`, then the demo itself. The person
+who merges everything is the person who already knows what changed.
 
 ### The integrator's four questions about every piece of SQL
 
@@ -119,8 +119,9 @@ Not running other people's tests. Their success is measured in things they broke
 >
 > The integrator merges. Nobody else merges, including when the change is obviously fine.
 >
-> Package 5 (family, ops, leader) is frozen until the sixth member is back. If your task seems to need a
-> change there, tell the integrator instead of making it.
+> Packages 2 and 5 (hospital side, and family/ops/leader) are one person's for now, because we are one
+> builder short for two days. If your task needs a change there, ask that person; that is cheaper than
+> two people half-owning the family's pages.
 
 ## The builder surfaces
 
@@ -158,9 +159,11 @@ First tasks:
 - A rejected slip says who rejected it, and when.
 - Make the overdue escalation visible on the page, not only in the ops list.
 
-### Family, ops and the leader console
+### Family, ops and the leader console - held by builder C until the sixth member returns
 **Files:** `backend/app/routes/track.py`, `ops.py`, `leader.py`, `frontend/app/track/`, `ops/`,
 `certificate/`, `leader/`
+**Do the first two, then hand over cleanly.** C starts the tasks below so nothing waits for a person;
+the returning member continues them, with the branch and the notes already there.
 **Done means:** a family follows a request, messages, asks for a call, reports misuse; the team sees
 everything needing a human in one list; the reports add up.
 
