@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import SignIn from "@/components/sign-in";
+import Counter from "./counter";
 import { get, getMe, post, when, type Me } from "@/lib/api";
 import { enablePush } from "@/lib/push";
 
@@ -166,6 +167,8 @@ export default function StaffView() {
           ))}
         </ul>
       )}
+
+      <Counter />
     </>
   );
 }

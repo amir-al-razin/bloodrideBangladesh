@@ -5,24 +5,28 @@ import SignIn from "@/components/sign-in";
 import { get, GROUPS, post } from "@/lib/api";
 import LocationField, { type Spot } from "./location-field";
 
-type Campus = { campus_id: number; name: string };
+type Community = { community_id: number; name: string; kind: string };
 
 /** Signed out: sign up as a donor, or sign in. */
 export default function Join({ onDone }: { onDone: () => void }) {
   const [mode, setMode] = useState<"join" | "signin">("join");
-  const [campuses, setCampuses] = useState<Campus[]>([]);
+  const [communities, setCommunities] = useState<Community[]>([]);
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
   const [group, setGroup] = useState("");
   const [spot, setSpot] = useState<Spot | null>(null);
-  const [campus, setCampus] = useState("");
-  const [listed, setListed] = useState(false);
-  const [fit, setFit] = useState(false);
+  const [circle, setCircle] = useState("");
+  const [invite, setInvite] = useState("");
+  const [questions, setQuestions] = useState<{ q_key: string; question: string }[]>([]);
+  const [yes, setYes] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
-  useEffect(() => { get<Campus[]>("/api/campuses").then(setCampuses).catch(() => {}); }, []);
+  useEffect(() => {
+    get<Community[]>("/api/communities").then(setCommunities).catch(() => {});
+    get<{ q_key: string; question: string }[]>("/api/health/questions").then(setQuestions).catch(() => {});
+  }, []);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -33,7 +37,7 @@ export default function Join({ onDone }: { onDone: () => void }) {
     try {
       await post("/api/auth/signup", {
         full_name: name, phone, password, blood_group: group, lat: spot.lat, lng: spot.lng,
-        campus_id: campus ? Number(campus) : null, listed_for_reveal: listed,
+        community_id: circle ? Number(circle) : null, invite_code: invite || null, health_yes: yes,
       });
       onDone();
     } catch (err) {
@@ -66,11 +70,16 @@ export default function Join({ onDone }: { onDone: () => void }) {
           <div className="form-section"><h3>Where you are</h3><p>Alerts come from hospitals near this place.</p></div>
           <LocationField value={spot} onChange={setSpot} />
           <label className="field">
-            <span>University or college (optional)</span>
-            <select className="input" value={campus} onChange={(e) => setCampus(e.target.value)}>
+            <span>Your circle (optional)</span>
+            <select className="input" value={circle} onChange={(e) => setCircle(e.target.value)}>
               <option value="">None</option>
-              {campuses.map((c) => <option key={c.campus_id} value={c.campus_id}>{c.name}</option>)}
+              {communities.map((c) => <option key={c.community_id} value={c.community_id}>{c.name} ({c.kind})</option>)}
             </select>
+            <span className="hint">From a friend? Their invite code joins you to their circle in one step.</span>
+          </label>
+          <label className="field">
+            <span>Invite code from a friend (optional)</span>
+            <input className="input" placeholder="JOIN-ABCD" value={invite} onChange={(e) => setInvite(e.target.value.toUpperCase())} />
           </label>
 
           <div className="form-section"><h3>Your account</h3><p>You sign in with your mobile number.</p></div>
@@ -88,15 +97,18 @@ export default function Join({ onDone }: { onDone: () => void }) {
             <span className="hint">At least 6 characters.</span>
           </label>
 
-          <div className="card soft stack" style={{ marginTop: 24 }}>
-            <label className="check">
-              <input type="checkbox" checked={listed} onChange={(e) => setListed(e.target.checked)} />
-              <span>Families with a hospital-approved request may see my number and call me. <span className="small">You can turn this off any time.</span></span>
-            </label>
-            <label className="check">
-              <input type="checkbox" checked={fit} onChange={(e) => setFit(e.target.checked)} required />
-              <span>I am 18 to 60, weigh over 50 kg, and I am in good health.</span>
-            </label>
+          <div className="form-section">
+            <h3>Health</h3>
+            <p>Tick anything that is true today. Your answers are used once and never stored. Only the result (can donate, wait, or cannot) is kept.</p>
+          </div>
+          <div className="card soft stack">
+            {questions.map((q) => (
+              <label className="check" key={q.q_key}>
+                <input type="checkbox" checked={yes.includes(q.q_key)}
+                       onChange={(e) => setYes(e.target.checked ? [...yes, q.q_key] : yes.filter((k) => k !== q.q_key))} />
+                <span>{q.question}</span>
+              </label>
+            ))}
           </div>
 
           {error && <p className="error" role="alert">{error}</p>}

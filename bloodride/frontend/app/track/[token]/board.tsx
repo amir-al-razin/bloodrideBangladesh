@@ -3,9 +3,9 @@
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { get, when } from "@/lib/api";
-import Reveal, { type RevealState } from "./reveal";
+import Thread from "./thread";
 
-type Donor = { donor: string; distance_km: string; phone_shared: boolean; phone: string | null; mission_status: string };
+type Donor = { donor: string; distance_km: string; mission_status: string; rider: string | null; rider_plate: string | null; codes_ready: boolean };
 type BoardData = {
   request_id: number; status: string; blood_group: string; bags_needed: number; urgency: string;
   needed_by: string; created_at: string; hospital: string; slip_status: string; approved_at: string | null;
@@ -13,7 +13,8 @@ type BoardData = {
   escalated_at: string | null; approval_minutes: number;
   rounds: number; max_rounds: number; radius_km: number; wave_minutes: number; last_wave_at: string | null;
   donors: Donor[];
-  reveal: { state: RevealState; unlocked_at: string | null };
+  community: string | null;
+  community_verified: boolean;
 };
 
 type Step = { title: string; text: string; state: "done" | "now" | "todo" };
@@ -41,7 +42,7 @@ function steps(d: BoardData): Step[] {
     { title: "Finding donors near the hospital", text: searchText, state: !approved ? "todo" : found ? "done" : "now" },
     {
       title: enough ? "Donor found" : found ? `${d.accepted} of ${d.bags_needed} donors found` : "A donor says yes",
-      text: found ? "Call them below and tell them where to come." : "You can call them as soon as they accept.",
+      text: found ? "Message them below. No phone number is ever shown." : "The message box opens as soon as a donor says yes.",
       state: enough ? "done" : found ? "now" : "todo",
     },
   ];
@@ -137,10 +138,12 @@ export default function Board() {
                   <li key={i}>
                     <span>
                       <b style={{ fontSize: "1.1rem" }}>{d.donor}</b>
-                      <span className="small" style={{ display: "block" }}>{d.distance_km} km from the hospital</span>
+                      <span className="small" style={{ display: "block" }}>
+                        {d.distance_km} km from the hospital
+                        {d.rider ? ` · rider ${d.rider} (${d.rider_plate}) is bringing them` : " · waiting for a rider"}
+                      </span>
                     </span>
-                    {d.phone ? <a className="btn red" href={`tel:${d.phone}`}>Call {d.phone}</a>
-                             : <span className="small">On the way. Number not shared.</span>}
+                    <span className="small">No number is ever shown. Use the message box below.</span>
                   </li>
                 ))}
               </ul>
@@ -153,9 +156,7 @@ export default function Board() {
             </div>
           )}
 
-          {(data.status !== "filled" || data.reveal.state === "unlocked") && (
-            <Reveal token={token} state={data.reveal.state} group={data.blood_group} />
-          )}
+          <Thread token={token} />
         </>
       )}
 

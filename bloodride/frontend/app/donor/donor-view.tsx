@@ -9,8 +9,11 @@ import Join from "./join";
 import LocationField, { type Spot } from "./location-field";
 
 type Profile = {
-  donor_id: number; full_name: string; phone: string; blood_group: string; campus_id: number | null; campus: string | null;
-  is_available: boolean; listed_for_reveal: boolean; next_eligible_date: string | null; last_donated: string | null;
+  donor_id: number; full_name: string; phone: string; blood_group: string;
+  community_id: number | null; community: string | null; community_kind: string | null;
+  health_verdict: "can_donate" | "wait" | "cannot" | null; can_donate_from: string | null;
+  invites_joined: number;
+  is_available: boolean; next_eligible_date: string | null; last_donated: string | null;
   donations: number; times_shown: number; web_push: boolean; telegram: boolean;
 };
 type Alert = {
@@ -21,8 +24,7 @@ type History = {
   donations: { donation_id: number; donated_on: string; source: string; hospital: string | null }[];
   missions: { mission_id: number; status: string; created_at: string; hospital: string; blood_group: string }[];
 };
-type Shown = { revealed_at: string; blood_group: string; hospital: string };
-type Campus = { campus_id: number; name: string };
+type Community = { community_id: number; name: string; kind: string };
 
 const ANSWER: Record<string, [string, string]> = {
   pending: ["Waiting for you", "red"], accepted: ["You said yes", "green"], declined: ["You said no", ""], backup: ["Backup", "amber"],
@@ -98,7 +100,7 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
             <p style={{ fontWeight: 700, marginTop: 4 }} className={wait ? "" : "red"}>
               {wait ? `Resting: you can give again in ${wait} day${wait === 1 ? "" : "s"} (${new Date(p.next_eligible_date + "T00:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" })})` : "You can donate today"}
             </p>
-            <span className="small">{p.donations} donation{p.donations === 1 ? "" : "s"} recorded{p.campus ? ` · ${p.campus}` : ""}</span>
+            <span className="small">{p.donations} donation{p.donations === 1 ? "" : "s"} recorded{p.community ? ` · ${p.community}` : ""}</span>
           </div>
         </div>
         <label className="switch" style={{ marginTop: 20, paddingTop: 16, borderTop: "1px solid var(--gray)" }}>
@@ -177,13 +179,11 @@ function Alerts({ alerts }: { alerts: Alert[] }) {
 
 function HistoryTab({ onChange }: { onChange: () => void }) {
   const [h, setH] = useState<History | null>(null);
-  const [shown, setShown] = useState<Shown[]>([]);
   const [date, setDate] = useState("");
   const [msg, setMsg] = useState("");
 
   const load = useCallback(() => {
     get<History>("/api/me/history").then(setH).catch(() => {});
-    get<Shown[]>("/api/me/reveals").then(setShown).catch(() => {});
   }, []);
   useEffect(load, [load]);
 
@@ -208,8 +208,13 @@ function HistoryTab({ onChange }: { onChange: () => void }) {
         <ul className="list" style={{ marginTop: 12 }}>
           {h?.donations.map((d) => (
             <li key={d.donation_id}>
-              <b>{new Date(d.donated_on).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}</b>
-              <span className="small">{d.source === "bloodride" ? `Through BloodRide · ${d.hospital}` : "Reported by you"}</span>
+              <span>
+                <b>{new Date(d.donated_on).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}</b>
+                <span className="small" style={{ display: "block" }}>{d.source === "bloodride" ? `Through BloodRide · ${d.hospital}` : "Reported by you"}</span>
+              </span>
+              {d.source === "bloodride" && (
+                <a className="btn ghost sm" href={`/certificate/${d.donation_id}`}>Certificate</a>
+              )}
             </li>
           ))}
         </ul>
@@ -226,16 +231,6 @@ function HistoryTab({ onChange }: { onChange: () => void }) {
         {msg && <p className="small" style={{ marginTop: 10 }}>{msg}</p>}
       </form>
 
-      <section className="card">
-        <h3>Who saw your number</h3>
-        {shown.length === 0 ? <p className="small" style={{ marginTop: 8 }}>Nobody yet.</p> : (
-          <ul className="list" style={{ marginTop: 12 }}>
-            {shown.map((s, i) => (
-              <li key={i}><span>{s.blood_group} request at <b>{s.hospital}</b></span><span className="small">{when(s.revealed_at)}</span></li>
-            ))}
-          </ul>
-        )}
-      </section>
     </div>
   );
 }
@@ -243,12 +238,15 @@ function HistoryTab({ onChange }: { onChange: () => void }) {
 function Settings({ p, save, onSignOut, onNote }: {
   p: Profile; save: (b: object, done?: string) => Promise<void>; onSignOut: () => void; onNote: (s: string) => void;
 }) {
-  const [campuses, setCampuses] = useState<Campus[]>([]);
+  const [communities, setCommunities] = useState<Community[]>([]);
+  const [answers, setAnswers] = useState<string[]>([]);
+  const [questions, setQuestions] = useState<{ q_key: string; question: string }[]>([]);
   const [spot, setSpot] = useState<Spot | null>(null);
   const [tg, setTg] = useState<{ enabled: boolean; link: string | null } | null>(null);
 
   useEffect(() => {
-    get<Campus[]>("/api/campuses").then(setCampuses).catch(() => {});
+    get<Community[]>("/api/communities").then(setCommunities).catch(() => {});
+    get<{ q_key: string; question: string }[]>("/api/health/questions").then(setQuestions).catch(() => {});
     get<{ enabled: boolean; link: string | null }>("/api/me/telegram").then(setTg).catch(() => {});
   }, []);
 
@@ -260,26 +258,45 @@ function Settings({ p, save, onSignOut, onNote }: {
 
   return (
     <div className="stack">
-      <section className="card stack">
-        <label className="switch">
-          <span>
-            <b>Let families call me</b>
-            <span className="small" style={{ display: "block" }}>Families with a hospital-approved {p.blood_group} request can see your number. You’re told each time.</span>
-          </span>
-          <input type="checkbox" checked={p.listed_for_reveal} onChange={(e) => save({ listed_for_reveal: e.target.checked })} />
-          <span className="track" />
-        </label>
+      <section className="card">
+        <h3>Health</h3>
+        <p className="small" style={{ marginTop: 4 }}>
+          {p.health_verdict === "can_donate" ? "You can donate today."
+            : p.health_verdict === "wait" ? `You can donate from ${p.can_donate_from}.`
+            : p.health_verdict === "cannot" ? "Please talk to the blood bank doctor about donating."
+            : "Please answer the health questions."}
+        </p>
+        <p className="small">Your answers are never stored. Only the result above is kept, so nothing about your health can leak.</p>
+        <details style={{ marginTop: 10 }}>
+          <summary className="small">Answer again</summary>
+          <ul className="list" style={{ marginTop: 8 }}>
+            {questions.map((q) => (
+              <li key={q.q_key}>
+                <label className="row" style={{ gap: 8 }}>
+                  <input type="checkbox" checked={answers.includes(q.q_key)}
+                         onChange={(e) => setAnswers(e.target.checked ? [...answers, q.q_key] : answers.filter((k) => k !== q.q_key))} />
+                  <span className="small">{q.question}</span>
+                </label>
+              </li>
+            ))}
+          </ul>
+          <button className="btn sm" onClick={async () => {
+            await post("/api/me/health", { yes: answers });
+            setAnswers([]);
+            onNote("Thank you. Your result is updated.");
+          }}>Save answers</button>
+        </details>
       </section>
 
       <section className="card">
         <h3>Location</h3>
         <LocationField value={spot} onChange={moveHome} />
         <label className="field">
-          <span>University or college</span>
-          <select className="input" value={p.campus_id ?? ""}
-                  onChange={(e) => save(e.target.value ? { campus_id: Number(e.target.value) } : { clear_campus: true }, "Saved.")}>
+          <span>Your circle</span>
+          <select className="input" value={p.community_id ?? ""}
+                  onChange={(e) => save(e.target.value ? { community_id: Number(e.target.value) } : { clear_community: true }, "Saved.")}>
             <option value="">None</option>
-            {campuses.map((c) => <option key={c.campus_id} value={c.campus_id}>{c.name}</option>)}
+            {communities.map((c) => <option key={c.community_id} value={c.community_id}>{c.name} ({c.kind})</option>)}
           </select>
         </label>
       </section>

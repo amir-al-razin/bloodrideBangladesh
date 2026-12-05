@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Hind_Siliguri, Outfit } from "next/font/google";
 import Link from "next/link";
+import Pwa from "@/components/pwa";
 import "./globals.css";
 
 // Outfit, the bloodridebd.com typeface; Hind Siliguri for Bangla text.
@@ -36,11 +37,13 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
               <Link href="/request">Request blood</Link>
               <Link href="/staff">Hospital staff</Link>
               <Link href="/posters">QR posters</Link>
-              <Link href="/admin">Admin</Link>
+              <Link href="/ops">Ops desk</Link>
+              <Link href="/leader">Circle leader</Link>
             </nav>
           </div>
         </footer>
-      </body>
+      <Pwa />
+    </body>
     </html>
   );
 }

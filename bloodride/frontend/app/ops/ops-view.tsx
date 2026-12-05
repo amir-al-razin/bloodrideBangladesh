@@ -1,0 +1,162 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
+import SignIn from "@/components/sign-in";
+import { get, getMe, post, when, type Me } from "@/lib/api";
+
+// The ops desk (phase 1, slice 7). Everything that needs a human in one list, and the five reports.
+
+type Item = { kind: string; id: number; what: string; since: string; hospital_id: number | null };
+type Attention = { count: number; items: Item[] };
+type Mission = { mission_id: number; donor_first_name: string; blood_group: string; status: string;
+                  hospital: string; travel_mode: string; car_booked_at: string | null; last_move: string };
+type Reports = Record<string, Record<string, unknown>[]>;
+
+const KIND: Record<string, string> = {
+  late_approval: "Waiting for a decision",
+  no_rider: "No rider took the trip",
+  stalled_trip: "Trip stopped moving",
+  unwell_donor: "Donor felt unwell",
+  blocked_number: "Number blocked",
+};
+
+const REPORT_TITLES: [string, string][] = [
+  ["approval_wait", "1. How long a blood bank takes to decide (median minutes)"],
+  ["unfilled", "2. Requests per circle, and how many were filled"],
+  ["circle_yield", "3. Of the donors we alerted in a circle, how many said yes"],
+  ["referrals", "4. The referral chain, and the donations that came from it"],
+  ["rider_fares", "5. What each rider completed and what they are owed"],
+];
+
+function pretty(v: unknown): string {
+  if (typeof v !== "string") return String(v ?? "");
+  if (/^\d{4}-\d{2}-\d{2}T/.test(v) || /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(v)) {
+    const d = new Date(v.replace(" ", "T"));
+    if (!isNaN(d.getTime())) return d.toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  }
+  return v;
+}
+
+function Table({ rows }: { rows: Record<string, unknown>[] }) {
+  if (!rows || rows.length === 0) return <p className="small">No rows yet.</p>;
+  const cols = Object.keys(rows[0]);
+  return (
+    <div style={{ overflowX: "auto" }}>
+      <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+        <thead>
+          <tr>{cols.map((c) => <th key={c} style={{ textAlign: "left", padding: "6px 8px", borderBottom: "1px solid var(--line, #e5e5e5)" }}>{c.replace(/_/g, " ")}</th>)}</tr>
+        </thead>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr key={i}>{cols.map((c) => <td key={c} style={{ padding: "6px 8px", borderBottom: "1px solid var(--line, #f2f2f2)" }}>{pretty(r[c])}</td>)}</tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export default function OpsView() {
+  const [me, setMe] = useState<Me | null | undefined>(undefined);
+  const [attention, setAttention] = useState<Attention | null>(null);
+  const [live, setLive] = useState<Mission[]>([]);
+  const [reports, setReports] = useState<Reports | null>(null);
+  const [note, setNote] = useState("");
+  const [error, setError] = useState("");
+
+  const loadMe = useCallback(() => { getMe().then(setMe).catch(() => setMe(null)); }, []);
+  const load = useCallback(() => {
+    get<Attention>("/api/ops/attention").then(setAttention).catch(() => {});
+    get<Mission[]>("/api/ops/live").then(setLive).catch(() => {});
+    get<Reports>("/api/ops/reports").then(setReports).catch(() => {});
+  }, []);
+  useEffect(loadMe, [loadMe]);
+  useEffect(() => {
+    if (!me || me.account_type !== "admin") return;
+    load();
+    const t = setInterval(load, 15000);
+    return () => clearInterval(t);
+  }, [me, load]);
+
+  async function call(path: string, body?: object) {
+    setNote(""); setError("");
+    try {
+      await post(path, body ?? {});
+      setNote("Done.");
+      load();
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  }
+
+  if (me === undefined) return <p className="muted">Loading…</p>;
+  if (!me || me.account_type !== "admin") {
+    return (
+      <div className="card" style={{ maxWidth: 440, marginTop: 28 }}>
+        <h2>Ops sign in</h2>
+        <p className="small">This is the BloodRide team&rsquo;s desk. Hospital staff have their own page at <Link href="/staff">/staff</Link>.</p>
+        <SignIn onDone={loadMe} hint="Demo: 01700000000 · password bloodride123" />
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <div className="spread" style={{ marginTop: 20 }}>
+        <div>
+          <b>Ops desk</b>
+          <span className="small" style={{ display: "block" }}>{me.full_name} · refreshes every 15 seconds</span>
+        </div>
+        <div className="row">
+          <Link className="btn ghost sm" href="/staff">Approvals</Link>
+          <Link className="btn ghost sm" href="/admin">Requests</Link>
+          <button className="btn ghost sm" onClick={async () => { await post("/api/auth/logout"); setMe(null); }}>Sign out</button>
+        </div>
+      </div>
+
+      {note && <p className="notice ok">{note}</p>}
+      {error && <p className="error">{error}</p>}
+
+      <h2 style={{ marginTop: 30 }}>Needs a human {attention && attention.count > 0 && <span className="count">{attention.count}</span>}</h2>
+      {attention?.items.length === 0 && <p className="card soft">Nothing needs chasing right now.</p>}
+      {attention?.items.map((it) => (
+        <article className="card stack" key={`${it.kind}-${it.id}`} style={{ marginTop: 12 }}>
+          <div className="spread">
+            <span>
+              <b>{KIND[it.kind] ?? it.kind}</b>
+              <span className="small" style={{ display: "block" }}>{it.what}</span>
+            </span>
+            <span className="tag amber">{when(it.since)}</span>
+          </div>
+          {it.kind === "no_rider" && (
+            <button className="btn sm" onClick={() => call(`/api/ops/missions/${it.id}/car`)}>
+              Book and pay for a car
+            </button>
+          )}
+          {it.kind === "blocked_number" && <span className="small">Already blocked. Nothing to do.</span>}
+          {it.kind === "unwell_donor" && <span className="small">Call the donor. Nothing here is public.</span>}
+          {(it.kind === "late_approval" || it.kind === "stalled_trip") && (
+            <span className="small">Chase the blood bank, or the rider, on the phone.</span>
+          )}
+        </article>
+      ))}
+
+      <h2 style={{ marginTop: 36 }}>In flight {live.length > 0 && <span className="count">{live.length}</span>}</h2>
+      {live.length === 0 && <p className="card soft">No mission is moving.</p>}
+      {live.length > 0 && (
+        <div className="card" style={{ marginTop: 12 }}>
+          <Table rows={live as unknown as Record<string, unknown>[]} />
+        </div>
+      )}
+
+      <h2 style={{ marginTop: 36 }}>The five reports</h2>
+      {REPORT_TITLES.map(([key, title]) => (
+        <section className="card stack" key={key} style={{ marginTop: 16 }}>
+          <b>{title}</b>
+          <Table rows={reports?.[key] ?? []} />
+        </section>
+      ))}
+    </>
+  );
+}

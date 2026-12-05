@@ -34,6 +34,10 @@ export async function post<T>(path: string, body?: unknown, headers?: HeadersIni
   }));
 }
 
+export async function del<T>(path: string): Promise<T> {
+  return handle<T>(await fetch(path, { method: "DELETE" }));
+}
+
 export async function postForm<T>(path: string, form: FormData): Promise<T> {
   return handle<T>(await fetch(path, { method: "POST", body: form }));
 }
@@ -48,7 +52,7 @@ export type Hospital = { hospital_id: number; name: string; address: string };
 
 export type Me = {
   user_id: number; full_name: string; phone: string;
-  account_type: "guest" | "member" | "staff" | "admin";
+  account_type: "guest" | "member" | "staff" | "admin" | "leader";
   hospital_id: number | null; hospital: string | null; is_donor: boolean;
 };
 

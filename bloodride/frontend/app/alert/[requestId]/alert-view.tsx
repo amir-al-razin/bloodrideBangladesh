@@ -4,11 +4,17 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ApiError, get, post, when } from "@/lib/api";
+import HealthCheck from "./health-check";
+import Thread from "./thread";
 
 type AlertData = {
   request_id: number; donor: string; distance_km: string; round_no: number; response: string; seen_at: string | null;
   blood_group: string; bags_needed: number; urgency: string; needed_by: string; request_status: string;
   hospital: string; address: string; lat: number; lng: number; bags_filled: number;
+  mission_id: number | null; mission_status: string | null; arrival_code: string | null;
+  pickup_at: string | null; donated_at: string | null; rest_minutes: number | null;
+  rest_minutes_left: number | null; car_booked_at: string | null; return_fare: number | null;
+  rider_card: string | null;
 };
 
 const URGENCY: Record<string, string> = { emergency: "Emergency", urgent: "Urgent, today", scheduled: "Scheduled" };
@@ -17,7 +23,6 @@ export default function AlertView() {
   const { requestId } = useParams<{ requestId: string }>();
   const router = useRouter();
   const [a, setA] = useState<AlertData | null>(null);
-  const [share, setShare] = useState(true);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ kind: string; message: string } | null>(null);
   const [error, setError] = useState("");
@@ -35,7 +40,7 @@ export default function AlertView() {
     setBusy(true);
     setError("");
     try {
-      const res = await post<{ result: string; message: string }>(`/api/alerts/${requestId}/${yes ? "accept" : "decline"}`, yes ? { share_phone: share } : undefined);
+      const res = await post<{ result: string; message: string }>(`/api/alerts/${requestId}/${yes ? "accept" : "decline"}`, yes ? {} : undefined);
       setResult({ kind: res.result, message: res.message });
       setA(await get<AlertData>(`/api/alerts/${requestId}`));
     } catch (e) {
@@ -81,10 +86,7 @@ export default function AlertView() {
           <p className="muted" style={{ marginTop: 6 }}>
             {full ? "Enough donors have said yes. You can still join the backup list in case someone can’t make it." : "The first donor to say yes is reserved for this patient."}
           </p>
-          <label className="check" style={{ marginTop: 16 }}>
-            <input type="checkbox" checked={share} onChange={(e) => setShare(e.target.checked)} />
-            <span>Share my number with the patient’s family so they can call me</span>
-          </label>
+          <HealthCheck requestId={a.request_id} onReady={() => setBusy(false)} />
           <div className="row" style={{ marginTop: 20 }}>
             <button className="btn red lg" disabled={busy} onClick={() => answer(true)}>{full ? "Join the backup list" : "I can donate"}</button>
             <button className="btn ghost" disabled={busy} onClick={() => answer(false)}>Not this time</button>
@@ -94,16 +96,47 @@ export default function AlertView() {
       )}
 
       {a.response === "accepted" && (
-        <section className="card accent" style={{ marginTop: 20 }}>
-          <h2>You’re reserved. Thank you.</h2>
-          <p className="muted" style={{ marginTop: 6 }}>Go to the blood bank at {a.hospital}. Eat something light and drink water before you leave.</p>
-          <a className="btn red" style={{ marginTop: 16 }} href={maps} target="_blank" rel="noreferrer">Directions to the hospital</a>
+        <section className="card accent stack" style={{ marginTop: 20 }}>
+          <h2>{a.mission_status === "reserved" ? "We are finding a rider for you" :
+               a.mission_status === "en_route" ? "A rider is coming to you" :
+               a.mission_status === "at_hospital" ? "You are at the blood bank" :
+               a.mission_status === "resting" ? "Resting, then the ride home" :
+               a.mission_status === "returning" ? "On the way home" :
+               a.mission_status === "completed" ? "Done. Thank you." : "You’re reserved. Thank you."}</h2>
+
+          {a.rider_card && <p className="muted">Your rider: {a.rider_card}</p>}
+          {a.car_booked_at && <p className="muted">No rider was free, so we booked and paid for a car for you.</p>}
+
+          {a.arrival_code && a.mission_status !== "completed" && (
+            <div className="card soft" style={{ textAlign: "center", padding: "18px 0" }}>
+              <span className="small">Show this at the blood bank counter</span>
+              <div style={{ fontSize: 40, fontWeight: 800, letterSpacing: 10 }}>{a.arrival_code}</div>
+            </div>
+          )}
+
+          {a.mission_status === "resting" && (
+            <p className="notice ok">
+              {a.rest_minutes_left && a.rest_minutes_left > 0
+                ? `${a.rest_minutes_left} minutes of rest left. The ride home unlocks by itself. Have some juice.`
+                : "Your rest is over. The ride home is ready."}
+            </p>
+          )}
+          {a.mission_status === "returning" && a.return_fare && (
+            <p className="small">The ride home is booked, Tk {a.return_fare}. You pay nothing.</p>
+          )}
+
+          {a.mission_status === "en_route" && (
+            <a className="btn red" href={maps} target="_blank" rel="noreferrer">Directions to the hospital</a>
+          )}
+          <p className="small">Messages from the family appear here, and never as a phone number.</p>
         </section>
       )}
       {a.response === "backup" && !result && <p className="notice warn" style={{ marginTop: 20 }}>You’re on the backup list. We’ll tell you if you’re needed.</p>}
       {a.response === "declined" && !result && <p className="notice" style={{ marginTop: 20 }}>You said you can’t this time. Thanks for letting us know.</p>}
       {closed && <p className="notice" style={{ marginTop: 20 }}>This request is closed. Thank you for checking.</p>}
       {error && <p className="error">{error}</p>}
+
+      {a.response === "accepted" && a.mission_id && <Thread requestId={a.request_id} closed={["completed", "cancelled"].includes(a.mission_status ?? "") || ["closed", "cancelled"].includes(a.request_status)} />}
 
       <Link className="btn ghost" style={{ marginTop: 28 }} href="/donor">All my requests</Link>
     </>

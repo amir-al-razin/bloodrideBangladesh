@@ -32,11 +32,15 @@ export default function RequestForm() {
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [slip, setSlip] = useState<File | null>(null);
+  const [circle, setCircle] = useState("");
+  const [circleCode, setCircleCode] = useState("");
+  const [circles, setCircles] = useState<{ community_id: number; name: string; kind: string }[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
     get<Hospital[]>("/api/hospitals").then(setHospitals).catch(() => setError("Can’t reach BloodRide right now. Please try again."));
+    get<{ community_id: number; name: string; kind: string }[]>("/api/communities").then(setCircles).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -64,6 +68,10 @@ export default function RequestForm() {
     form.set("needed_by", neededBy);
     form.set("full_name", name);
     form.set("phone", phone);
+    if (circle) {
+      form.set("community_id", circle);
+      if (circleCode.trim()) form.set("community_code", circleCode.trim().toUpperCase());
+    }
     form.set("slip", slip);
     setBusy(true);
     try {
@@ -137,6 +145,28 @@ export default function RequestForm() {
         <span>Needed by</span>
         <input className="input" type="datetime-local" required value={neededBy} onChange={(e) => setNeededBy(e.target.value)} />
       </label>
+
+      <details style={{ marginTop: 18 }}>
+        <summary className="small">Do you know a circle that can help? (optional)</summary>
+        <p className="small" style={{ marginTop: 6 }}>
+          If you belong to a university, an office or a blood club, name it and we ask those donors first,
+          before anyone else. It only works with the family code your circle leader gave you, so a stranger
+          cannot aim a request at a circle they are not part of.
+        </p>
+        <label className="field">
+          <span>Circle</span>
+          <select className="input" value={circle} onChange={(e) => setCircle(e.target.value)}>
+            <option value="">No circle</option>
+            {circles.map((c) => <option key={c.community_id} value={c.community_id}>{c.name} ({c.kind})</option>)}
+          </select>
+        </label>
+        <label className="field">
+          <span>Family code from your circle leader</span>
+          <input className="input" placeholder="FAMILY-ABCD" value={circleCode}
+                 onChange={(e) => setCircleCode(e.target.value.toUpperCase())} />
+          <span className="hint">Without a code the request still goes out to everyone nearby, just not to that circle first.</span>
+        </label>
+      </details>
 
       <div className="form-section">
         <h3>3. Your details</h3>
