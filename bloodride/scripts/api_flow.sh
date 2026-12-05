@@ -14,6 +14,8 @@ login() { curl -s -c "$TMP/$1.jar" -H "Content-Type: application/json" -d "{\"ph
 as() { local who=$1; shift; curl -s -b "$TMP/$who.jar" "$@"; echo; }
 
 "$PY" "$HERE/backend/tests/make_sample_slip.py" "$TMP/slip.png" >/dev/null
+# same bytes twice would be refused (requisition_slip.image_hash is unique), so each run differs
+printf 'run-%s-%s' "$RANDOM" "$(date +%s)" >> "$TMP/slip.png"
 NB=$("$PY" -c "from datetime import datetime,timedelta;print((datetime.now()+timedelta(hours=3)).strftime('%Y-%m-%dT%H:%M'))")
 
 echo "1) a family sends an AB- request at Dhaka Medical College (no account)"
@@ -42,7 +44,7 @@ as dmch -X POST "$API/api/staff/requests/$RID/approve"
 echo "6) tracking page now"
 curl -s "$API/api/track/$TOK" | j "['slip_status'], d['alerted'], d['rounds'], d['radius_km']"
 
-echo "7) Demo Donor One signs in, sees the alert, opens it and accepts, sharing their number"
+echo "7) Demo Donor One signs in, sees the alert, opens it and accepts"
 login one 01800000001
 as one "$API/api/me/alerts" | head -c 300; echo
 as one -X POST "$API/api/alerts/$RID/seen"
@@ -52,12 +54,13 @@ echo "8) Demo Donor Two accepts too late: backup"
 login two 01800000002
 as two -X POST -H "Content-Type: application/json" -d '{"share_phone":false}' "$API/api/alerts/$RID/accept"
 
-echo "9) final board: the family can call donor one"
+echo "9) final board: the family sees the rider, never a number"
 curl -s "$API/api/track/$TOK" | j "['status'], d['accepted'], d['backup'], d['donors']"
 
 echo "10) a new donor signs up and can sign in"
+NEWPHONE=$(printf '019%08d' $(( RANDOM * 300 + RANDOM )))
 curl -s -c "$TMP/new.jar" -H "Content-Type: application/json" \
-  -d '{"full_name":"Nusrat Jahan","phone":"01912345678","password":"secret12","blood_group":"O+","lat":23.7465,"lng":90.376,"listed_for_reveal":true}' \
+  -d '{"full_name":"Nusrat Jahan","phone":"'"$NEWPHONE"'","password":"secret12","blood_group":"O+","lat":23.7465,"lng":90.376,"community_id":null,"health_yes":[]}' \
   "$API/api/auth/signup"; echo
 as new "$API/api/me/profile" | j "['full_name'], d['blood_group'], d['is_available']"
 

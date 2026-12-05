@@ -1,6 +1,6 @@
 # BloodRide: the app
 
-Stage 1 is built: **a request goes in, the hospital approves it, nearby donors are alerted, a donor says yes.** For the idea and the plan, read [`../PROJECT.md`](../PROJECT.md) first.
+What works today: **a request goes in, the hospital approves it, nearby donors are alerted, a donor says yes.** For the whole plan and what comes next, read [`../PROJECT.md`](../PROJECT.md) first.
 
 Stack: PostgreSQL + PostGIS (database), FastAPI (Python API), Next.js (website).
 
@@ -32,6 +32,8 @@ All use the password **`bloodride123`**.
 | Square Hospital blood bank | 01500000003 | Same, for Square |
 | Demo Donor One (AB−) | 01800000001 | Gets alerts near Dhaka Medical |
 | Demo Donor Two (AB−) | 01800000002 | Same |
+| Rider IUT (volunteer) | 01900000001 | Picks up donors near Dhaka Medical, `/rider` (five more riders: 01900000002 to 06) |
+| IUT circle leader | 01750000001 | `/leader`: members, availability, invite codes |
 | Admin | 01700000000 | `/admin`, and approves for any hospital on `/staff` |
 
 ## Try the whole flow (5 minutes)
@@ -52,15 +54,34 @@ Want a test slip? `backend/.venv/bin/python backend/tests/make_sample_slip.py sl
 |---|---|---|
 | `/` | Everyone | What BloodRide is |
 | `/request` | Family | The request form. The QR poster opens `/request?hospital=<id>` |
-| `/track/<link>` | Family | Live progress on a private link |
+| `/track/<link>` | Family | Live progress on a private link, and a masked message thread |
 | `/staff` | Hospital staff | Approve or reject requests for their hospital |
-| `/donor` | Donor | Sign up, sign in, alerts, history, settings |
+| `/donor` | Donor | Sign up, sign in, alerts, health, history, settings |
+| `/rider` | Rider | Go on duty, take a trip, the pickup and drop-off codes |
 | `/alert/<id>` | Donor | One request: "I can donate" or "Not this time" |
 | `/posters` | Hospital | Printable QR posters |
 | `/admin` | BloodRide team | Live dashboard of all requests, hospitals and their staff logins, blocked phone numbers |
+| `/ops` | BloodRide team | Everything that needs a human, in flight missions, and the five reports |
+| `/leader` | Circle leader | Members, availability, invite codes, remove a member |
+| `/certificate/<id>` | Donor | The certificate and the attendance letter, printable, and the next-day check-in |
+| `mobile/` (Android) | Donor, rider | Two native apps from one codebase. See [`mobile/README.md`](mobile/README.md) |
+
+## Circles, health, and masked contact
+
+- A family may name a **circle** (a university, an area, a blood club) with a **family invite code**.
+  With a valid code, round 0 alerts that circle first, before any distance round. Without one the
+  claim is stored as unverified and no round 0 is sent.
+- A donor joins a circle with a member invite code, or by an institute email domain. Membership is
+  never taken on trust.
+- The **health questionnaire** lives in `health_question` and its verdict in `health_verdict`.
+  The answers the donor ticks are passed in, used once, and never written to any table.
+  `accept_request` refuses a donor whose verdict is not "can donate today" (BR020).
+- There is no "show my number" feature. Families and donors talk through short messages tied to the
+  request, and the thread closes with the request.
 
 ## How the search works
 
+- Round 0 (the family's circle) is sent by `send_circle_wave` and does not count as a distance round.
 - Round 1 alerts up to 10 donors within **5 km** of the hospital, nearest first.
 - If the request still needs donors 5 minutes later, the next round goes to **10 km**, then **20**, then **35**. A donor is never alerted twice for the same request.
 - A donor is only alerted if they have the right blood group, are switched to "available", and are past their 90-day rest.
@@ -78,6 +99,11 @@ An admin calls the blood bank and approves it from `/staff`, since admins can ap
 ## Checks
 
 ```bash
+bash scripts/test.sh                             # 48 tests on a throwaway database
+bash scripts/phase1_flow.sh                      # the whole phase 1 flow through the running site
+bash scripts/explain.sh                          # index before/after, written to docs/evidence/
+bash scripts/demo_state.sh                       # four real requests stopped at four different stages
+bash scripts/test.sh                             # the way to run them: rebuilds a throwaway database first
 cd backend && .venv/bin/python -m pytest -q     # 37 tests: approval rules, overdue fallback, race, 90 days, sign-in…
 bash scripts/api_flow.sh                         # the whole flow through the running site
 psql -h localhost -p 5433 -U postgres -d bloodride -f db/smoke_test.sql   # the flow in SQL, rolled back
@@ -99,6 +125,20 @@ On Windows, use `backend\.venv\Scripts\python` instead of `backend/.venv/bin/pyt
 | `backend/app/notify.py` | browser notifications (and Telegram, parked) | Ayman |
 | `frontend/app/` | one folder per page (table above) | Abir, Farhan, Ayman |
 | `frontend/app/globals.css` | the design, matching bloodridebd.com | Abir |
+
+## What the screens are
+
+| Screen | Who | What it shows |
+|---|---|---|
+| `/request` | Family | The form, including an optional circle and family code |
+| `/track/<token>` | Family | Progress, counts, the donor's first name, the rider, and the masked thread |
+| `/staff` | Blood bank | The approval queue, then **the counter**: arrival code, Donated / Not today / Cannot accept |
+| `/rider` | Rider | On duty, trips near you, the checklist, the three codes, the rest countdown, the ride home |
+| `/donor` | Donor | Health verdict and date, requests, history with certificates, settings |
+| `/alert/<id>` | Donor | One request, the health gate, the journey so far, the arrival code, the thread |
+| `/ops` | BloodRide team | Everything needing a human, in-flight missions, the five reports, the car fallback |
+| `/leader` | Circle leader | Members, availability, invite codes, remove a member |
+| `/certificate/<id>` | Donor | Certificate, attendance letter, next-day check-in |
 
 ## Known limits
 
