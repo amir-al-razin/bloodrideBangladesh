@@ -1,6 +1,6 @@
 # Package 3: Rider: dispatch, trip, and the rider app
 
-Owner: **Abir**
+Owner: **the rider builder**
 
 > The GitHub handle for this package is not set yet. That is the integrator's job, in
 > `docs/packages.json`. Until then every review request goes to them.

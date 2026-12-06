@@ -1,6 +1,6 @@
 # Package 4: Donor: alerts, health, limits, and the donor app
 
-Owner: **Saa'd**
+Owner: **the donor builder**
 
 > The GitHub handle for this package is not set yet. That is the integrator's job, in
 > `docs/packages.json`. Until then every review request goes to them.

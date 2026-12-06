@@ -55,7 +55,7 @@ Every day, before you start: `git pull && bash scripts/reset.sh`.
 |---|---|---|---|
 | **Builder A** | 1 | Donor: app, alerts, health, limits, certificate | 4 |
 | **Builder B** | 1 | Rider: app, dispatch, trip, the map dot | 3 |
-| **Builder C** | 1 | Hospital side: approvals and the counter, **and** family, ops and the leader console | 2 + 5 |
+| **Builder C** | 1 | Hospital side, **and** family, ops and the leader console | 2 + 5 |
 | **Integrator** | 1 | merges everything, reviews every piece of SQL, runs the release, holds the demo state | 1 |
 | **Adversary** | 1 | breaks it on purpose, one check per break, keeps `docs/BUGS.md` | 6 |
 
@@ -71,8 +71,9 @@ owns. One person, one mental model of a request from three sides.
 When the sixth member returns, they take package 5 whole. That is one line in `docs/packages.json` and
 one pull request:
 
-```json
-"5": { "owner": "family, ops and leader console", ... }
+```bash
+# fill the github handle of package 5, then:
+python3 bloodride/scripts/gen_codeowners.py
 ```
 
 Nothing else moves, no branch is thrown away, and no work restarts. Their first two days are the tasks

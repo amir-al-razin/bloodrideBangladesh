@@ -1,6 +1,6 @@
 # Package 5: Family, ops and the leader console (held by the hospital-side builder until the sixth member returns)
 
-Owner: **Farhan (until Mostafa returns)**
+Owner: **the family-and-ops builder**
 
 > The GitHub handle for this package is not set yet. That is the integrator's job, in
 > `docs/packages.json`. Until then every review request goes to them.

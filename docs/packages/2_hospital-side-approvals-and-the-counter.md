@@ -1,6 +1,6 @@
 # Package 2: Hospital side: approvals and the counter
 
-Owner: **Farhan**
+Owner: **the hospital-side builder**
 
 > The GitHub handle for this package is not set yet. That is the integrator's job, in
 > `docs/packages.json`. Until then every review request goes to them.

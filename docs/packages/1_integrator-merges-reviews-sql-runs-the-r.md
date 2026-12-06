@@ -1,6 +1,6 @@
 # Package 1: Integrator: merges, reviews SQL, runs the release
 
-Owner: **Amir**
+Owner: **the integrator**
 
 > The GitHub handle for this package is not set yet. That is the integrator's job, in
 > `docs/packages.json`. Until then every review request goes to them.

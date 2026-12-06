@@ -1,6 +1,6 @@
 # Package 6: Test and release: the adversary
 
-Owner: **Ayman**
+Owner: **the adversary**
 
 > The GitHub handle for this package is not set yet. That is the integrator's job, in
 > `docs/packages.json`. Until then every review request goes to them.

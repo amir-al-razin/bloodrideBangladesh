@@ -51,7 +51,7 @@ Do not merge your own work. I merge.
 
 ---
 
-**Saa'd - the donor side, package 4**
+**The donor builder, package 4**
 
 What it is: everything a blood donor touches. The Android app, the email-free page, the alert screen, the
 health questions, the limits, and the certificate after donating.
@@ -82,7 +82,7 @@ opened the page and read it.
 
 ---
 
-**Abir - the rider side, package 3**
+**The rider builder, package 3**
 
 What it is: everything a rider touches. The Android app, taking a trip, the two codes, the rest countdown,
 the ride home, and the dot on the map that the family watches.
@@ -114,10 +114,10 @@ the repository.
 
 ---
 
-**Farhan - the hospital side and the family/ops side, packages 2 and 5**
+**The hospital-side and family/ops builder, packages 2 and 5**
 
-You have two surfaces because we are one person short for two days. Mostafa takes the second one when he
-is back, and you keep the first. Do not pause either of them.
+You hold two surfaces because we are one person short for two days. The second transfers to
+the returning member when they are back, and you keep the first. Do not pause either of them.
 
 What it is: package 2 is what a blood bank does, approving a slip and running the counter. Package 5 is
 what a patient's family sees, plus the board our team watches.
@@ -147,7 +147,7 @@ The floor: `scripts/preflight.sh 2 --full` passes, and you looked at both desks 
 
 ---
 
-**Ayman - finding the flaws, package 6**
+**The adversary, package 6**
 
 You are not here to run the tests other people wrote. You are here to break the app on purpose, and then
 make sure it cannot break that way again.
@@ -176,7 +176,7 @@ The floor: you have broken it at least five times and each break now has a check
 
 ---
 
-**Amir - merging, package 1**
+**The integrator, package 1**
 
 Not a build surface. Every pull request comes to me with a `PREFLIGHT PASSED` line, and I do three things
 before merging:
