@@ -1,4 +1,4 @@
--- BloodRide sample data (phase 1). Owner: Saa'd.
+-- BloodRide sample data (phase 1). Owner: see docs/packages.json
 -- 3 hospitals (each with a staff login), 6 communities with proof and invite codes, 1 admin,
 -- 3,000 student donors around Dhaka with health verdicts and circle membership, past donations,
 -- 3 volunteer riders, historic requests for the reports, and the first fare_rate row.

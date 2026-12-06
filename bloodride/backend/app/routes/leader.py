@@ -1,4 +1,4 @@
-"""The circle leader's console (phase 1, slice 1). Owner: Abir.
+"""The circle leader's console (phase 1, slice 1). Owner: package 5.
 
 A leader vouches for the people in their circle and can remove one. They see who is available and
 who is not. They never see a verdict, a wait date, or anything about anyone's health: the view they

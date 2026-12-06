@@ -1,4 +1,4 @@
-"""Donor alerts by web push and Telegram. Owner: Ayman.
+"""Donor alerts by web push and Telegram. Owner: the donor builder.
 
 Every alert is also printed to the server log, so the demo works even with no channel set up.
 """

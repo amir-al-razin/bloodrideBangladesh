@@ -115,16 +115,16 @@ On Windows, use `backend\.venv\Scripts\python` instead of `backend/.venv/bin/pyt
 
 | File | What | Owner |
 |---|---|---|
-| `db/schema.sql` | 19 tables | Saa'd |
-| `db/seed.sql` | 3 hospitals with staff, 302 donors, demo accounts | Saa'd |
-| `db/triggers.sql` | 90-day rule, **no alerts before approval**, audit trail, live updates | Razin |
-| `db/routines.sql` | request, search, alert rounds, accept (row lock), approval, sign-in, sign-up | Mostafa, Farhan, Razin |
-| `db/views.sql` | live progress, staff queue | Abir |
-| `backend/app/routes/` | API: `requests`, `staff`, `alerts`, `donors`, `track`, `auth` | Mostafa, Farhan, Abir |
-| `backend/app/search.py` | the widening search on a timer | Mostafa |
-| `backend/app/notify.py` | browser notifications (and Telegram, parked) | Ayman |
-| `frontend/app/` | one folder per page (table above) | Abir, Farhan, Ayman |
-| `frontend/app/globals.css` | the design, matching bloodridebd.com | Abir |
+| `db/schema.sql` | the tables | package 1 |
+| `db/seed.sql` | hospitals, staff, donors, demo accounts | package 1 |
+| `db/triggers.sql` | 90-day rule, **no alerts before approval**, audit trail, live updates | package 1 |
+| `db/routines.sql` | request, search, alert rounds, accept (row lock), approval, sign-in | package 1 |
+| `db/views.sql` | live progress, staff queue | package 1 |
+| `backend/app/routes/` | each route file says which package owns it | packages 2 to 5 |
+| `backend/app/search.py` | the widening search on a timer | package 1 |
+| `backend/app/notify.py` | browser notifications (and Telegram, parked) | package 4 |
+| `frontend/app/` | one folder per page (table above) | packages 2 to 5 |
+| `frontend/app/globals.css` | the design, matching bloodridebd.com | package 5 |
 
 ## What the screens are
 

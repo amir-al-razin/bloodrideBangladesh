@@ -40,7 +40,7 @@ def staff_of(conn, hospital_id):
     return conn.execute("SELECT user_id FROM hospital_staff WHERE hospital_id = %s", (hospital_id,)).fetchone()["user_id"]
 
 
-# ---------- 90-day rule (Razin)
+# ---------- 90-day rule (the team)
 def test_donation_sets_next_eligible_date(conn):
     d = demo_donor(conn)
     conn.execute("INSERT INTO donation (donor_id, donated_on, source) VALUES (%s, current_date - 10, 'self_reported')", (d,))
@@ -74,7 +74,7 @@ def test_search_skips_donors_inside_90_days(conn):
     assert d in before and d not in after
 
 
-# ---------- slip (Razin, Ayman)
+# ---------- slip (the team, the team)
 def test_no_alerts_before_the_hospital_approves(conn):
     rid = new_request(conn, approve=False)                    # slip still waiting for staff
     with pytest.raises(psycopg.Error) as exc, conn.transaction():
@@ -221,7 +221,7 @@ def test_ab_positive_text_does_not_pass_a_b_positive_request(conn):
     assert "blood_group" in row["failed_checks"]
 
 
-# ---------- audit trail (Razin)
+# ---------- audit trail (the team)
 def test_mission_status_is_logged_and_only_moves_forward(verified_request):
     rid, donors = verified_request
     with connect() as c:
@@ -235,7 +235,7 @@ def test_mission_status_is_logged_and_only_moves_forward(verified_request):
         assert exc.value.sqlstate == "BR005"
 
 
-# ---------- live board (Abir)
+# ---------- live board (the team)
 def test_alert_change_sends_notify(verified_request):
     rid, donors = verified_request
     with connect() as listener, connect() as writer:

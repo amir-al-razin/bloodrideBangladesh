@@ -1,4 +1,4 @@
-"""Hospitals and blood requests. Owner: Mostafa.
+"""Hospitals and blood requests. Owner: package 1 and package 5.
 
 POST /api/requests saves the slip and the request (guest account if needed), reads the slip
 (OCR + auto_check_slip, a hint for staff) and tells the hospital's staff. Donors are alerted only

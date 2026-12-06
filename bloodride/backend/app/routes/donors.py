@@ -1,5 +1,5 @@
 """The signed-in donor's dashboard: profile, settings, location, donation history, "I donated
-elsewhere", who saw my number, alerts, and the alert channels. Owner: Ayman (channels) with Abir (pages).
+elsewhere", who saw my number, alerts, and the alert channels. Owner: the donor builder.
 Everything under /api/me works on the account in the session cookie.
 """
 import json

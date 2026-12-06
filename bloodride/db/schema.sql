@@ -2,7 +2,7 @@
 -- plus phase 1 (1 Dec): community, community_member, community_invite, referral, health_question,
 -- health_verdict, message. The contact_reveal table and donor.listed_for_reveal are gone: a donor's
 -- number is never shown to anyone (docs/DECISIONS.md, 1 Dec).
--- Owner: Saa'd. Run through db/build.sql.
+-- Owner: see docs/packages.json
 
 CREATE EXTENSION IF NOT EXISTS postgis;
 CREATE EXTENSION IF NOT EXISTS pgcrypto;   -- crypt() for password hashes

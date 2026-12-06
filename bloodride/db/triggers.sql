@@ -1,4 +1,4 @@
--- BloodRide triggers (Sprint 1). Owner: Razin.
+-- BloodRide triggers (Sprint 1). Owner: see docs/packages.json
 -- Named errors use SQLSTATE class BR so the API can turn them into clear messages:
 --   BR001 donor_not_eligible   BR002 slip_not_approved   BR005 status_backwards
 

@@ -1,4 +1,4 @@
-"""OCR for the doctor's slip. Owner: Ayman.
+"""OCR for the doctor's slip. Owner: see docs/packages.json
 
 Python only reads the text. The decision (auto_verified or needs_review) is made in the
 database by auto_check_slip(), so the rule lives in one place.

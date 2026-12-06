@@ -1,5 +1,5 @@
 -- BloodRide procedures and functions (Sprint 1).
--- Owners: Mostafa (search, alert wave, submit_request), Farhan (accept_request), Ayman (auto_check_slip).
+-- Owners: see docs/packages.json
 -- Named errors (SQLSTATE class BR):
 --   BR003 request_not_found   BR004 alert_not_found   BR006 request_closed   BR007 already_responded
 

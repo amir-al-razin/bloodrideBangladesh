@@ -1,4 +1,4 @@
--- BloodRide roles and row-level security (phase 1, slice 0). Owner: Razin.
+-- BloodRide roles and row-level security (phase 1, slice 0). Owner: see docs/packages.json
 --
 -- Why this exists at all: the course brief asks for at least two roles whose privileges genuinely
 -- differ, and the product needs it too. A rider must not be able to read donor health. A donor must

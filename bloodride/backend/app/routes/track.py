@@ -1,4 +1,4 @@
-"""The patient's private tracking page and its live updates. Owner: Abir.
+"""The patient's private tracking page and its live updates. Owner: see docs/packages.json
 
 The trigger trg_notify_live_board sends NOTIFY live_board '<request_id>' whenever an alert or
 the request changes. Each open page holds a server-sent-events stream; this endpoint LISTENs and

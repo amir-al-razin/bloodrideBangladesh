@@ -1,4 +1,4 @@
-"""What a donor sees after an alert: details, seen, Accept / Can't donate. Owner: Farhan.
+"""What a donor sees after an alert: details, seen, Accept / Can't donate. Owner: the donor builder.
 The donor is the signed-in account; the alert is addressed by request id.
 """
 import psycopg

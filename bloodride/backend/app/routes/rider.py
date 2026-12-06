@@ -1,4 +1,4 @@
-"""The rider's side (phase 1, slice 4). Owner: Abir with Farhan.
+"""The rider's side (phase 1, slice 4). Owner: package 3.
 
 A rider is a vetted student on a motorbike. They see the area and the distance of a trip, never the
 house and never the donor's number, until they accept. Then the pickup code, the drop-off code and

@@ -1,5 +1,5 @@
 """Two donors press Accept at the same moment: exactly one wins, the other becomes a backup.
-Owner: Farhan."""
+Owner: package 6 (test and release)."""
 import threading
 
 import psycopg

@@ -1,4 +1,4 @@
-"""The ops desk (phase 1, slice 7). Owner: Ayman with Abir.
+"""The ops desk (phase 1, slice 7). Owner: package 5.
 
 One screen for everything that needs a human right now: approvals nobody decided, trips with no
 rider, trips that stopped moving, donors who said they felt unwell, blocked numbers. Plus the five
