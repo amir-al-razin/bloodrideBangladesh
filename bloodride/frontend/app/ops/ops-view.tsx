@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import SignIn from "@/components/sign-in";
-import { get, getMe, post, when, type Me } from "@/lib/api";
+import { del, get, getMe, post, when, type Me } from "@/lib/api";
 
 // The ops desk (phase 1, slice 7). Everything that needs a human in one list, and the five reports.
 
@@ -27,12 +27,32 @@ const KIND: Record<string, string> = {
   blocked_number: "Number blocked",
 };
 
-const REPORT_TITLES: [string, string][] = [
-  ["approval_wait", "1. How long a blood bank takes to decide (median minutes)"],
-  ["unfilled", "2. Requests per circle, and how many were filled"],
-  ["circle_yield", "3. Of the donors we alerted in a circle, how many said yes"],
-  ["referrals", "4. The referral chain, and the donations that came from it"],
-  ["rider_fares", "5. What each rider completed and what they are owed"],
+const REPORTS_META: [string, string, string][] = [
+  [
+    "approval_wait",
+    "1. How long a blood bank takes to decide (median minutes)",
+    "If a hospital’s median wait sits above 10 minutes, call its blood bank contact to check who is watching the desk or add a second staff login.",
+  ],
+  [
+    "unfilled",
+    "2. Requests per circle, and how many were filled",
+    "Where still searching or cancelled stays high for a circle, ask its leader to recruit more active donors in that area before the next emergency.",
+  ],
+  [
+    "circle_yield",
+    "3. Of the donors we alerted in a circle, how many said yes",
+    "Recruit where accepted % is strong; where many donors are alerted but few say yes, ask the circle leader to refresh availability and quiet hours.",
+  ],
+  [
+    "referrals",
+    "4. The referral chain, and the donations that came from it",
+    "Thank the top inviters and ask them to help seed new circles; never tell an inviter whether a specific invitee donated.",
+  ],
+  [
+    "rider_fares",
+    "5. What each rider completed and what they are owed",
+    "Settle fares bdt for completed trips on payday, and call any rider with an open trip that has not closed.",
+  ],
 ];
 
 function pretty(v: unknown): string {
@@ -72,6 +92,10 @@ export default function OpsView() {
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
+  const [role, setRole] = useState("");
+  const [contactName, setContactName] = useState("");
+  const [contactPhone, setContactPhone] = useState("");
+  const [savingContact, setSavingContact] = useState(false);
 
   const loadMe = useCallback(() => { getMe().then(setMe).catch(() => setMe(null)); }, []);
   const load = useCallback(() => {
@@ -94,6 +118,33 @@ export default function OpsView() {
     try {
       await post(path, body ?? {});
       setNote("Done.");
+      load();
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  }
+
+  async function addContact(e: React.FormEvent) {
+    e.preventDefault();
+    setNote(""); setError(""); setSavingContact(true);
+    try {
+      await post("/api/ops/contacts", { role, name: contactName, phone: contactPhone });
+      setRole(""); setContactName(""); setContactPhone("");
+      setNote("On-call number added.");
+      load();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setSavingContact(false);
+    }
+  }
+
+  async function removeContact(c: Contact) {
+    if (!confirm(`Remove ${c.name} (${c.role}) from the on-call list?`)) return;
+    setNote(""); setError("");
+    try {
+      await del(`/api/ops/contacts/${c.contact_id}`);
+      setNote("On-call number removed.");
       load();
     } catch (err) {
       setError((err as Error).message);
@@ -197,17 +248,34 @@ export default function OpsView() {
               <b>{c.role}</b>
               <span className="small" style={{ display: "block" }}>{c.name}</span>
             </span>
-            <a className="btn ghost sm" href={`tel:${c.phone}`}>{c.phone}</a>
+            <div className="row" style={{ gap: 8 }}>
+              <a className="btn ghost sm" href={`tel:${c.phone}`}>{c.phone}</a>
+              <button type="button" className="btn ghost sm" onClick={() => removeContact(c)}>Remove</button>
+            </div>
           </li>
         ))}
-        {contacts.length === 0 && <li><span className="small">No numbers yet. Add them in ops_contact.</span></li>}
+        {contacts.length === 0 && <li><span className="small">No numbers yet. Add one below.</span></li>}
       </ul>
+      <form className="card stack" style={{ marginTop: 12 }} onSubmit={addContact}>
+        <b>Add on-call number</b>
+        <div className="grid three">
+          <input className="input" placeholder="Role (e.g. DMCH blood bank)" value={role} onChange={(e) => setRole(e.target.value)} required />
+          <input className="input" placeholder="Name" value={contactName} onChange={(e) => setContactName(e.target.value)} required />
+          <input className="input" placeholder="Phone number" value={contactPhone} onChange={(e) => setContactPhone(e.target.value)} required />
+        </div>
+        <div>
+          <button type="submit" className="btn sm" disabled={savingContact}>
+            {savingContact ? "Adding…" : "Add number"}
+          </button>
+        </div>
+      </form>
 
       <h2 style={{ marginTop: 36 }}>The five reports</h2>
-      {REPORT_TITLES.map(([key, title]) => (
+      {REPORTS_META.map(([key, title, hint]) => (
         <section className="card stack" key={key} style={{ marginTop: 16 }}>
           <b>{title}</b>
           <Table rows={reports?.[key] ?? []} />
+          <p className="small">{hint}</p>
         </section>
       ))}
     </>

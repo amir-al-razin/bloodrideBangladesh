@@ -84,7 +84,8 @@ pages need no account and use a private tracking link instead.
 | `GET` `/api/ops/calls` | People who pressed 'call me'. This is the one place the two phone numbers sit together, |
 | `POST` `/api/ops/calls/{relay_id}/done` | Call Done |
 | `GET` `/api/ops/contacts` | The numbers to ring when a blood bank is late or a rider is stuck. |
-| `POST` `/api/ops/contacts` | Add Contact |
+| `POST` `/api/ops/contacts` | Add an on-call phone number to the ops desk list. |
+| `DELETE` `/api/ops/contacts/{contact_id}` | Remove an on-call phone number from the ops desk list. |
 | `GET` `/api/ops/live` | Every mission in flight, across all hospitals. |
 | `POST` `/api/ops/missions/{mission_id}/car` | No rider took it in five minutes. The team books and pays for a car instead. |
 | `POST` `/api/ops/numbers/{user_id}/block` | Block |
