@@ -16,7 +16,9 @@ import kotlin.concurrent.thread
  */
 object LocationReporter {
 
-    private const val EVERY_MS = 30_000L
+    // the family sees the dot within a second of each upload, so the upload is the only delay left.
+    // 12 s while a trip is open, and nothing at all when it is not: the server refuses it anyway.
+    private const val EVERY_MS = 12_000L
 
     fun start(activity: Activity, onDenied: () -> Unit = {}) {
         if (Build.VERSION.SDK_INT >= 23 &&
@@ -43,7 +45,7 @@ object LocationReporter {
         }
         runCatching {
             manager.requestLocationUpdates(LocationManager.GPS_PROVIDER, EVERY_MS, 10f, listener)
-            manager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, EVERY_MS, 25f, listener)
+            manager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, EVERY_MS, 20f, listener)
         }
     }
 }

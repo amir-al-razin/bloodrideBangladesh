@@ -168,3 +168,17 @@ no line is drawn and the estimate already in the trip is used.
 **Refused:** calling a routing service from the browser on every view, and drawing a straight line as if it
 were a road. The first makes a demo depend on a stranger's server; the second is a lie that looks like a
 feature.
+
+## 2026-12-06 - A rider moving notifies the family, on the stream they already hold
+
+**Chosen:** a trigger on `rider.last_location` sends `pg_notify('live_board', request_id)` for every open
+mission of that rider, so the dot rides the same server-sent-event stream as "donor accepted". Measured:
+**26 to 27 ms** from the phone's upload to the page's next frame, where the poll gave 0 to 30 seconds
+depending on where you landed in the cycle.
+
+**Refused:** raising the poll frequency to fake it. That reads as one bug (battery) and one lie (a page that
+looks live but is only lucky).
+
+The check that measures this lives in `scripts/realtime_check.py` and is part of the release gate, because
+"it is real time" is a claim until it has a number. Its first version posted identical coordinates, the
+trigger correctly did nothing, and the script reported a failure that was its own fault.
