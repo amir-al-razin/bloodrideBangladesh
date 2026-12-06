@@ -157,3 +157,14 @@ need a key and a bill, for a project that needs one quiet basemap.
 A basemap that competes with them is a design failure, not a data problem.
 
 Attribution stays on the map, as CARTO's terms require.
+
+## 2026-12-06 - The route is fetched once and stored, never drawn live
+
+**Chosen:** when a rider accepts, the API asks OSRM for the road between the donor and the hospital, once,
+and stores the geometry and the duration on `trip` (migration 0002). The family page draws that line and
+shows "about N minutes by road". If the routing server is unreachable, the trip is still perfectly valid:
+no line is drawn and the estimate already in the trip is used.
+
+**Refused:** calling a routing service from the browser on every view, and drawing a straight line as if it
+were a road. The first makes a demo depend on a stranger's server; the second is a lie that looks like a
+feature.

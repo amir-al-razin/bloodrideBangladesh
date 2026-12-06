@@ -32,6 +32,8 @@ async def snapshot(conn, token: str) -> dict | None:
                   CASE WHEN rd.location_at > now() - interval '5 minutes'
                        THEN round(ST_X(rd.last_location::geometry)::numeric, 5) END AS rider_lng,
                   rd.location_at AS rider_seen_at,
+                  (SELECT t.route_geojson FROM trip t WHERE t.mission_id = m.mission_id AND t.leg_no = 1) AS route,
+                  (SELECT t.route_minutes FROM trip t WHERE t.mission_id = m.mission_id AND t.leg_no = 1) AS route_minutes,
                   round(ST_Y(h.location::geometry)::numeric, 5) AS hospital_lat,
                   round(ST_X(h.location::geometry)::numeric, 5) AS hospital_lng
              FROM mission m

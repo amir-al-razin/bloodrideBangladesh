@@ -12,6 +12,7 @@ import { useEffect, useRef, useState } from "react";
 
 type Leaflet = {
   map: (el: HTMLElement, opts: object) => LMap;
+  polyline: (points: [number, number][], opts: object) => { addTo: (m: LMap) => void };
   tileLayer: (url: string, opts: object) => { addTo: (m: LMap) => void };
   marker: (at: [number, number], opts: object) => LMarker;
   divIcon: (opts: object) => object;
@@ -73,9 +74,10 @@ const DEG = (a: [number, number], b: [number, number]) => {
   return (Math.atan2(y, x) * 180) / Math.PI;   // 0 = north, clockwise
 };
 
-export default function Map({ riderLat, riderLng, hospitalLat, hospitalLng, label }: {
+export default function Map({ riderLat, riderLng, hospitalLat, hospitalLng, label, route }: {
   riderLat: number | null; riderLng: number | null;
   hospitalLat: number; hospitalLng: number; label: string;
+  route: { coordinates: [number, number][] } | null;
 }) {
   const box = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<LMap | null>(null);
@@ -98,6 +100,13 @@ export default function Map({ riderLat, riderLng, hospitalLat, hospitalLng, labe
           detectRetina: true,
           attribution: '&copy; OpenStreetMap &copy; CARTO',
         }).addTo(map);
+
+        // the road, drawn under everything: a white casing and a red line, so it survives a light basemap
+        if (route?.coordinates?.length) {
+          const line = route.coordinates.map(([lng, lat]) => [lat, lng] as [number, number]);
+          L.polyline(line, { color: "#ffffff", weight: 9, opacity: 0.9, lineCap: "round" }).addTo(map);
+          L.polyline(line, { color: "#E11D48", weight: 5, opacity: 0.95, lineCap: "round" }).addTo(map);
+        }
 
         L.marker([hospitalLat, hospitalLng], {
           icon: L.divIcon({ className: "", html: PIN, iconSize: [30, 38], iconAnchor: [15, 38] }),

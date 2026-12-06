@@ -7,6 +7,7 @@ the address appear, and the family watches them arrive.
 Pages: GET /api/rider/trips (open trips near me + my active trip), POST /api/rider/trips/{id}/accept,
 GET /api/rider/trips/{id}, POST /api/rider/trips/{id}/pickup, POST /api/rider/trips/{id}/checklist.
 """
+import asyncio
 import json
 
 import psycopg
@@ -15,6 +16,7 @@ from pydantic import BaseModel
 
 from .. import db
 from ..auth import any_user
+from ..route import road_route
 
 router = APIRouter(prefix="/api/rider")
 
@@ -141,8 +143,26 @@ async def accept(mission_id: int, user: dict = Depends(rider_user)):
                 "BR023": (403, "Go on duty before taking a trip"),
             }.get(exc.sqlstate, (409, "This trip cannot be taken"))
             raise HTTPException(message[0], {"error": exc.sqlstate, "message": message[1]}) from exc
+    # the road itself, stored once so the family map has a line and a real ETA, not a guess
+    async with db.tx() as conn:
+        cur = await conn.execute(
+            """SELECT ST_Y(d.home_location::geometry) AS d_lat, ST_X(d.home_location::geometry) AS d_lng,
+                      ST_Y(h.location::geometry) AS h_lat, ST_X(h.location::geometry) AS h_lng
+                 FROM mission m JOIN donor d ON d.user_id = m.donor_id
+                 JOIN blood_request r USING (request_id) JOIN hospital h USING (hospital_id)
+                WHERE m.mission_id = %s""", (mission_id,))
+        ends = await cur.fetchone()
+    route, minutes = (None, None)
+    if ends:
+        route, minutes = await asyncio.to_thread(road_route, ends["d_lat"], ends["d_lng"], ends["h_lat"], ends["h_lng"])
+        if route:
+            async with db.tx() as conn:
+                await conn.execute(
+                    "UPDATE trip SET route_geojson = %s::jsonb, route_minutes = %s WHERE mission_id = %s AND leg_no = 1",
+                    (json.dumps(route), minutes, mission_id))
     return {"accepted": True, "pickup_code": row["p_pickup_code"],
-            "fare_bdt": row["p_fare_bdt"], "est_km": _json(row["p_est_km"])}
+            "fare_bdt": row["p_fare_bdt"], "est_km": _json(row["p_est_km"]),
+            "route": bool(route), "route_minutes": minutes}
 
 
 class Checklist(BaseModel):

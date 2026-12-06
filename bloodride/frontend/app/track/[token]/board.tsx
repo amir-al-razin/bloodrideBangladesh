@@ -9,7 +9,8 @@ import Map from "./map";
 type Donor = { donor: string; distance_km: string; mission_status: string; rider: string | null;
                rider_plate: string | null; codes_ready: boolean;
                rider_lat: string | null; rider_lng: string | null; rider_seen_at: string | null;
-               hospital_lat: string; hospital_lng: string };
+               hospital_lat: string; hospital_lng: string;
+               route: { coordinates: [number, number][] } | null; route_minutes: number | null };
 type BoardData = {
   request_id: number; status: string; blood_group: string; bags_needed: number; urgency: string;
   needed_by: string; created_at: string; hospital: string; slip_status: string; approved_at: string | null;
@@ -164,11 +165,17 @@ export default function Board() {
                     ? `Your rider was seen at ${new Date(String(withRider.rider_seen_at)).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}.`
                     : "Your rider is on the way. The map appears once their phone has a position."}
                 </p>
+                {withRider.route_minutes ? (
+                  <p className="small" style={{ marginTop: 6, fontWeight: 600 }}>
+                    About {withRider.route_minutes} minutes by road. The line is the route your rider will take.
+                  </p>
+                ) : null}
                 <Map
                   riderLat={withRider.rider_lat != null ? Number(withRider.rider_lat) : null}
                   riderLng={withRider.rider_lng != null ? Number(withRider.rider_lng) : null}
                   hospitalLat={Number(withRider.hospital_lat)}
                   hospitalLng={Number(withRider.hospital_lng)}
+                  route={withRider.route}
                   label="Your rider"
                 />
               </>

@@ -19,7 +19,7 @@ import androidx.compose.ui.viewinterop.AndroidView
  * Everything it draws comes from the server: the blood bank, and - only while a rider has an open
  * trip and a position less than five minutes old - the rider's dot. Nothing else, ever.
  */
-private fun mapHtml(pointsJson: String, zoom: Int): String = """
+private fun mapHtml(pointsJson: String, zoom: Int, roadJson: String): String = """
 <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
@@ -34,10 +34,16 @@ private fun mapHtml(pointsJson: String, zoom: Int): String = """
   var pin = '<svg viewBox="0 0 32 40" width="30" height="38"><path d="M16 39C16 39 30 23.2 30 15A14 14 0 1 0 2 15C2 23.2 16 39 16 39Z" fill="#09090B" stroke="#fff" stroke-width="2"/><path d="M16 8v14M9 15h14" stroke="#fff" stroke-width="3.4" stroke-linecap="round"/></svg>';
   var bike = '<div class="arrow" style="transform-origin:50% 50%"><svg viewBox="0 0 40 40" width="40" height="40"><circle cx="20" cy="20" r="16" fill="#E11D48" fill-opacity=".12"/><circle cx="20" cy="20" r="11" fill="#E11D48" stroke="#fff" stroke-width="3"/><path d="M20 12 L25 20 L20 18.5 L15 20 Z" fill="#fff"/></svg></div>';
 
+  var road = $roadJson;
   var map = L.map('m', {zoomControl:false, attributionControl:true, zoomSnap:0.5});
   // CARTO Positron: near-white and quiet, so the two dots are the only thing worth looking at
   L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
               {subdomains:'abcd', maxZoom:20, detectRetina:true, attribution:'&copy; OpenStreetMap &copy; CARTO'}).addTo(map);
+
+  if (road.length > 2) {
+    L.polyline(road, {color:'#ffffff', weight:9, opacity:.9, lineCap:'round'}).addTo(map);
+    L.polyline(road, {color:'#E11D48', weight:5, opacity:.95, lineCap:'round'}).addTo(map);
+  }
 
   var marks = {};
   pts.forEach(function (p) {
@@ -51,6 +57,7 @@ private fun mapHtml(pointsJson: String, zoom: Int): String = """
   });
   if (marks.riderAt && marks.hospitalAt) {
     map.fitBounds([marks.riderAt, marks.hospitalAt], {padding:[40,40], maxZoom:16});
+    if (road.length > 2) map.fitBounds(road, {padding:[30,30], maxZoom:16});
   } else {
     var only = marks.riderAt || marks.hospitalAt;
     if (only) map.setView(only, $zoom);
@@ -88,8 +95,11 @@ fun MapView(
     hospitalLat: Double?, hospitalLng: Double?,
     riderLat: Double?, riderLng: Double?,
     riderLabel: String = "Rider",
-    height: Int = 200
+    height: Int = 200,
+    route: List<Pair<Double, Double>> = emptyList()
 ) {
+    val road = if (route.isEmpty()) "[]" else
+        route.joinToString(",", "[", "]") { (lat, lng) -> "[$lat,$lng]" }
     val points = buildList {
         if (hospitalLat != null && hospitalLng != null)
             add("""{"id":"hospital","kind":"hospital","lat":$hospitalLat,"lng":$hospitalLng,"label":"Blood bank"}""")
@@ -109,7 +119,7 @@ fun MapView(
                     settings.useWideViewPort = true
                     setBackgroundColor(android.graphics.Color.parseColor("#f4f4f5"))
                     tag = "br-map"
-                    loadDataWithBaseURL("https://bloodridebd.com", mapHtml(points.joinToString(",", "[", "]"), 14),
+                    loadDataWithBaseURL("https://bloodridebd.com", mapHtml(points.joinToString(",", "[", "]"), 14, road),
                         "text/html", "utf-8", null)
                 }
             },
