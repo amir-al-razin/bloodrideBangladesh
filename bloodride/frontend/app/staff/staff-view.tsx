@@ -18,6 +18,26 @@ type Decided = {
 
 const URGENT_TAG: Record<string, string> = { emergency: "red", urgent: "black", scheduled: "" };
 
+type SeenSnapshot = { at: string; ids: number[] };
+
+function readSeen(userId: number): SeenSnapshot | null {
+  try {
+    const raw = window.localStorage.getItem(`bloodride_staff_last_seen_${userId}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed?.ids)) return { at: String(parsed.at ?? ""), ids: parsed.ids };
+  } catch {}
+  return null;
+}
+
+function writeSeen(userId: number, ids: number[]): SeenSnapshot {
+  const snap: SeenSnapshot = { at: new Date().toISOString(), ids };
+  try {
+    window.localStorage.setItem(`bloodride_staff_last_seen_${userId}`, JSON.stringify(snap));
+  } catch {}
+  return snap;
+}
+
 export default function StaffView() {
   const [me, setMe] = useState<Me | null | undefined>(undefined);
   const [queue, setQueue] = useState<Pending[]>([]);
@@ -26,9 +46,14 @@ export default function StaffView() {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [push, setPush] = useState("");
+  const [seenBaseline, setSeenBaseline] = useState<SeenSnapshot | null>(null);
   const seen = useRef<Set<number>>(new Set());
+  const queueRef = useRef<Pending[]>([]);
+  const initializedForUser = useRef<number | null>(null);
 
   const loadMe = useCallback(() => { getMe().then(setMe).catch(() => setMe(null)); }, []);
+
+  const userId = me?.user_id ?? null;
 
   const load = useCallback(async () => {
     try {
@@ -37,13 +62,19 @@ export default function StaffView() {
       const fresh = q.filter((p) => !seen.current.has(p.request_id));
       if (fresh.length && seen.current.size && document.hidden) document.title = `(${q.length}) New blood request`;
       q.forEach((p) => seen.current.add(p.request_id));
+      queueRef.current = q;
+      if (userId && initializedForUser.current !== userId) {
+        initializedForUser.current = userId;
+        const existing = readSeen(userId);
+        setSeenBaseline(existing ?? writeSeen(userId, q.map((p) => p.request_id)));
+      }
       setQueue(q);
       setRecent(r);
       setError("");
     } catch (e) {
       setError((e as Error).message);
     }
-  }, []);
+  }, [userId]);
 
   useEffect(loadMe, [loadMe]);
 
@@ -53,8 +84,23 @@ export default function StaffView() {
     load();
     const t = setInterval(load, 10_000);
     const onFocus = () => { document.title = "Hospital staff · BloodRide BD"; };
+    const saveOnLeave = () => {
+      if (initializedForUser.current === me.user_id) {
+        writeSeen(me.user_id, queueRef.current.map((p) => p.request_id));
+      }
+    };
+    const onVisibility = () => {
+      if (document.hidden) saveOnLeave();
+    };
     window.addEventListener("focus", onFocus);
-    return () => { clearInterval(t); window.removeEventListener("focus", onFocus); };
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pagehide", saveOnLeave);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pagehide", saveOnLeave);
+    };
   }, [me, load]);
 
   async function decide(p: Pending, approve: boolean) {
@@ -75,7 +121,17 @@ export default function StaffView() {
     }
   }
 
+  function markAllSeen() {
+    if (!me) return;
+    setSeenBaseline(writeSeen(me.user_id, queue.map((p) => p.request_id)));
+  }
+
   async function signOut() {
+    if (me && initializedForUser.current === me.user_id) {
+      writeSeen(me.user_id, queueRef.current.map((p) => p.request_id));
+    }
+    initializedForUser.current = null;
+    setSeenBaseline(null);
     await post("/api/auth/logout");
     setMe(null);
   }
@@ -91,6 +147,9 @@ export default function StaffView() {
       </div>
     );
   }
+
+  const seenSet = seenBaseline ? new Set(seenBaseline.ids) : null;
+  const newIds = new Set(seenSet ? queue.filter((p) => !seenSet.has(p.request_id)).map((p) => p.request_id) : []);
 
   return (
     <>
@@ -110,7 +169,15 @@ export default function StaffView() {
       {message && <p className="notice ok" style={{ marginTop: 20 }} role="status">{message}</p>}
       {error && <p className="error" role="alert">{error}</p>}
 
-      <h2 style={{ marginTop: 36 }}>Waiting for approval {queue.length > 0 && <span className="count">{queue.length}</span>}</h2>
+      <div className="spread" style={{ marginTop: 36 }}>
+        <h2>
+          Waiting for approval {queue.length > 0 && <span className="count">{queue.length}</span>}
+          {newIds.size > 0 && <span className="tag amber" style={{ marginLeft: 10 }}>{newIds.size} new since last look</span>}
+        </h2>
+        {newIds.size > 0 && (
+          <button type="button" className="btn ghost sm" onClick={markAllSeen}>Mark all seen</button>
+        )}
+      </div>
       {queue.length === 0 && <p className="card soft" style={{ marginTop: 14 }}>Nothing waiting. New requests appear here by themselves.</p>}
       {queue.map((p) => (
         <article className="card accent req-card" key={p.request_id} style={{ marginTop: 16 }}>
@@ -122,7 +189,10 @@ export default function StaffView() {
             <div className="row">
               <span className="group-badge sm">{p.blood_group}</span>
               <div>
-                <h3>{p.bags_needed} bag{p.bags_needed > 1 ? "s" : ""} · <span className={`tag ${URGENT_TAG[p.urgency]}`}>{p.urgency}</span></h3>
+                <h3>
+                  {p.bags_needed} bag{p.bags_needed > 1 ? "s" : ""} · <span className={`tag ${URGENT_TAG[p.urgency]}`}>{p.urgency}</span>
+                  {newIds.has(p.request_id) && <span className="tag amber" style={{ marginLeft: 8 }}>New</span>}
+                </h3>
                 <span className="small">Sent {when(p.created_at)} ({p.minutes_waiting} min ago) · needed by {when(p.needed_by)}</span>
                 {p.escalated_at && (
                   <span className="tag red" style={{ display: "inline-flex", marginTop: 6 }}>
