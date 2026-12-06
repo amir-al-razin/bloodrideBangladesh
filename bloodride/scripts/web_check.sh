@@ -54,7 +54,8 @@ check() {  # check <label> <session> <path> <marker>
 # --- the data the checks need ---------------------------------------------------------------
 TOKEN=$($PSQL "SELECT tracking_token FROM blood_request WHERE status = 'filled' ORDER BY request_id DESC LIMIT 1")
 REQUEST=$($PSQL "SELECT request_id FROM blood_request WHERE status = 'filled' ORDER BY request_id DESC LIMIT 1")
-DONATION=$($PSQL "SELECT donation_id FROM donation ORDER BY donation_id DESC LIMIT 1")
+# only a donation that came out of a mission has a certificate (the seeded history does not): run phase1_flow.sh first
+DONATION=$($PSQL "SELECT max(donation_id) FROM v_certificate")
 DONOR_PHONE=$($PSQL "SELECT u.phone FROM donor_alert a JOIN app_user u ON u.user_id = a.donor_id
                       WHERE a.request_id = $REQUEST AND a.response = 'accepted' LIMIT 1")
 # a trip in hand, so the map has something real to draw. One query for the pair: two queries with the
@@ -96,10 +97,19 @@ login web-ops    "$BASE/ops"    01700000000 bloodride123
 check "ops desk"            web-ops    "/ops"                     "The five reports"
 check "ops calls"           web-ops    "/ops"                     "Calls to make"
 
-login web-donor  "$BASE/staff"  "${DONOR_PHONE:-01800000001}" sprint2-login
+# The two demo donors (018...) use the demo password; the 3,000 bulk donors use the sprint-2 one (db/seed.sql).
+DONOR_PHONE=${DONOR_PHONE:-01800000001}
+case "$DONOR_PHONE" in 018*) DONOR_PW=bloodride123 ;; *) DONOR_PW=sprint2-login ;; esac
+login web-donor  "$BASE/staff"  "$DONOR_PHONE" "$DONOR_PW"
 check "donor page"          web-donor  "/donor"                   "Available for alerts"
 [ -n "$REQUEST" ] && check "donor alert"   web-donor  "/alert/$REQUEST"  "All my requests"
-[ -n "$DONATION" ] && check "certificate"  web-donor  "/certificate/$DONATION" "Certificate of donation"
+# A certificate is only shown to the donor who gave it, so open it as that donor, not as the one above.
+if [ -n "$DONATION" ]; then
+  CERT_PHONE=$($PSQL "SELECT u.phone FROM donation d JOIN app_user u ON u.user_id = d.donor_id WHERE d.donation_id = $DONATION")
+  case "$CERT_PHONE" in 018*) CERT_PW=bloodride123 ;; *) CERT_PW=sprint2-login ;; esac
+  login web-cert "$BASE/staff" "$CERT_PHONE" "$CERT_PW"
+  check "certificate"  web-cert  "/certificate/$DONATION" "Certificate of donation"
+fi
 
 login web-leader "$BASE/leader" 01750000001 bloodride123
 check "leader console"      web-leader "/leader"                  "Invite codes"
