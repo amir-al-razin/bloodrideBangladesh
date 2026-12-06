@@ -15,8 +15,8 @@ by itself, so your current folder never matters.
 ## 2. Run it
 
 ```bash
-bash ~/bloodrideBangladesh/start.sh demo     # looking and pressing buttons: containers, sample data
-bash ~/bloodrideBangladesh/start.sh dev      # changing code: reloads as you edit
+bash ~/bloodrideBangladesh/start.sh dev      # use this. Reloads as you edit, and picks free ports
+bash ~/bloodrideBangladesh/start.sh demo     # containers, for a demo or a deploy only
 bash ~/bloodrideBangladesh/start.sh status   # is it up?
 bash ~/bloodrideBangladesh/start.sh stop     # stop the containers
 ```

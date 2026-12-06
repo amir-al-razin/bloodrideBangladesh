@@ -7,6 +7,7 @@
 #   bash /full/path/to/bloodrideBangladesh/start.sh status   what is running right now
 #   bash /full/path/to/bloodrideBangladesh/start.sh stop     stop the containers
 #   bash /full/path/to/bloodrideBangladesh/start.sh restart   stop and start again, same data
+#   bash /full/path/to/bloodrideBangladesh/start.sh undocker  remove the compose stack and free its ports
 #   bash /full/path/to/bloodrideBangladesh/start.sh test     the test suite only
 #   bash /full/path/to/bloodrideBangladesh/start.sh onboard [package]   what to read, and what to do next
 #
@@ -100,6 +101,16 @@ for number, pkg in sorted(spec['packages'].items()):
       say "the host Docker daemon refused to stop the containers. That is the machine, not the project."
       say "  sudo systemctl restart docker   (then run: bash $ROOT/start.sh stop)"
     fi
+    ;;
+  undocker)
+    say "removing the compose stack (the database container used by 'dev' is left alone)"
+    if ! "${COMPOSE[@]}" down --remove-orphans; then
+      say "the host Docker daemon refused. One of these two, then run undocker again:"
+      say "  sudo systemctl restart docker"
+      say "  sudo docker compose -f $ROOT/bloodride/docker-compose.yml --project-directory $ROOT/bloodride down --remove-orphans"
+      exit 1
+    fi
+    say "done. Ports 8000 and 3000 are free; run: bloodride dev"
     ;;
   restart)
     "${COMPOSE[@]}" restart 2>/dev/null || say "restart refused: sudo systemctl restart docker, or sudo docker compose -f $ROOT/bloodride/docker-compose.yml --project-directory $ROOT/bloodride restart"

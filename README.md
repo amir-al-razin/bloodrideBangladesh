@@ -12,8 +12,8 @@ A blood donor in Dhaka only gives blood. We handle everything else: real request
 One command, from any terminal in any folder. It finds the repository itself:
 
 ```bash
-bash start.sh demo      # containers with sample data; needs only Docker
-bash start.sh dev       # development, reloads as you edit; needs Docker, Python 3.12, Node 20
+bash start.sh dev       # use this: reloads as you edit, picks free ports, needs Docker for the database only
+bash start.sh demo      # containers, for a demo or a deploy
 bash start.sh status    # is it running?
 bash start.sh check 4   # the checks that decide whether work is done
 bash start.sh onboard   # who holds which package, and what to read first

@@ -96,8 +96,8 @@ The long form always works, and the action always follows the script name. `demo
 command, and `command not found: demo` means the script name was lost in the paste:
 
 ```bash
-bash /path/to/bloodrideBangladesh/start.sh demo      # the demo in containers, sample data, ~3 min first run
-bash /path/to/bloodrideBangladesh/start.sh dev       # daily development, reloads as you edit
+bash /path/to/bloodrideBangladesh/start.sh dev       # use this. Reloads as you edit, picks free ports
+bash /path/to/bloodrideBangladesh/start.sh demo      # containers, only for a demo or a deploy
 bash /path/to/bloodrideBangladesh/start.sh check 4    # the checks that decide whether work is done
 bash /path/to/bloodrideBangladesh/start.sh status    # what is running, and whether it answers
 bash /path/to/bloodrideBangladesh/start.sh stop      # stop the containers
@@ -107,7 +107,9 @@ Whichever way you run it, the same three checks prove it: `phase1_flow.sh`, `con
 `web_check.sh`. If your stack is on other ports, pass `API_URL`, `WEB_URL` and `CONTRACT_API` rather than
 editing the scripts.
 
-`demo` ends with the API answering on :8000 and the website on :3000. `dev` needs Python, Node and Docker
+`dev` prints the two ports it picked, so a stuck container or another project can never block you. `demo`
+ends with the API on :8000 and the website on :3000, and is only needed when you want the system to look
+exactly like a deployment. `dev` needs Python, Node and Docker
 on the machine; `demo` needs only Docker. Use `demo` for a lab, a deploy, or a laptop that fights with
 Node; use `dev` when you are changing code, because it reloads.
 
