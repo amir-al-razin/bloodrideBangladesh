@@ -182,3 +182,22 @@ looks live but is only lucky).
 The check that measures this lives in `scripts/realtime_check.py` and is part of the release gate, because
 "it is real time" is a claim until it has a number. Its first version posted identical coordinates, the
 trigger correctly did nothing, and the script reported a failure that was its own fault.
+
+## 2026-12-06 - Ayman's branch was harvested, not merged
+
+**Chosen:** his one commit (`0f427be`, home page, FAQ, header nav, request form) could not be merged whole.
+It is 44 commits behind, it rewrites three files that have since been rewritten, and one of its new answers
+states that donor numbers are shared when a donor opts in, which stopped being true when the reveal was
+deleted. Merging it would have restored a promise we removed and deleted the 'urgent' urgency tier that the
+escalation rules and the ops board depend on.
+
+What came in: the FAQ (rewritten to today's truth), and his PowerShell guard that only adds PostgreSQL's bin
+to PATH when PostGIS is actually installed. What did not: the request form change, the top nav, the home page,
+the layout and the CSS, all superseded.
+
+**Why it matters as a habit:** a branch that is a month behind is not "ready to merge", it is a proposal. The
+review question is which sentences are still true, not whether the diff applies.
+
+**Branch hygiene, same day:** `sprint-1-prototype` and `stage-1` were fully merged into main and were deleted
+on both sides; `homepage-and-ui-updates` was deleted after the harvest. `main` is now the only branch, and it
+is the default on GitHub.
