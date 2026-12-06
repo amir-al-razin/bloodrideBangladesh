@@ -24,29 +24,60 @@ private fun mapHtml(pointsJson: String, zoom: Int): String = """
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
   html,body,#m{height:100%;margin:0;background:#f4f4f5}
-  .pin{background:#E11D48;border:3px solid #fff;border-radius:50%;box-shadow:0 1px 4px rgba(0,0,0,.35)}
-  .me{background:#09090B;border:3px solid #fff;border-radius:50%;box-shadow:0 1px 4px rgba(0,0,0,.35)}
+  .arrow{transition:transform .4s ease}
   .leaflet-control-attribution{font-size:9px}
 </style></head>
 <body><div id="m"></div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
   var pts = $pointsJson;
-  var map = L.map('m', {zoomControl:false, attributionControl:true});
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:18, attribution:'&copy; OpenStreetMap'}).addTo(map);
+  var pin = '<svg viewBox="0 0 32 40" width="30" height="38"><path d="M16 39C16 39 30 23.2 30 15A14 14 0 1 0 2 15C2 23.2 16 39 16 39Z" fill="#09090B" stroke="#fff" stroke-width="2"/><path d="M16 8v14M9 15h14" stroke="#fff" stroke-width="3.4" stroke-linecap="round"/></svg>';
+  var bike = '<div class="arrow" style="transform-origin:50% 50%"><svg viewBox="0 0 40 40" width="40" height="40"><circle cx="20" cy="20" r="16" fill="#E11D48" fill-opacity=".12"/><circle cx="20" cy="20" r="11" fill="#E11D48" stroke="#fff" stroke-width="3"/><path d="M20 12 L25 20 L20 18.5 L15 20 Z" fill="#fff"/></svg></div>';
+
+  var map = L.map('m', {zoomControl:false, attributionControl:true, zoomSnap:0.5});
+  // CARTO Positron: near-white and quiet, so the two dots are the only thing worth looking at
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
+              {subdomains:'abcd', maxZoom:20, detectRetina:true, attribution:'&copy; OpenStreetMap &copy; CARTO'}).addTo(map);
+
   var marks = {};
   pts.forEach(function (p) {
-    var icon = L.divIcon({className:'', html:'<div class="' + (p.kind === 'rider' ? 'me' : 'pin') + '" style="width:16px;height:16px"></div>', iconSize:[16,16], iconAnchor:[8,8]});
-    marks[p.id] = L.marker([p.lat, p.lng], {icon: icon}).addTo(map).bindTooltip(p.label);
-  });
-  var focus = pts.filter(function(p){return p.kind==='rider'})[0] || pts[0];
-  if (focus) map.setView([focus.lat, focus.lng], $zoom);
-  window.moveRider = function (lat, lng) {
-    if (marks.rider) { marks.rider.setLatLng([lat, lng]); } 
-    else {
-      marks.rider = L.marker([lat, lng], {icon: L.divIcon({className:'', html:'<div class="me" style="width:16px;height:16px"></div>', iconSize:[16,16], iconAnchor:[8,8]})}).addTo(map).bindTooltip('Rider');
+    if (p.kind === 'rider') {
+      marks.rider = L.marker([p.lat, p.lng], {icon: L.divIcon({className:'', html: bike, iconSize:[40,40], iconAnchor:[20,20]})}).addTo(map);
+      marks.riderAt = [p.lat, p.lng];
+    } else {
+      L.marker([p.lat, p.lng], {icon: L.divIcon({className:'', html: pin, iconSize:[30,38], iconAnchor:[15,38]})}).addTo(map);
+      marks.hospitalAt = [p.lat, p.lng];
     }
-    map.setView([lat, lng]);
+  });
+  if (marks.riderAt && marks.hospitalAt) {
+    map.fitBounds([marks.riderAt, marks.hospitalAt], {padding:[40,40], maxZoom:16});
+  } else {
+    var only = marks.riderAt || marks.hospitalAt;
+    if (only) map.setView(only, $zoom);
+  }
+
+  function bearing(a, b) {
+    var r = Math.PI / 180;
+    var y = Math.sin((b[1]-a[1])*r) * Math.cos(b[0]*r);
+    var x = Math.cos(a[0]*r)*Math.sin(b[0]*r) - Math.sin(a[0]*r)*Math.cos(b[0]*r)*Math.cos((b[1]-a[1])*r);
+    return Math.atan2(y, x) * 180 / Math.PI;
+  }
+
+  // glide to the new position over 1.2 s; a marker that jumps reads as a bug
+  window.moveRider = function (lat, lng) {
+    if (!marks.rider) return;
+    var to = [lat, lng], from = marks.riderAt || to;
+    var el = marks.rider.getElement() && marks.rider.getElement().firstElementChild;
+    if (el) el.style.transform = 'rotate(' + bearing(from, to) + 'deg)';
+    var t0 = performance.now();
+    function step(now) {
+      var t = Math.min(1, (now - t0) / 1200), e = 1 - Math.pow(1 - t, 3);
+      marks.rider.setLatLng([from[0] + (to[0]-from[0])*e, from[1] + (to[1]-from[1])*e]);
+      if (t < 1) requestAnimationFrame(step);
+    }
+    requestAnimationFrame(step);
+    map.panTo(to, {animate:true, duration:1});
+    marks.riderAt = to;
   };
 </script></body></html>
 """.trimIndent()

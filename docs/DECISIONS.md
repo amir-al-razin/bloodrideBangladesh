@@ -142,3 +142,18 @@ used up every AB- donor inside that ring. The search then alerted nobody and loo
 Six is still "a few alerts a week", and it survives a real day at a single hospital. The number is the
 donor's to change, and the reason it is not higher is that a donor who is asked too often stops
 answering, which is the exact failure this whole project exists to prevent.
+
+## 2026-12-06 - CARTO Positron for the map, and an arrow instead of a dot
+
+**Chosen:** CARTO Positron tiles (near-white, sparse labels, no coloured roads), a black pin with a white
+cross for the blood bank, and a bike arrow rotated to the direction of travel that glides between
+positions. Same map document on the website and inside the app, so there is one implementation to fix.
+
+**Refused:** default OpenStreetMap tiles. They render every shop and label in colour, which is why the map
+looked like a random map with two dots dropped on it. Also refused: Google Maps and Mapbox, both of which
+need a key and a bill, for a project that needs one quiet basemap.
+
+**Why:** the map has exactly two things worth looking at, where the blood bank is and where the rider is.
+A basemap that competes with them is a design failure, not a data problem.
+
+Attribution stays on the map, as CARTO's terms require.
