@@ -33,7 +33,26 @@ CID=${CIRCLE%%|*}; CNAME=${CIRCLE#*|}
 CODE=$($DB -c "SELECT code FROM community_invite WHERE community_id = $CID AND kind = 'family' LIMIT 1")
 ok "circle $CID $CNAME, family code $CODE"
 
-step "2. a family sends a request aimed at that circle (AB-, 1 bag)"
+# the flow tests the pipeline, not the rarity of a blood group. Use whichever group still has eligible
+# donors near hospital 1, and say plainly when the demo data is used up instead of failing obscurely.
+GROUP=$($DB -c "SELECT d.blood_group FROM donor d JOIN hospital h ON h.hospital_id = 1
+                JOIN health_verdict hv ON hv.donor_id = d.user_id
+                WHERE hv.verdict = 'can_donate' AND d.is_available
+                  AND (d.next_eligible_date IS NULL OR d.next_eligible_date <= current_date)
+                  AND ST_DWithin(d.home_location, h.location, 5000)
+                  AND NOT EXISTS (SELECT 1 FROM mission m WHERE m.donor_id = d.user_id
+                                   AND m.status NOT IN ('completed','cancelled','failed_screening'))
+                  AND (SELECT count(*) FROM donor_alert a WHERE a.donor_id = d.user_id
+                        AND a.sent_at > now() - interval '7 days') < d.alerts_per_week
+                GROUP BY d.blood_group ORDER BY count(*) DESC LIMIT 1")
+if [ -z "$GROUP" ]; then
+  echo "no eligible donors left near hospital 1: the demo data is saturated (weekly caps, active trips)." >&2
+  echo "Run: bash $ROOT/scripts/reset.sh   then this again." >&2
+  exit 1
+fi
+ok "group with donors left: $GROUP"
+
+step "2. a family sends a request aimed at that circle ($GROUP, 1 bag)"
 python3 - "$JAR/slip.png" <<'PY'
 import struct, zlib, sys
 # a 2x2 PNG, small enough to be a joke and valid enough for the slip reader to skip
@@ -46,7 +65,7 @@ PY
 # the same slip photo cannot be used twice (image_hash UNIQUE), so every run gets its own bytes
 printf 'run-%s-%s' "$RANDOM" "$(date +%s)" >> "$JAR/slip.png"
 REQ=$(curl -fsS -X POST "$API/api/requests" \
-  -F hospital_id=1 -F full_name="E2E Patient" -F phone=01611000001 -F blood_group=AB- \
+  -F hospital_id=1 -F full_name="E2E Patient" -F phone=01611000001 -F blood_group="$GROUP" \
   -F bags_needed=1 -F urgency=urgent -F needed_by="$(date -d '+4 hours' +%Y-%m-%dT%H:%M)" \
   -F community_id="$CID" -F community_code="$CODE" -F slip=@"$JAR/slip.png")
 RID=$(echo "$REQ" | json "['request_id']"); TOKEN=$(echo "$REQ" | json "['tracking_token']")

@@ -11,6 +11,11 @@ The adversarial role keeps this. A bug nobody wrote down did not happen.
 | 5 | Nothing verifies the certificate prints on one page | print `/certificate/<id>` | family + ops | open |
 | 6 | The API container wedged after ~30 minutes: healthy by Docker's check, answering nothing, including from inside the container | `bloodride status` shows api 000 while `docker ps` says healthy | integrator | open; `bloodride restart` clears it, and the compose files now restart on exit, not on hang |
 | 7 | `docker stop` answers `permission denied` on this host, so a stack cannot be recreated without sudo | run `bloodride stop` | integrator | environment, not code |
+| 8 | The end-to-end flow said "no round 0" when the AB- donors near one hospital were simply used up by today's runs. The code was right, the check was brittle | `bash scripts/phase1_flow.sh` after twenty runs | package 6 | fixed: the flow now picks the group that still has donors, and says "demo data saturated" instead of blaming the circle |
+| 9 | "About 1 minutes by road" | open any tracking page with a one-minute route | package 5 | fixed: singular and plural |
+| 10 | The family page said "the map appears once their phone has a position" while the map with the route was already drawn | open a tracking page before the rider's first position | package 5 | fixed: it now says the dot appears, which is what was missing |
+| 11 | Missions left at the counter by earlier test runs stay there for ever: five rows on the staff page from AB- donors nobody finished | `/staff`, counter section | package 2 | open: needs a "close stale missions" sweep or a seed that does not leave them |
+| 12 | The rider's own map does not rotate the arrow while the screen is open; it only does so on the next poll | accept a trip and watch the arrow | package 3 | open |
 
 ## How to file one
 

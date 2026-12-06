@@ -163,11 +163,12 @@ export default function Board() {
                 <p className="small" style={{ marginTop: 14 }}>
                   {withRider.rider_lat
                     ? `Your rider was seen at ${new Date(String(withRider.rider_seen_at)).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}.`
-                    : "Your rider is on the way. The map appears once their phone has a position."}
+                    : "Your rider is on the way. The dot appears when their phone reports a position."}
                 </p>
                 {withRider.route_minutes ? (
                   <p className="small" style={{ marginTop: 6, fontWeight: 600 }}>
-                    About {withRider.route_minutes} minutes by road. The line is the route your rider will take.
+                    About {withRider.route_minutes} {withRider.route_minutes === 1 ? "minute" : "minutes"} by road. The line is
+                    the route your rider will take.
                   </p>
                 ) : null}
                 <Map
