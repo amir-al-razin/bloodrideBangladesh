@@ -113,6 +113,32 @@ async def decline(request_id: int, user: dict = Depends(donor_user)):
     return {"result": "declined", "message": "Thanks for letting us know"}
 
 
+@router.post("/{request_id}/cancel")
+async def cancel_mission(request_id: int, user: dict = Depends(donor_user)):
+    """I cannot come anymore. Cancels the mission and promotes the next eligible backup donor."""
+    donor_id = user["user_id"]
+    async with db.tx() as conn:
+        try:
+            cur = await conn.execute("CALL donor_cancel_mission(%s::int, %s::int, NULL, NULL)",
+                                     (request_id, donor_id))
+            res = await cur.fetchone()
+        except psycopg.Error as exc:
+            if exc.sqlstate == "BR003":
+                raise HTTPException(404, {"error": "not_found", "message": "No such request"}) from exc
+            if exc.sqlstate == "BR031":
+                raise HTTPException(409, {"error": "cannot_cancel",
+                                          "message": "This trip can no longer be cancelled from here"}) from exc
+            raise
+    promoted = res["p_promoted_donor_id"] is not None
+    return {
+        "cancelled": True,
+        "promoted": promoted,
+        "promoted_mission_id": res["p_promoted_mission_id"],
+        "message": "Cancelled. A backup donor has been moved up." if promoted
+                   else "Cancelled. We have reopened the search for another donor.",
+    }
+
+
 @router.get("/{request_id}/messages")
 async def thread(request_id: int, user: dict = Depends(donor_user)):
     """The masked thread with the family. No number is ever in it."""

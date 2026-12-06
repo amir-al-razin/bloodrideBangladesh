@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.location.LocationManager
 import android.os.Build
+import androidx.compose.runtime.mutableStateOf
 import org.json.JSONObject
 import kotlin.concurrent.thread
 
@@ -20,6 +21,10 @@ object LocationReporter {
     // 12 s while a trip is open, and nothing at all when it is not: the server refuses it anyway.
     private const val EVERY_MS = 12_000L
 
+    // Live position for the rider's own map so the arrow rotates immediately on every GPS fix
+    // instead of waiting for the next 15 s trip poll (Bug 12).
+    val latest = mutableStateOf<Pair<Double, Double>?>(null)
+
     fun start(activity: Activity, onDenied: () -> Unit = {}) {
         if (Build.VERSION.SDK_INT >= 23 &&
             activity.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
@@ -30,6 +35,7 @@ object LocationReporter {
         val manager = activity.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return
         val listener = object : android.location.LocationListener {
             override fun onLocationChanged(location: android.location.Location) {
+                latest.value = location.latitude to location.longitude
                 thread {
                     runCatching {
                         Api.json(

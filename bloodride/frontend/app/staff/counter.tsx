@@ -52,9 +52,27 @@ export default function Counter() {
     }
   }
 
+  async function sweepStale() {
+    setError(""); setNote("");
+    try {
+      const res = await post<{ swept: number }>("/api/staff/counter/sweep", { stale_hours: 6 });
+      setNote(res.swept > 0
+        ? `Cleared ${res.swept} stale ${res.swept === 1 ? "mission" : "missions"} older than 6 hours.`
+        : "No stale missions older than 6 hours.");
+      load();
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  }
+
   return (
     <section style={{ marginTop: 40 }}>
-      <h2>At the counter {rows.length > 0 && <span className="count">{rows.length}</span>}</h2>
+      <div className="spread">
+        <h2>At the counter {rows.length > 0 && <span className="count">{rows.length}</span>}</h2>
+        {rows.length > 0 && (
+          <button className="btn ghost sm" onClick={sweepStale}>Clear stale missions</button>
+        )}
+      </div>
       {note && <p className="notice ok">{note}</p>}
       {error && <p className="error">{error}</p>}
       {rows.length === 0 && <p className="card soft" style={{ marginTop: 14 }}>Nobody is on the way right now.</p>}

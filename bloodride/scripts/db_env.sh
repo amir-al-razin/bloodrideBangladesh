@@ -12,7 +12,8 @@ DB_URL=${DATABASE_URL:-${TEST_BASE_URL:-$(sed -n 's/^DATABASE_URL=//p' "$ENVFILE
 DB_URL=${DB_URL:-postgresql://postgres@localhost:5433/bloodride}
 
 rest=${DB_URL#*://}
-DB_USER=${rest%%@*}
+USERPASS=${rest%%@*}
+DB_USER=${USERPASS%%:*}
 rest=${rest#*@}
 HOSTPORT=${rest%%/*}
 DB_HOST=${HOSTPORT%%:*}

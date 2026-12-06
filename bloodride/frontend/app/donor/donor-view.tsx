@@ -31,6 +31,44 @@ const ANSWER: Record<string, [string, string]> = {
   pending: ["Waiting for you", "red"], accepted: ["You said yes", "green"], declined: ["You said no", ""], backup: ["Backup", "amber"],
 };
 
+type Lang = "en" | "bn";
+const COPY: Record<Lang, Record<string, string>> = {
+  en: {
+    canDonate: "You can donate today",
+    availableTitle: "Available for alerts",
+    availableOn: "You’ll be alerted for nearby requests.",
+    availableOff: "Paused. No alerts until you turn this on.",
+    requests: "Requests",
+    history: "History",
+    settings: "Settings",
+    limitsTitle: "How often we may ask",
+    limitsLead: "Your limits, not ours. We cannot alert you more often, further away, or later than this.",
+    quietHours: "Quiet hours",
+    quietHint: "No alerts in this window, except a true emergency. Leave it empty for none.",
+    maxKm: "How far I will travel",
+    perWeek: "Alerts in a week",
+    language: "Language",
+    signOut: "Sign out",
+  },
+  bn: {
+    canDonate: "আপনি আজ রক্ত দিতে পারবেন",
+    availableTitle: "অ্যালার্টের জন্য প্রস্তুত",
+    availableOn: "আশেপাশের অনুরোধ এলে আপনাকে জানানো হবে।",
+    availableOff: "বিরতিতে আছেন। চালু না করা পর্যন্ত কোনো অ্যালার্ট আসবে না।",
+    requests: "অনুরোধ",
+    history: "ইতিহাস",
+    settings: "সেটিংস",
+    limitsTitle: "কত ঘন ঘন অ্যালার্ট পাবেন",
+    limitsLead: "সীমা আপনার হাতে। এর বেশি, এর দূরে বা নিরব সময়ে আমরা অ্যালার্ট পাঠাব না।",
+    quietHours: "নিরব সময়",
+    quietHint: "জরুরি অবস্থা ছাড়া এই সময়ে কোনো অ্যালার্ট আসবে না। ফাঁকা রাখলে সবসময় খোলা থাকবে।",
+    maxKm: "সর্বোচ্চ দূরত্ব",
+    perWeek: "সপ্তাহে সর্বোচ্চ অ্যালার্ট",
+    language: "ভাষা",
+    signOut: "সাইন আউট",
+  },
+};
+
 export default function DonorView() {
   const router = useRouter();
   const next = useSearchParams().get("next");
@@ -62,8 +100,17 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
   const [p, setP] = useState<Profile | null>(null);
   const [alerts, setAlerts] = useState<Alert[]>([]);
   const [tab, setTab] = useState<"alerts" | "history" | "settings">("alerts");
+  const [lang, setLang] = useState<Lang>(() =>
+    typeof window !== "undefined" && window.localStorage.getItem("br_lang") === "bn" ? "bn" : "en"
+  );
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
+
+  function switchLang(next: Lang) {
+    setLang(next);
+    if (typeof window !== "undefined") window.localStorage.setItem("br_lang", next);
+  }
+  const t = COPY[lang];
 
   const load = useCallback(() => {
     get<Profile>("/api/me/profile").then(setP).catch((e) => setError(e.message));
@@ -99,15 +146,18 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
           <div style={{ flex: 1, minWidth: 200 }}>
             <h2>{p.full_name}</h2>
             <p style={{ fontWeight: 700, marginTop: 4 }} className={wait ? "" : "red"}>
-              {wait ? `Resting: you can give again in ${wait} day${wait === 1 ? "" : "s"} (${new Date(p.next_eligible_date + "T00:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" })})` : "You can donate today"}
+              {wait ? `Resting: you can give again in ${wait} day${wait === 1 ? "" : "s"} (${new Date(p.next_eligible_date + "T00:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" })})` : t.canDonate}
             </p>
             <span className="small">{p.donations} donation{p.donations === 1 ? "" : "s"} recorded{p.community ? ` · ${p.community}` : ""}</span>
           </div>
+          <button className="btn ghost sm" type="button" onClick={() => switchLang(lang === "en" ? "bn" : "en")}>
+            {lang === "en" ? "বাংলা" : "English"}
+          </button>
         </div>
         <label className="switch" style={{ marginTop: 20, paddingTop: 16, borderTop: "1px solid var(--gray)" }}>
           <span>
-            <b>Available for alerts</b>
-            <span className="small" style={{ display: "block" }}>{p.is_available ? "You’ll be alerted for nearby requests." : "Paused. No alerts until you turn this on."}</span>
+            <b>{t.availableTitle}</b>
+            <span className="small" style={{ display: "block" }}>{p.is_available ? t.availableOn : t.availableOff}</span>
           </span>
           <input type="checkbox" checked={p.is_available} onChange={(e) => save({ is_available: e.target.checked })} />
           <span className="track" />
@@ -118,10 +168,10 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
 
       <div className="tabs">
         <button className={tab === "alerts" ? "on" : ""} onClick={() => setTab("alerts")}>
-          Requests{waiting.length > 0 && <span className="count">{waiting.length}</span>}
+          {t.requests}{waiting.length > 0 && <span className="count">{waiting.length}</span>}
         </button>
-        <button className={tab === "history" ? "on" : ""} onClick={() => setTab("history")}>History</button>
-        <button className={tab === "settings" ? "on" : ""} onClick={() => setTab("settings")}>Settings</button>
+        <button className={tab === "history" ? "on" : ""} onClick={() => setTab("history")}>{t.history}</button>
+        <button className={tab === "settings" ? "on" : ""} onClick={() => setTab("settings")}>{t.settings}</button>
       </div>
 
       {note && <p className="notice ok" role="status" style={{ marginBottom: 16 }}>{note}</p>}
@@ -129,7 +179,7 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
 
       {tab === "alerts" && <Alerts alerts={alerts} />}
       {tab === "history" && <HistoryTab onChange={load} />}
-      {tab === "settings" && <Settings p={p} save={save} onSignOut={onSignOut} onNote={setNote} />}
+      {tab === "settings" && <Settings p={p} save={save} onSignOut={onSignOut} onNote={setNote} lang={lang} onLang={switchLang} />}
     </>
   );
 }
@@ -236,9 +286,11 @@ function HistoryTab({ onChange }: { onChange: () => void }) {
   );
 }
 
-function Settings({ p, save, onSignOut, onNote }: {
+function Settings({ p, save, onSignOut, onNote, lang, onLang }: {
   p: Profile; save: (b: object, done?: string) => Promise<void>; onSignOut: () => void; onNote: (s: string) => void;
+  lang: Lang; onLang: (l: Lang) => void;
 }) {
+  const t = COPY[lang];
   const [communities, setCommunities] = useState<Community[]>([]);
   const [answers, setAnswers] = useState<string[]>([]);
   const [questions, setQuestions] = useState<{ q_key: string; question: string }[]>([]);
@@ -290,23 +342,30 @@ function Settings({ p, save, onSignOut, onNote }: {
       </section>
 
       <section className="card stack">
-        <h3>How often we may ask</h3>
-        <p className="small">Your limits, not ours. We cannot alert you more often, further away, or later than this.</p>
+        <h3>{t.limitsTitle}</h3>
+        <p className="small">{t.limitsLead}</p>
         <label className="field">
-          <span>Quiet hours</span>
-          <input className="input" defaultValue={p.quiet_hours ?? ""} placeholder="22:00-07:00"
-                 onBlur={(e) => save({ quiet_hours: e.target.value.trim() }, "Saved.")} />
-          <span className="hint">No alerts in this window, except a true emergency. Leave it empty for none.</span>
+          <span>{t.language}</span>
+          <select className="input" value={lang} onChange={(e) => onLang(e.target.value as Lang)}>
+            <option value="en">English</option>
+            <option value="bn">বাংলা (Bangla)</option>
+          </select>
         </label>
         <label className="field">
-          <span>How far I will travel</span>
+          <span>{t.quietHours}</span>
+          <input className="input" defaultValue={p.quiet_hours ?? ""} placeholder="22:00-07:00"
+                 onBlur={(e) => save({ quiet_hours: e.target.value.trim() }, "Saved.")} />
+          <span className="hint">{t.quietHint}</span>
+        </label>
+        <label className="field">
+          <span>{t.maxKm}</span>
           <select className="input" value={Number(p.max_km)}
                   onChange={(e) => save({ max_km: Number(e.target.value) }, "Saved.")}>
             {[3, 5, 10, 15, 25, 40, 60].map((km) => <option key={km} value={km}>{km} km</option>)}
           </select>
         </label>
         <label className="field">
-          <span>Alerts in a week</span>
+          <span>{t.perWeek}</span>
           <select className="input" value={p.alerts_per_week}
                   onChange={(e) => save({ alerts_per_week: Number(e.target.value) }, "Saved.")}>
             {[1, 2, 3, 5, 10, 20].map((n) => <option key={n} value={n}>{n} a week</option>)}

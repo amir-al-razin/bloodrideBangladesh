@@ -75,7 +75,7 @@ export default function Home() {
         <div className="container">
           <p className="label">How it works</p>
           <h2 style={{ fontSize: "clamp(1.6rem, 3vw, 2.4rem)", maxWidth: 720, marginBottom: 28 }}>
-            Four steps, and the donor's only job is to give blood.
+            Four steps, and the donor&rsquo;s only job is to give blood.
           </h2>
           <ol style={{ listStyle: "none", padding: 0, display: "grid", gap: 14, maxWidth: 760 }}>
             {STEPS.map((step, i) => (

@@ -74,15 +74,14 @@ const DEG = (a: [number, number], b: [number, number]) => {
   return (Math.atan2(y, x) * 180) / Math.PI;   // 0 = north, clockwise
 };
 
-export default function Map({ riderLat, riderLng, hospitalLat, hospitalLng, label, route }: {
+export default function Map({ riderLat, riderLng, hospitalLat, hospitalLng, route }: {
   riderLat: number | null; riderLng: number | null;
-  hospitalLat: number; hospitalLng: number; label: string;
+  hospitalLat: number; hospitalLng: number; label?: string;
   route: { coordinates: [number, number][] } | null;
 }) {
   const box = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<LMap | null>(null);
   const riderRef = useRef<LMarker | null>(null);
-  const arrowRef = useRef<HTMLElement | null>(null);
   const seenRef = useRef<[number, number] | null>(null);
   const rafRef = useRef<number | null>(null);
   const [failed, setFailed] = useState(false);
@@ -123,7 +122,6 @@ export default function Map({ riderLat, riderLng, hospitalLat, hospitalLng, labe
             keyboard: false,
           }).addTo(map);
           riderRef.current = rider;
-          arrowRef.current = rider.getElement()?.firstElementChild as HTMLElement | null;
           seenRef.current = start;
           map.fitBounds(L.latLngBounds([start, [hospitalLat, hospitalLng]]), { padding: [40, 40], maxZoom: 16 });
         } else {
@@ -139,7 +137,6 @@ export default function Map({ riderLat, riderLng, hospitalLat, hospitalLng, labe
       mapRef.current?.remove();
       mapRef.current = null;
       riderRef.current = null;
-      arrowRef.current = null;
     };
     // built once; movement is handled below
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -154,9 +151,8 @@ export default function Map({ riderLat, riderLng, hospitalLat, hospitalLng, labe
     const from = seenRef.current ?? [riderLat, riderLng];
     const to: [number, number] = [riderLat, riderLng];
     const bearing = from[0] === to[0] && from[1] === to[1] ? null : DEG(from, to);
-    const arrow = (rider.getElement()?.firstElementChild as HTMLElement | null) ?? arrowRef.current;
+    const arrow = rider.getElement()?.firstElementChild as HTMLElement | null;
     if (arrow && bearing != null) {
-      arrowRef.current = arrow;
       arrow.style.transition = "transform .4s ease";
       arrow.style.transform = `rotate(${bearing}deg)`;
     }
@@ -175,7 +171,6 @@ export default function Map({ riderLat, riderLng, hospitalLat, hospitalLng, labe
     // follow the rider smoothly, without re-fitting the map on every update
     map.panTo(to, { animate: true, duration: 1 });
     seenRef.current = to;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [riderLat, riderLng]);
 
   if (failed) {

@@ -2,7 +2,7 @@
 
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { get, when } from "@/lib/api";
+import { get, post, when } from "@/lib/api";
 import Thread from "./thread";
 import Map from "./map";
 
@@ -190,6 +190,43 @@ export default function Board() {
           )}
 
           <Thread token={token} />
+
+          <section className="card" style={{ marginTop: 20 }}>
+            <div className="spread">
+              <span className="small" style={{ maxWidth: 360 }}>
+                Need to speak with the donor? Our team relays the call so no phone number is ever shared.
+              </span>
+              <div className="row" style={{ gap: 8 }}>
+                <button className="btn ghost sm" onClick={async () => {
+                  try {
+                    const res = await post<{ message: string }>(`/api/track/${token}/call-me`, { note: "asked from the tracking page" });
+                    alert(res.message);
+                  } catch (e) {
+                    alert((e as Error).message);
+                  }
+                }}>Ask us to call</button>
+                {data.donors.length > 0 && (
+                  <select className="input" style={{ width: 150 }} defaultValue=""
+                          onChange={async (e) => {
+                            if (!e.target.value) return;
+                            try {
+                              await post(`/api/track/${token}/report`, { reason: e.target.value });
+                              alert("Recorded. Nobody is told who reported.");
+                            } catch (err) {
+                              alert((err as Error).message);
+                            }
+                            e.target.value = "";
+                          }}>
+                    <option value="">Report…</option>
+                    <option value="pressure">Pressure or money</option>
+                    <option value="spam">No show or fake</option>
+                    <option value="offensive">Offensive</option>
+                    <option value="other">Something else</option>
+                  </select>
+                )}
+              </div>
+            </div>
+          </section>
         </>
       )}
 

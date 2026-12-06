@@ -50,7 +50,7 @@ jobs:
           POSTGRES_HOST_AUTH_METHOD: trust
         ports: ["5432:5432"]
         options: >-
-          --health-cmd pg_isready
+          --health-cmd "pg_isready -U postgres"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
@@ -70,12 +70,12 @@ jobs:
       - name: the JSON contracts every screen reads
         run: |
           cd bloodride/backend
-          TEST_DATABASE_URL=$TEST_BASE_URL nohup python3 run.py > /tmp/api.log 2>&1 &
+          DATABASE_URL="postgresql://postgres:postgres@localhost:5432/bloodride_test" nohup python3 run.py > /tmp/api.log 2>&1 &
           for _ in $(seq 1 30); do
             curl -sS --max-time 2 -o /dev/null http://localhost:8000/api/health && break
             sleep 1
           done
-          cd .. && CONTRACT_API=http://localhost:8000 bash scripts/contract_check.sh
+          cd .. && DATABASE_URL="postgresql://postgres:postgres@localhost:5432/bloodride_test" CONTRACT_API=http://localhost:8000 bash scripts/contract_check.sh
 
   config:
     # two files decide how the system runs, and both are easy to break with a careless edit

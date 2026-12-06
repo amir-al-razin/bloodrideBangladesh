@@ -72,10 +72,18 @@ private fun mapHtml(pointsJson: String, zoom: Int, roadJson: String): String = "
 
   // glide to the new position over 1.2 s; a marker that jumps reads as a bug
   window.moveRider = function (lat, lng) {
-    if (!marks.rider) return;
-    var to = [lat, lng], from = marks.riderAt || to;
+    var to = [lat, lng];
+    if (!marks.rider) {
+      marks.rider = L.marker(to, {icon: L.divIcon({className:'', html: bike, iconSize:[40,40], iconAnchor:[20,20]})}).addTo(map);
+      marks.riderAt = to;
+      map.panTo(to, {animate:true, duration:1});
+      return;
+    }
+    var from = marks.riderAt || to;
+    var moved = from[0] !== to[0] || from[1] !== to[1];
     var el = marks.rider.getElement() && marks.rider.getElement().firstElementChild;
-    if (el) el.style.transform = 'rotate(' + bearing(from, to) + 'deg)';
+    if (el && moved) el.style.transform = 'rotate(' + bearing(from, to) + 'deg)';
+    if (!moved) return;
     var t0 = performance.now();
     function step(now) {
       var t = Math.min(1, (now - t0) / 1200), e = 1 - Math.pow(1 - t, 3);

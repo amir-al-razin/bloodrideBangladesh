@@ -9,7 +9,7 @@ const SHELL = ["/donor", "/icon.svg", "/manifest.webmanifest"];
 
 self.addEventListener("push", (event) => {
   let data = { title: "BloodRide", body: "A patient near you needs blood.", url: "/donor" };
-  try { data = { ...data, ...event.data.json() }; } catch (e) { /* keep the default text */ }
+  try { data = { ...data, ...event.data.json() }; } catch { /* keep the default text */ }
   event.waitUntil(self.registration.showNotification(data.title, {
     body: data.body,
     data: { url: data.url },

@@ -3,14 +3,17 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import SignIn from "@/components/sign-in";
+import Map from "@/app/track/[token]/map";
 import { del, get, getMe, post, when, type Me } from "@/lib/api";
 
 // The ops desk (phase 1, slice 7). Everything that needs a human in one list, and the five reports.
 
 type Item = { kind: string; id: number; what: string; since: string; hospital_id: number | null };
 type Attention = { count: number; items: Item[] };
-type Mission = { mission_id: number; donor_first_name: string; blood_group: string; status: string;
-                  hospital: string; travel_mode: string; car_booked_at: string | null; last_move: string };
+type Mission = { mission_id: number; donor_name: string; blood_group: string; status: string;
+                  hospital: string; last_move: string;
+                  hospital_lat: string | null; hospital_lng: string | null;
+                  rider_lat: string | null; rider_lng: string | null };
 type Reports = Record<string, Record<string, unknown>[]>;
 type Contact = { contact_id: number; role: string; name: string; phone: string };
 type Relay = { relay_id: number; request_id: number; note: string | null; created_at: string;
@@ -87,6 +90,7 @@ export default function OpsView() {
   const [me, setMe] = useState<Me | null | undefined>(undefined);
   const [attention, setAttention] = useState<Attention | null>(null);
   const [live, setLive] = useState<Mission[]>([]);
+  const [mapMissionId, setMapMissionId] = useState<number | null>(null);
   const [reports, setReports] = useState<Reports | null>(null);
   const [calls, setCalls] = useState<Relay[]>([]);
   const [contacts, setContacts] = useState<Contact[]>([]);
@@ -234,8 +238,44 @@ export default function OpsView() {
       <h2 style={{ marginTop: 36 }}>In flight {live.length > 0 && <span className="count">{live.length}</span>}</h2>
       {live.length === 0 && <p className="card soft">No mission is moving.</p>}
       {live.length > 0 && (
-        <div className="card" style={{ marginTop: 12 }}>
-          <Table rows={live as unknown as Record<string, unknown>[]} />
+        <div className="card stack" style={{ marginTop: 12 }}>
+          <Table rows={live.map((m) => ({
+            mission_id: m.mission_id,
+            donor_name: m.donor_name,
+            blood_group: m.blood_group,
+            status: m.status,
+            hospital: m.hospital,
+            last_move: m.last_move,
+          }))} />
+          <div className="row" style={{ gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+            <span className="small">Live map:</span>
+            {live.map((m) => (
+              <button key={m.mission_id} type="button"
+                      className={mapMissionId === m.mission_id ? "btn sm" : "btn ghost sm"}
+                      onClick={() => setMapMissionId(mapMissionId === m.mission_id ? null : m.mission_id)}>
+                Mission {m.mission_id} ({m.blood_group})
+              </button>
+            ))}
+          </div>
+          {(() => {
+            const selected = live.find((m) => m.mission_id === mapMissionId);
+            if (!selected || !selected.hospital_lat || !selected.hospital_lng) return null;
+            return (
+              <div>
+                <p className="small">
+                  Mission {selected.mission_id} · {selected.hospital}
+                  {selected.rider_lat ? " · rider live position shown" : " · waiting for rider GPS"}
+                </p>
+                <Map
+                  riderLat={selected.rider_lat != null ? Number(selected.rider_lat) : null}
+                  riderLng={selected.rider_lng != null ? Number(selected.rider_lng) : null}
+                  hospitalLat={Number(selected.hospital_lat)}
+                  hospitalLng={Number(selected.hospital_lng)}
+                  route={null}
+                />
+              </div>
+            );
+          })()}
         </div>
       )}
 

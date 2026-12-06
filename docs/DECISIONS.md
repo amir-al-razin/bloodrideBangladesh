@@ -211,3 +211,11 @@ back a design we replaced and lost a month of work in the conflicts.
 It did contain two things main still lacks, and they are now written down instead of lost: promoting a backup
 donor when the accepted one drops out, and letting an unfilled request expire. Both are bugs 13 and 14, and
 the branch is named there as the reference to read.
+
+## 2026-12-06 - Backup promotion, request expiry, and counter sweep live in PostgreSQL
+
+**Chosen:** Three new migrations (`0005_donor_cancel_and_backup_promotion.sql`, `0006_expire_unfilled_requests.sql`, `0007_sweep_stale_counter_missions.sql`) enforce donor dropout -> earliest eligible backup promotion (or reopening to `searching`), automatic expiration of unfilled requests past `needed_by + grace`, and hospital-scoped sweeping of stale counter missions.
+
+**Refused:** Doing backup promotion or stale-mission cleanup in Python route handlers. A second client (Android donor app or background timer) would bypass it and leave families waiting or counters cluttered.
+
+**Why:** Every lifecycle invariant belongs in the database under row locks, verified by `scripts/test.sh` (90 passing tests).

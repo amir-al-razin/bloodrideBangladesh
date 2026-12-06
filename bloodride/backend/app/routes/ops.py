@@ -31,12 +31,22 @@ async def attention(user: dict = Depends(admin_user)):
 
 @router.get("/live")
 async def live(user: dict = Depends(admin_user)):
-    """Every mission in flight, across all hospitals."""
+    """Every mission in flight, across all hospitals, with hospital and live rider coordinates."""
+    cols = ", ".join(f"v.{c}" for c in _LIVE_COLUMNS)
     async with db.pool.connection() as conn:
         cur = await conn.execute(
-            f"""SELECT {', '.join(_LIVE_COLUMNS)} FROM v_live_missions
-                 WHERE status IN ('en_route', 'at_hospital', 'resting', 'returning')
-                 ORDER BY last_move DESC""")
+            f"""SELECT {cols},
+                       round(ST_Y(h.location::geometry)::numeric, 5) AS hospital_lat,
+                       round(ST_X(h.location::geometry)::numeric, 5) AS hospital_lng,
+                       CASE WHEN rd.location_at > now() - interval '5 minutes'
+                            THEN round(ST_Y(rd.last_location::geometry)::numeric, 5) END AS rider_lat,
+                       CASE WHEN rd.location_at > now() - interval '5 minutes'
+                            THEN round(ST_X(rd.last_location::geometry)::numeric, 5) END AS rider_lng
+                  FROM v_live_missions v
+                  JOIN hospital h ON h.hospital_id = v.hospital_id
+                  LEFT JOIN rider rd ON rd.user_id = v.rider_id
+                 WHERE v.status IN ('en_route', 'at_hospital', 'resting', 'returning')
+                 ORDER BY v.last_move DESC""")
         return _json(await cur.fetchall())
 
 

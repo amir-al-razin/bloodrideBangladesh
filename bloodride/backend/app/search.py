@@ -52,9 +52,19 @@ async def escalate_once() -> list[int]:
     return ids
 
 
+async def expire_once() -> list[int]:
+    async with db.tx() as conn:
+        cur = await conn.execute("SELECT request_id FROM expire_stale_requests()")
+        ids = [r["request_id"] for r in await cur.fetchall()]
+    for request_id in ids:
+        log.info("request %s: expired unfilled past needed_by", request_id)
+    return ids
+
+
 async def loop() -> None:
     while True:
         try:
+            await expire_once()
             await escalate_once()
             await widen_once()
         except asyncio.CancelledError:

@@ -15,6 +15,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import bd.bloodride.app.data.Api
+import bd.bloodride.app.data.LocationReporter
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
@@ -260,8 +261,9 @@ private fun TripScreen(missionId: Int, onBack: () -> Unit) {
     val restLeft = trip.optInt("rest_minutes_left", 0)
     val hLat = trip.txt("lat").toDoubleOrNull()
     val hLng = trip.txt("lng").toDoubleOrNull()
-    val myLat = trip.txt("rider_lat").toDoubleOrNull()
-    val myLng = trip.txt("rider_lng").toDoubleOrNull()
+    val livePos = LocationReporter.latest.value
+    val myLat = livePos?.first ?: trip.txt("rider_lat").toDoubleOrNull()
+    val myLng = livePos?.second ?: trip.txt("rider_lng").toDoubleOrNull()
 
     Page {
         TextButton(onClick = onBack, contentPadding = PaddingValues(0.dp)) {

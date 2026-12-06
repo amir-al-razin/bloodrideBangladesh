@@ -144,6 +144,41 @@ async def outcome(mission_id: int, body: dict, user: dict = Depends(staff_user))
     return {"status": row["p_status"], "donation_id": row["p_donation_id"]}
 
 
+@router.post("/counter/sweep")
+async def sweep_counter(body: dict | None = None, user: dict = Depends(staff_user)):
+    """Close stale missions left at the counter past stale_hours (default 6)."""
+    raw_hours = (body or {}).get("stale_hours", 6)
+    try:
+        stale_hours = int(raw_hours)
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(422, {"error": "bad_hours", "message": "stale_hours must be a whole number"}) from exc
+    if stale_hours < 0 or stale_hours > 720:
+        raise HTTPException(422, {"error": "bad_hours", "message": "stale_hours must be between 0 and 720"})
+    hospital_id = None if user["account_type"] == "admin" else user["hospital_id"]
+    async with db.tx() as conn:
+        cur = await conn.execute(
+            "SELECT mission_id, request_id FROM sweep_stale_missions(%s::int, %s::int)",
+            (hospital_id, stale_hours))
+        rows = await cur.fetchall()
+    return {"swept": len(rows), "mission_ids": [r["mission_id"] for r in rows]}
+
+
+@router.post("/expire-stale")
+async def expire_stale(body: dict | None = None, user: dict = Depends(staff_user)):
+    """Expire unfilled requests whose needed_by time has passed."""
+    raw_hours = (body or {}).get("grace_hours", 2)
+    try:
+        grace_hours = int(raw_hours)
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(422, {"error": "bad_hours", "message": "grace_hours must be a whole number"}) from exc
+    if grace_hours < 0 or grace_hours > 720:
+        raise HTTPException(422, {"error": "bad_hours", "message": "grace_hours must be between 0 and 720"})
+    async with db.tx() as conn:
+        cur = await conn.execute("SELECT request_id FROM expire_stale_requests(%s::int)", (grace_hours,))
+        rows = await cur.fetchall()
+    return {"expired": len(rows), "request_ids": [r["request_id"] for r in rows]}
+
+
 def _counter_error(exc: psycopg.Error) -> HTTPException:
     if exc.sqlstate == "BR032":
         return HTTPException(409, {"error": "code_mismatch",

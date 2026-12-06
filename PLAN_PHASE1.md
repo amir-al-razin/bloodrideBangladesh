@@ -14,22 +14,20 @@ The demo sentence, said out loud at the end of phase 1:
 
 If that sentence is true, phase 1 is done. Everything below exists to make it true.
 
-## Status, end of 5 December 2026
+## Status, end of 6 December 2026
 
-Landed, tested, and demoable today. Every screen below was opened in a real browser and read.
+All eight slices (0 through 7) and Bugs 11, 12, 13, 14 are landed and tested.
 
 | Slice | What is in |
 |---|---|
 | 0 | All five: four roles with policies, 3,000-donor seed, index evidence, throwaway test database |
 | 1 | All seven: community, proven membership, family code on the request form, round 0, referral rows, leader console |
-| 2 | S2-1 and S2-2. The number reveal is deleted and masked messages work both ways. S2-3 (report/block) and S2-4 (ops relay) are still open |
-| 3 | S3-1, S3-2, S3-3, S3-4, S3-5: verdict table, table-driven questions, the gate inside `accept_request`, the two questions before a yes, and the date in words on the donor's page |
-| 4 | S4-1 to S4-5 and S4-9: fare quote, rider dispatch with the race lock, three codes, rider console, no address before accept, append-only payouts. S4-6 (checklist) is done. S4-7 (live map) and S4-8 (car fallback) are done as an ops action, not a map |
-| 5 | All six: arrival code, three outcome buttons, the 20-minute rest enforced by the database, donation and 90-day date, certificate and attendance letter, next-day check-in |
-| 6 | S6-1 to S6-4 on the web, **and in native Android**: two apps (donor, rider) from one codebase, built and run on the emulator, driven by hand through sign-in, an alert, the journey, a trip, the rest timer, the way home and the drop-off code. S6-5 (quiet hours, distance) is still open |
-| 7 | S7-1 (ops attention queue), S7-2 (the five reports), S7-3 (index evidence), S7-4 is not started, S7-5 is not started |
-
-Still open: S2-3, S2-4, S6-5, S4-7 (a real map, rather than the watchdog list), plus S7-4 and S7-5.
+| 2 | All four: number reveal deleted, masked messages both ways, report/block (donor & family), and ops call relay (donor, family, & ops desk) |
+| 3 | All five: verdict table, table-driven questions, the gate inside `accept_request`, the two questions before a yes, and the date in words on the donor's page |
+| 4 | All nine: fare quote, rider dispatch with race lock, three codes, rider console, no address before accept, checklist, live map on family & ops pages, car fallback, append-only payouts |
+| 5 | All six: arrival code (cleared on close), three outcome buttons, 20-minute rest enforced by DB, donation and 90-day date, certificate and attendance letter, next-day check-in |
+| 6 | All five on web + native Android donor & rider apps: installable PWA, home, alert, on-the-way + donor cancel with backup promotion, quiet hours / max_km / weekly cap / Bangla toggle |
+| 7 | All five: ops attention queue + live map + on-call contacts, five analytical reports with guidance, index evidence, report skeleton (`docs/REPORT_SKELETON.md`), and one-page SRS (`docs/SRS.md`) |
 
 ## In and out of scope
 

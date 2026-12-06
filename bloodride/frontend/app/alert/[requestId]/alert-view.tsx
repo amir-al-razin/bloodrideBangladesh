@@ -50,6 +50,20 @@ export default function AlertView() {
     }
   }
 
+  async function cancelTrip() {
+    setBusy(true);
+    setError("");
+    try {
+      const res = await post<{ cancelled: boolean; message: string }>(`/api/alerts/${requestId}/cancel`);
+      setResult({ kind: "declined", message: res.message });
+      setA(await get<AlertData>(`/api/alerts/${requestId}`));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   if (error && !a) return <><h1>Request not found</h1><p className="error">{error}</p><Link className="btn" style={{ marginTop: 16 }} href="/donor">Back to my requests</Link></>;
   if (!a) return <p className="muted">Loading the request…</p>;
 
@@ -127,6 +141,9 @@ export default function AlertView() {
 
           {a.mission_status === "en_route" && (
             <a className="btn red" href={maps} target="_blank" rel="noreferrer">Directions to the hospital</a>
+          )}
+          {(a.mission_status === "reserved" || a.mission_status === "en_route") && (
+            <button className="btn ghost sm" disabled={busy} onClick={cancelTrip}>I cannot come anymore</button>
           )}
           <p className="small">Messages from the family appear here, and never as a phone number.</p>
         </section>

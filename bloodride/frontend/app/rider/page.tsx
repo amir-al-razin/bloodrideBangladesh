@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import SignIn from "@/components/sign-in";
 import { get, getMe, post } from "@/lib/api";
@@ -30,15 +31,15 @@ export default function RiderPage() {
   const [code, setCode] = useState("");
   const [check, setCheck] = useState({ helmet: false, phone_charged: false });
 
-  const load = useCallback(() => {
-    getMe().then((u) => (u?.account_type ? loadRider() : setMe(null))).catch(() => setMe(null));
-  }, []);
   const loadRider = useCallback(() => {
     get<Me>("/api/rider/me").then(setMe).catch(() => setMe(null));
     get<Trips>("/api/rider/trips")
       .then((t) => { setTrips(t); setError(""); })
       .catch((e) => setError(`Could not read your trips: ${(e as Error).message}`));
   }, []);
+  const load = useCallback(() => {
+    getMe().then((u) => (u?.account_type ? loadRider() : setMe(null))).catch(() => setMe(null));
+  }, [loadRider]);
   useEffect(load, [load]);
 
   async function toggle() {
@@ -74,7 +75,7 @@ export default function RiderPage() {
   if (!me) {
     return (
       <main className="wrap">
-        <a className="back" href="/">← BloodRide</a>
+        <Link className="back" href="/">← BloodRide</Link>
         <h1>Rider console</h1>
         <p className="lead">For vetted BloodRide riders: go on duty, take a trip, and use the codes.</p>
         <div className="card" style={{ maxWidth: 420, marginTop: 20 }}>
@@ -86,7 +87,7 @@ export default function RiderPage() {
 
   return (
     <main className="wrap">
-      <a className="back" href="/">← BloodRide</a>
+      <Link className="back" href="/">← BloodRide</Link>
       <div className="spread">
         <div>
           <h1 style={{ marginBottom: 2 }}>{me.full_name}</h1>
