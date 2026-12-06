@@ -201,3 +201,13 @@ review question is which sentences are still true, not whether the diff applies.
 **Branch hygiene, same day:** `sprint-1-prototype` and `stage-1` were fully merged into main and were deleted
 on both sides; `homepage-and-ui-updates` was deleted after the harvest. `main` is now the only branch, and it
 is the default on GitHub.
+
+## 2026-12-06 - His old improvements branch was read, not merged
+
+`stage-1-improvements` (Kornflaek14, 5 December) is one commit, 45 behind, and touches eighteen files that have
+all been rewritten since: routines, staff, track, the board, the service worker. Merging it would have brought
+back a design we replaced and lost a month of work in the conflicts.
+
+It did contain two things main still lacks, and they are now written down instead of lost: promoting a backup
+donor when the accepted one drops out, and letting an unfilled request expire. Both are bugs 13 and 14, and
+the branch is named there as the reference to read.

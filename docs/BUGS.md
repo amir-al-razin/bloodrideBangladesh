@@ -17,6 +17,9 @@ The adversarial role keeps this. A bug nobody wrote down did not happen.
 | 11 | Missions left at the counter by earlier test runs stay there for ever: five rows on the staff page from AB- donors nobody finished | `/staff`, counter section | package 2 | open: needs a "close stale missions" sweep or a seed that does not leave them |
 | 12 | The rider's own map does not rotate the arrow while the screen is open; it only does so on the next poll | accept a trip and watch the arrow | package 3 | open |
 
+| 13 | If the accepted donor drops out, the backups just sit there. Nothing promotes one, so a family waits while willing donors are already on the list | accept a request, have the donor cancel | package 4 | open. `stage-1-improvements` contains an implementation, 45 commits behind, worth reading rather than merging |
+| 14 | A request never expires. An open request that nobody fills stays open for ever and keeps appearing on the staff page | `/staff` shows requests from yesterday | package 2 | open, same reference |
+
 ## How to file one
 
 One line, in this table, before you tell anyone. Then add the check that would have caught it, in
