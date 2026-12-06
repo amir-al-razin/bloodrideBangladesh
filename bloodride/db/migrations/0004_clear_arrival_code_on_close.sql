@@ -21,4 +21,4 @@ UPDATE mission
  WHERE status IN ('completed', 'cancelled', 'failed_screening')
    AND arrival_code IS NOT NULL;
 
-INSERT INTO schema_version (version) VALUES ('0003_clear_arrival_code_on_close') ON CONFLICT DO NOTHING;
+INSERT INTO schema_version (version) VALUES ('0004_clear_arrival_code_on_close') ON CONFLICT DO NOTHING;
