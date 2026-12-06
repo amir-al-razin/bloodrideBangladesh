@@ -69,13 +69,15 @@ jobs:
         run: bash bloodride/scripts/test.sh
       - name: the JSON contracts every screen reads
         run: |
+          psql -h localhost -p 5432 -U postgres -d postgres -c "DROP DATABASE IF EXISTS bloodride WITH (FORCE)" -c "CREATE DATABASE bloodride"
+          bash bloodride/db/build.sh bloodride > /dev/null
           cd bloodride/backend
-          DATABASE_URL="postgresql://postgres:postgres@localhost:5432/bloodride_test" nohup python3 run.py > /tmp/api.log 2>&1 &
+          DATABASE_URL=$TEST_BASE_URL nohup python3 run.py > /tmp/api.log 2>&1 &
           for _ in $(seq 1 30); do
             curl -sS --max-time 2 -o /dev/null http://localhost:8000/api/health && break
             sleep 1
           done
-          cd .. && DATABASE_URL="postgresql://postgres:postgres@localhost:5432/bloodride_test" CONTRACT_API=http://localhost:8000 bash scripts/contract_check.sh
+          cd .. && DATABASE_URL=$TEST_BASE_URL CONTRACT_API=http://localhost:8000 bash scripts/contract_check.sh
 
   config:
     # two files decide how the system runs, and both are easy to break with a careless edit
