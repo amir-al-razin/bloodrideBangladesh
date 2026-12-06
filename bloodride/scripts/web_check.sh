@@ -72,6 +72,7 @@ LIVE_RIDER=${PAIR#*|}
 echo "== website: every page, as the person who uses it"
 check "home"                web-home   "/"                        "What do you need"
 check "request form"        web-home   "/request"                 "Doctor’s slip"
+check "questions"           web-home   "/faq"                     "Is my phone number shown to anyone"
 check "qr posters"          web-home   "/posters"                 "poster"
 
 [ -n "$TOKEN" ] && check "family tracking"  web-fam "/track/$TOKEN"  "YOUR DONOR"

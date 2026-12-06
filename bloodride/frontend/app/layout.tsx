@@ -23,6 +23,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           <div className="container">
             <Link href="/" className="logo"><span className="r">Blood</span>Ride BD</Link>
             <nav className="nav">
+              <Link href="/faq" className="hide-sm">FAQ</Link>
               <Link href="/request" className="hide-sm">Request blood</Link>
               <Link href="/staff" className="hide-sm">Hospital staff</Link>
               <Link href="/donor" className="btn sm">I am a donor</Link>
@@ -35,6 +36,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             <span>BloodRide BD · Dhaka · Blood is always free</span>
             <nav>
               <Link href="/request">Request blood</Link>
+              <Link href="/faq">FAQ</Link>
               <Link href="/staff">Hospital staff</Link>
             </nav>
           </div>
