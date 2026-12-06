@@ -90,15 +90,29 @@ async def contacts(user: dict = Depends(admin_user)):
 
 @router.post("/contacts")
 async def add_contact(body: dict, user: dict = Depends(admin_user)):
+    """Add an on-call phone number to the ops desk list."""
     role = (body.get("role") or "").strip()
     name = (body.get("name") or "").strip()
     phone = (body.get("phone") or "").strip()
     if not role or not name or not phone:
         raise HTTPException(422, {"error": "incomplete", "message": "Role, name and number are all needed"})
     async with db.tx() as conn:
-        await conn.execute("INSERT INTO ops_contact (role, name, phone, sort) VALUES (%s, %s, %s, 99)",
-                           (role, name, phone))
-    return {"added": True}
+        cur = await conn.execute(
+            "INSERT INTO ops_contact (role, name, phone, sort) VALUES (%s, %s, %s, 99) RETURNING contact_id",
+            (role, name, phone),
+        )
+        row = await cur.fetchone()
+    return {"added": True, "contact_id": row["contact_id"]}
+
+
+@router.delete("/contacts/{contact_id}")
+async def remove_contact(contact_id: int, user: dict = Depends(admin_user)):
+    """Remove an on-call phone number from the ops desk list."""
+    async with db.tx() as conn:
+        cur = await conn.execute("DELETE FROM ops_contact WHERE contact_id = %s", (contact_id,))
+        if cur.rowcount == 0:
+            raise HTTPException(404, {"error": "not_found", "message": "No such contact"})
+    return {"removed": True}
 
 
 @router.get("/reports")
