@@ -70,7 +70,7 @@ LIVE=${PAIR%%|*}
 LIVE_RIDER=${PAIR#*|}
 
 echo "== website: every page, as the person who uses it"
-check "home"                web-home   "/"                        "WE FIND DONORS"
+check "home"                web-home   "/"                        "What do you need"
 check "request form"        web-home   "/request"                 "Doctor’s slip"
 check "qr posters"          web-home   "/posters"                 "poster"
 

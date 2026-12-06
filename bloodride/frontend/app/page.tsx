@@ -1,10 +1,41 @@
 import Link from "next/link";
 
+// One question, three doors. Five desks and two apps tell one story, but a visitor only needs to
+// recognise themselves on this page: a family in a hurry, a donor, or a blood bank. Everything for
+// our own team sits quietly in the footer.
+
+const DOORS = [
+  {
+    href: "/request",
+    label: "I need blood",
+    who: "For a patient's family",
+    what: "Send the doctor's slip. The hospital checks it, then we find a donor near you and bring them to the blood bank.",
+    cta: "Request blood",
+    red: true,
+  },
+  {
+    href: "/donor",
+    label: "I give blood",
+    who: "For donors",
+    what: "An alert only when your blood group is needed, near you, past your 90-day rest, and inside the limits you set.",
+    cta: "Open my page",
+    red: false,
+  },
+  {
+    href: "/staff",
+    label: "I work at a hospital",
+    who: "For blood bank staff",
+    what: "Look at the slip, approve it, then run the counter: arrival code, and one of three outcome buttons.",
+    cta: "Staff sign in",
+    red: false,
+  },
+];
+
 const STEPS = [
-  { title: "Ask", text: "Scan the QR poster at the hospital, or open this site. Pick the blood group and add a photo of the doctor’s slip." },
-  { title: "Approve", text: "The hospital’s blood bank checks the slip and taps Approve. Fake requests never reach a donor." },
-  { title: "Alert", text: "Donors of that group who live close by and are past their 90-day rest get an alert. The search widens every few minutes." },
-  { title: "Answer", text: "The first donor to say “I can donate” is yours, and you can call them. Others become backups." },
+  "A family sends a request with a photo of the doctor's slip.",
+  "The blood bank approves it. No donor hears about it before that.",
+  "The nearest eligible donors are alerted, and the first to say yes is theirs.",
+  "A rider collects the donor, stays with them, and brings them home.",
 ];
 
 export default function Home() {
@@ -14,61 +45,50 @@ export default function Home() {
         <div className="container">
           <p className="label">Dhaka · Blood is always free</p>
           <h1>
-            WE FIND <span className="red">DONORS.</span>
-            <br />
-            YOU SAVE LIVES.
+            What do you <span className="red">need?</span>
           </h1>
           <p className="lead">
-            A blood request approved by the hospital, sent in seconds to eligible donors who live nearby. No more calling a list one number at a time.
+            We move blood donors to the hospital and back, so a willing donor never drops out
+            because of traffic, cost or confusion.
           </p>
-          <div className="row cta">
-            <Link className="btn red lg" href="/request">I need blood</Link>
-            <Link className="btn lg" href="/donor">I am a donor</Link>
-          </div>
         </div>
       </section>
 
-      <section style={{ background: "var(--gray)", padding: "72px 0" }}>
+      <section style={{ padding: "0 0 64px" }}>
         <div className="container">
-          <p className="label">How it works</p>
-          <h2 style={{ fontSize: "clamp(1.8rem, 4vw, 3rem)", maxWidth: 760 }}>From request to a willing donor, without a single cold call.</h2>
-          <div className="grid three" style={{ marginTop: 36 }}>
-            {STEPS.map((s, i) => (
-              <div className="step-card" key={s.title}>
-                <span className="num">{i + 1}</span>
-                <h3>{s.title}</h3>
-                <p>{s.text}</p>
+          <div className="grid three">
+            {DOORS.map((d) => (
+              <div className="step-card" key={d.href} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                <span className="label" style={{ marginBottom: 0 }}>{d.who}</span>
+                <h3 style={{ fontSize: "1.5rem", margin: 0 }}>{d.label}</h3>
+                <p style={{ margin: 0, flex: 1 }}>{d.what}</p>
+                <Link className={d.red ? "btn red" : "btn"} href={d.href} style={{ marginTop: 8, textAlign: "center" }}>
+                  {d.cta}
+                </Link>
               </div>
             ))}
           </div>
         </div>
       </section>
 
-      <section style={{ padding: "72px 0" }}>
-        <div className="container grid two" style={{ gap: 40 }}>
-          <div>
-            <p className="label">For patients’ families</p>
-            <h2>You see every step, live.</h2>
-            <p className="lead">A private link shows when the hospital approves, how many donors were alerted, who has seen it, and who said yes.</p>
-            <Link className="btn red" style={{ marginTop: 20 }} href="/request">Request blood</Link>
-          </div>
-          <div>
-            <p className="label">For donors</p>
-            <h2>Only when it’s close, and only when you can.</h2>
-            <p className="lead">We alert you only for your blood group, near you, after your 90-day rest. Your number is shared only if you choose.</p>
-            <Link className="btn" style={{ marginTop: 20 }} href="/donor">Join as a donor</Link>
-          </div>
-        </div>
-      </section>
-
-      <section style={{ background: "var(--black)", color: "var(--white)", padding: "64px 0" }}>
-        <div className="container spread">
-          <div>
-            <p className="label">For hospitals</p>
-            <h2 style={{ color: "var(--white)" }}>One tap to approve. That’s the whole job.</h2>
-            <p className="lead" style={{ color: "#a1a1aa" }}>Blood-bank staff see the slip photo and approve or reject. We do the searching.</p>
-          </div>
-          <Link className="btn ghost lg" href="/staff">Staff sign in</Link>
+      <section style={{ background: "var(--gray)", padding: "64px 0" }}>
+        <div className="container">
+          <p className="label">How it works</p>
+          <h2 style={{ fontSize: "clamp(1.6rem, 3vw, 2.4rem)", maxWidth: 720, marginBottom: 28 }}>
+            Four steps, and the donor's only job is to give blood.
+          </h2>
+          <ol style={{ listStyle: "none", padding: 0, display: "grid", gap: 14, maxWidth: 760 }}>
+            {STEPS.map((step, i) => (
+              <li key={step} style={{ display: "flex", gap: 14, alignItems: "baseline" }}>
+                <span className="num" style={{ minWidth: 26 }}>{i + 1}</span>
+                <span className="lead" style={{ margin: 0 }}>{step}</span>
+              </li>
+            ))}
+          </ol>
+          <p className="small" style={{ marginTop: 26, maxWidth: 720 }}>
+            Blood is always free. A donor pays nothing, and nobody is paid for blood. The family pays for
+            the ride, and the hospital does every medical test.
+          </p>
         </div>
       </section>
     </>

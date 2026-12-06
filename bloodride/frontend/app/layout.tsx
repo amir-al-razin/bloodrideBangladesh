@@ -36,9 +36,15 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             <nav>
               <Link href="/request">Request blood</Link>
               <Link href="/staff">Hospital staff</Link>
-              <Link href="/posters">QR posters</Link>
-              <Link href="/ops">Ops desk</Link>
-              <Link href="/leader">Circle leader</Link>
+            </nav>
+          </div>
+          <div className="container" style={{ marginTop: 10, opacity: 0.7 }}>
+            <span className="small">Team: </span>
+            <nav>
+              <Link href="/ops" className="small">Ops desk</Link>
+              <Link href="/leader" className="small">Circle leader</Link>
+              <Link href="/posters" className="small">QR posters</Link>
+              <Link href="/admin" className="small">Admin</Link>
             </nav>
           </div>
         </footer>
