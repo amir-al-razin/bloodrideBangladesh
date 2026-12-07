@@ -116,6 +116,13 @@ object Api {
     fun setAvailability(available: Boolean) =
         json("POST", "/api/me/settings", JSONObject().put("is_available", available))
 
+    fun communities() = array("/api/communities")
+    fun setCommunity(communityId: Int?) = json(
+        "POST", "/api/me/settings",
+        if (communityId != null) JSONObject().put("community_id", communityId)
+        else JSONObject().put("clear_community", true)
+    )
+
     fun setLimits(quietHours: String, maxKm: Double, perWeek: Int) = json(
         "POST", "/api/me/settings",
         JSONObject().put("quiet_hours", quietHours).put("max_km", maxKm).put("alerts_per_week", perWeek)
@@ -129,7 +136,10 @@ object Api {
 
     // ---- rider side -------------------------------------------------------------------------
     fun riderMe() = json("GET", "/api/rider/me")
-    fun riderTrips() = json("GET", "/api/rider/trips")
+    fun riderTrips(lat: Double? = null, lng: Double? = null): JSONObject {
+        val qs = if (lat != null && lng != null) "?lat=$lat&lng=$lng" else ""
+        return json("GET", "/api/rider/trips$qs")
+    }
     fun riderTrip(missionId: Int) = json("GET", "/api/rider/trips/$missionId")
     fun onDuty(value: Boolean) = json("POST", "/api/rider/me/on-duty", JSONObject().put("on_duty", value))
     fun takeTrip(missionId: Int) = json("POST", "/api/rider/trips/$missionId/accept", JSONObject())

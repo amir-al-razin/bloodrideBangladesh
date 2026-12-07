@@ -186,7 +186,7 @@ export default function RequestForm() {
         <label className="upload">
           <input type="file" accept="image/*" capture="environment" onChange={(e) => setSlip(e.target.files?.[0] ?? null)} />
           {/* eslint-disable-next-line @next/next/no-img-element -- local preview */}
-          {preview ? <img className="thumb" src={preview} alt="Slip preview" /> : <span className="thumb" aria-hidden="true">📄</span>}
+          {preview ? <img className="thumb" src={preview} alt="Slip preview" /> : <span className="thumb" aria-hidden="true" style={{ fontSize: 12, fontWeight: 800, letterSpacing: "0.06em" }}>SLIP</span>}
           <span>
             <b>{slip ? "Slip added, tap to change" : "Take or upload a photo"}</b>
             <span className="small" style={{ display: "block" }}>The blood bank checks it before any donor is alerted</span>

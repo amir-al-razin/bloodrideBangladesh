@@ -27,8 +27,11 @@ them home. **The donor's only job is to give blood.** Everything else is the sys
 
 ## The four things we never do
 
-1. **No donor's phone number is ever shown to anyone.** Not to a family, not to a rider, not in a
-   payload, not "just for the pilot". Contact is a masked message thread and a human relay.
+1. **No donor's phone number is ever shown to a family, or before a rider accepts.** Families use
+   masked messages and a human ops relay only. An assigned, vetted rider receives a one-tap call
+   number strictly during pickup (`en_route` before `pickup_at`) so they do not text while riding;
+   it disappears from the payload automatically once pickup is confirmed (replaced by masked VoIP
+   when budget allows).
 2. **No reason is typed next to a donation outcome.** Staff press Donated, Not today, or Cannot accept.
    The blood bank's doctor talks to the donor. No disease name is ever stored: only a verdict.
 3. **No money to a donor, ever.** Blood is free. The family pays the ride. A reward in taka turns this

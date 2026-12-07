@@ -114,7 +114,7 @@ The donor never books, pays, explains the address or haggles. The ride is part o
 - **Money:** the fare is fixed by distance and paid by the family when the request is approved. It goes to the rider. A community fund or sponsor covers families who can't pay. The donor never touches money.
 
 **Safety:**
-- Riders never see the donor's number or health information.
+- Riders only see the donor's number strictly during pickup (`en_route` before pickup is confirmed) so they can call hands-free instead of texting on a motorbike; it is hidden automatically once picked up. Riders never see health information.
 - If a trip stops for 5 minutes or leaves the route, our team calls.
 - One serious report pauses the rider.
 - A rider has one active trip at a time.
@@ -143,7 +143,7 @@ Donor app screens:
 | The donor only gives blood; everything else is on us | The whole point of BloodRide |
 | Hospital staff approve every request before any donor is alerted | Stops fake requests and brokers |
 | If staff are late, our team is alerted; never auto-approve | No family is stuck, and fake slips still can't get through |
-| Donor numbers are never shown or sold; masked contact only | Privacy, and no harassment |
+| Donor numbers are never shown to families; vetted assigned riders get a pickup-only call button (auto-hidden after pickup) | Families stay masked; riders can call safely instead of texting while riding |
 | Health: store the result only, never the answers | A leak can't expose anyone's disease |
 | Rides both ways are core, not "later" | Getting there is the donor's biggest problem |
 | The donor never pays; the family pays the rider's fare | Blood is free; the rider is paid for the trip |

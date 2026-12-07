@@ -172,3 +172,74 @@ def test_automated_slip_verification_flags_near_duplicate_unknown_doctor_and_ded
     assert r3["check_status"] == "needs_review"
     assert r3["doctor_verified"] is False
     assert "unknown_bmdc_doctor" in r3["failed_checks"]
+
+
+# ---------------------------------------------------------------
+# 0012: Donor pickup location consent (hidden before accept & after pickup)
+# ---------------------------------------------------------------
+def test_donor_pickup_location_consent_stores_before_pickup_and_refuses_after(conn):
+    rid = new_request(conn)
+    d = demo_donor(conn)
+    conn.execute(
+        "INSERT INTO donor_alert (request_id, donor_id, round_no, distance_km) VALUES (%s, %s, 1, 2.0)",
+        (rid, d),
+    )
+    mission = conn.execute("CALL accept_request(%s, %s, NULL, NULL)", (rid, d)).fetchone()["p_mission_id"]
+
+    # Before consent: pickup_consent_at is NULL
+    row0 = conn.execute("SELECT pickup_consent_at, pickup_location FROM mission WHERE mission_id = %s", (mission,)).fetchone()
+    assert row0["pickup_consent_at"] is None and row0["pickup_location"] is None
+
+    # Donor consents and shares pickup point
+    conn.execute("CALL share_pickup_location(%s, %s, 23.7350, 90.3920)", (mission, d))
+    row1 = conn.execute(
+        "SELECT pickup_consent_at, round(ST_Y(pickup_location::geometry)::numeric, 4) AS lat, "
+        "round(ST_X(pickup_location::geometry)::numeric, 4) AS lng FROM mission WHERE mission_id = %s",
+        (mission,),
+    ).fetchone()
+    assert row1["pickup_consent_at"] is not None
+    assert (float(row1["lat"]), float(row1["lng"])) == (23.7350, 90.3920)
+
+    # Once picked up, sharing/overwriting pickup location is refused (BR031)
+    conn.execute("UPDATE mission SET pickup_at = now() WHERE mission_id = %s", (mission,))
+    with pytest.raises(psycopg.Error) as exc:
+        with conn.transaction():
+            conn.execute("CALL share_pickup_location(%s, %s, 23.7400, 90.3950)", (mission, d))
+    assert exc.value.sqlstate == "BR031"
+
+
+# ---------------------------------------------------------------
+# 0013: Pluggable ride payments (sandbox checkout -> webhook -> paid)
+# ---------------------------------------------------------------
+def test_ride_payment_init_confirm_and_prevent_double_pay(conn):
+    rid = new_request(conn)
+    d = demo_donor(conn)
+    conn.execute(
+        "INSERT INTO donor_alert (request_id, donor_id, round_no, distance_km) VALUES (%s, %s, 1, 2.0)",
+        (rid, d),
+    )
+    mission = conn.execute("CALL accept_request(%s, %s, NULL, NULL)", (rid, d)).fetchone()["p_mission_id"]
+
+    init = conn.execute(
+        "CALL init_ride_payment(%s, 'sandbox', 'bkash', 'BR-TEST-001', NULL, NULL)", (mission,)
+    ).fetchone()
+    assert init["p_payment_id"] is not None
+    assert init["p_amount_bdt"] > 0
+
+    conf = conn.execute(
+        "CALL confirm_ride_payment('BR-TEST-001', 'BKX998877', 'paid', NULL)"
+    ).fetchone()
+    assert conf["p_mission_id"] == mission
+
+    row = conn.execute(
+        "SELECT status, trx_id, paid_at FROM ride_payment WHERE mission_id = %s", (mission,)
+    ).fetchone()
+    assert row["status"] == "paid"
+    assert row["trx_id"] == "BKX998877"
+    assert row["paid_at"] is not None
+
+    # Attempting to re-init payment on an already-paid mission is refused (BR044)
+    with pytest.raises(psycopg.Error) as exc:
+        with conn.transaction():
+            conn.execute("CALL init_ride_payment(%s, 'sandbox', 'card', 'BR-TEST-002', NULL, NULL)", (mission,))
+    assert exc.value.sqlstate == "BR044"

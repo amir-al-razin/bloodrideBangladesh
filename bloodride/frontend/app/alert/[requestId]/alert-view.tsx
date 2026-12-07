@@ -24,6 +24,7 @@ export default function AlertView() {
   const router = useRouter();
   const [a, setA] = useState<AlertData | null>(null);
   const [needsRide, setNeedsRide] = useState<boolean>(false);
+  const [pickupConsent, setPickupConsent] = useState<boolean>(true);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ kind: string; message: string } | null>(null);
   const [error, setError] = useState("");
@@ -41,9 +42,26 @@ export default function AlertView() {
     setBusy(true);
     setError("");
     try {
+      let payload: Record<string, unknown> | undefined;
+      if (yes) {
+        payload = { needs_ride: needsRide, pickup_consent: needsRide && pickupConsent };
+        if (needsRide && pickupConsent && typeof navigator !== "undefined" && "geolocation" in navigator) {
+          const coords = await new Promise<{ lat: number; lng: number } | null>((resolve) => {
+            navigator.geolocation.getCurrentPosition(
+              (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+              () => resolve(null),
+              { enableHighAccuracy: true, timeout: 5000 }
+            );
+          });
+          if (coords) {
+            payload.lat = coords.lat;
+            payload.lng = coords.lng;
+          }
+        }
+      }
       const res = await post<{ result: string; message: string }>(
         `/api/alerts/${requestId}/${yes ? "accept" : "decline"}`,
-        yes ? { needs_ride: needsRide } : undefined
+        payload
       );
       setResult({ kind: res.result, message: res.message });
       setA(await get<AlertData>(`/api/alerts/${requestId}`));
@@ -109,6 +127,12 @@ export default function AlertView() {
             <input type="checkbox" checked={needsRide} onChange={(e) => setNeedsRide(e.target.checked)} />
             <span>Send a BloodRide rider to pick me up (untick if you&rsquo;ll go yourself)</span>
           </label>
+          {needsRide && (
+            <label className="check" style={{ marginTop: 8 }}>
+              <input type="checkbox" checked={pickupConsent} onChange={(e) => setPickupConsent(e.target.checked)} />
+              <span>Share my pickup location with the assigned rider (hidden automatically after pickup)</span>
+            </label>
+          )}
           <div className="row" style={{ marginTop: 16 }}>
             <button className="btn red lg" disabled={busy} onClick={() => answer(true)}>{full ? "Join the backup list" : "I can donate"}</button>
             <button className="btn ghost" disabled={busy} onClick={() => answer(false)}>Not this time</button>

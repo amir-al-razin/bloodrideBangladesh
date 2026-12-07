@@ -38,6 +38,7 @@ private fun mapHtml(pointsJson: String, zoom: Int, roadJson: String): String = "
 <script>
   var pts = $pointsJson;
   var pin = '<svg viewBox="0 0 32 40" width="30" height="38"><path d="M16 39C16 39 30 23.2 30 15A14 14 0 1 0 2 15C2 23.2 16 39 16 39Z" fill="#09090B" stroke="#fff" stroke-width="2"/><path d="M16 8v14M9 15h14" stroke="#fff" stroke-width="3.4" stroke-linecap="round"/></svg>';
+  var donorPin = '<svg viewBox="0 0 32 40" width="30" height="38"><path d="M16 39C16 39 30 23.2 30 15A14 14 0 1 0 2 15C2 23.2 16 39 16 39Z" fill="#166534" stroke="#fff" stroke-width="2"/><circle cx="16" cy="15" r="5" fill="#fff"/></svg>';
   var bike = '<div class="arrow" style="transform-origin:50% 50%"><svg viewBox="0 0 40 40" width="40" height="40"><circle cx="20" cy="20" r="16" fill="#E11D48" fill-opacity=".12"/><circle cx="20" cy="20" r="11" fill="#E11D48" stroke="#fff" stroke-width="3"/><path d="M20 12 L25 20 L20 18.5 L15 20 Z" fill="#fff"/></svg></div>';
 
   var road = $roadJson;
@@ -52,21 +53,25 @@ private fun mapHtml(pointsJson: String, zoom: Int, roadJson: String): String = "
   }
 
   var marks = {};
+  var allCoords = [];
   pts.forEach(function (p) {
+    allCoords.push([p.lat, p.lng]);
     if (p.kind === 'rider') {
       marks.rider = L.marker([p.lat, p.lng], {icon: L.divIcon({className:'', html: bike, iconSize:[40,40], iconAnchor:[20,20]})}).addTo(map);
       marks.riderAt = [p.lat, p.lng];
+    } else if (p.kind === 'donor') {
+      L.marker([p.lat, p.lng], {icon: L.divIcon({className:'', html: donorPin, iconSize:[30,38], iconAnchor:[15,38]})}).addTo(map);
+      marks.donorAt = [p.lat, p.lng];
     } else {
       L.marker([p.lat, p.lng], {icon: L.divIcon({className:'', html: pin, iconSize:[30,38], iconAnchor:[15,38]})}).addTo(map);
       marks.hospitalAt = [p.lat, p.lng];
     }
   });
-  if (marks.riderAt && marks.hospitalAt) {
-    map.fitBounds([marks.riderAt, marks.hospitalAt], {padding:[40,40], maxZoom:16});
+  if (allCoords.length >= 2) {
+    map.fitBounds(allCoords, {padding:[40,40], maxZoom:16});
     if (road.length > 2) map.fitBounds(road, {padding:[30,30], maxZoom:16});
-  } else {
-    var only = marks.riderAt || marks.hospitalAt;
-    if (only) map.setView(only, $zoom);
+  } else if (allCoords.length === 1) {
+    map.setView(allCoords[0], $zoom);
   }
   setTimeout(function () { map.invalidateSize(); }, 250);
   setTimeout(function () { map.invalidateSize(); }, 800);
@@ -110,6 +115,7 @@ private fun mapHtml(pointsJson: String, zoom: Int, roadJson: String): String = "
 fun MapView(
     hospitalLat: Double?, hospitalLng: Double?,
     riderLat: Double?, riderLng: Double?,
+    donorLat: Double? = null, donorLng: Double? = null,
     riderLabel: String = "Rider",
     height: Int = 200,
     route: List<Pair<Double, Double>> = emptyList()
@@ -119,6 +125,8 @@ fun MapView(
     val points = buildList {
         if (hospitalLat != null && hospitalLng != null)
             add("""{"id":"hospital","kind":"hospital","lat":$hospitalLat,"lng":$hospitalLng,"label":"Blood bank"}""")
+        if (donorLat != null && donorLng != null)
+            add("""{"id":"donor","kind":"donor","lat":$donorLat,"lng":$donorLng,"label":"Donor pickup"}""")
         if (riderLat != null && riderLng != null)
             add("""{"id":"rider","kind":"rider","lat":$riderLat,"lng":$riderLng,"label":"$riderLabel"}""")
     }

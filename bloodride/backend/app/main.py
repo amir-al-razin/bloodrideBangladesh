@@ -65,6 +65,23 @@ for r in (auth, requests, track, alerts, donors, rider, staff, admin, ops, leade
     app.include_router(r.router)
 
 
+@app.post("/api/payments/webhook")
+async def payment_webhook(body: dict):
+    """Unified payment confirmation webhook used by sandbox checkout and live SSLCommerz/bKash IPN."""
+    gateway_ref = (body.get("gateway_ref") or body.get("tran_id") or "").strip()
+    trx_id = (body.get("trx_id") or body.get("val_id") or "").strip()
+    status = (body.get("status") or "paid").strip().lower()
+    if status in ("valid", "validated", "success", "completed"):
+        status = "paid"
+    if not gateway_ref:
+        raise HTTPException(422, {"error": "missing_ref", "message": "gateway_ref is required"})
+    async with db.tx() as conn:
+        cur = await conn.execute(
+            "CALL confirm_ride_payment(%s, %s, %s, NULL)", (gateway_ref, trx_id, status))
+        row = await cur.fetchone()
+    return {"ok": True, "mission_id": row["p_mission_id"], "status": status, "trx_id": trx_id}
+
+
 @app.get("/api/health")
 async def health():
     async def _check():

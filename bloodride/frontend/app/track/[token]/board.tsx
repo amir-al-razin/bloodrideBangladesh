@@ -2,15 +2,20 @@
 
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { get, when } from "@/lib/api";
+import { get, post, when } from "@/lib/api";
 import Thread from "./thread";
 import Map from "./map";
 
-type Donor = { donor: string; distance_km: string; mission_status: string; rider: string | null;
-               rider_plate: string | null; codes_ready: boolean;
+type Donor = { mission_id: number; donor: string; distance_km: string; mission_status: string;
+               travel_mode: string; fare_payer: string; fare_bdt: number;
+               payment_status: string | null; payment_method: string | null; trx_id: string | null;
+               payment_provider: string | null;
+               rider: string | null; rider_plate: string | null; codes_ready: boolean;
                rider_lat: string | null; rider_lng: string | null; rider_seen_at: string | null;
                hospital_lat: string; hospital_lng: string;
                route: { coordinates: [number, number][] } | null; route_minutes: number | null };
+type PendingCheckout = { mission_id: number; gateway_ref: string; amount_bdt: number; method: string;
+                         provider: string; suggested_trx_id?: string; checkout_url?: string };
 type BoardData = {
   request_id: number; status: string; blood_group: string; bags_needed: number; urgency: string;
   needed_by: string; created_at: string; hospital: string; slip_status: string; approved_at: string | null;
@@ -59,6 +64,48 @@ export default function Board() {
   const [live, setLive] = useState(false);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
+  const [checkout, setCheckout] = useState<PendingCheckout | null>(null);
+  const [payBusy, setPayBusy] = useState(false);
+  const [payMsg, setPayMsg] = useState("");
+
+  async function startPay(mission_id: number, method: "bkash" | "card" | "charity_fund") {
+    setPayBusy(true); setPayMsg("");
+    try {
+      const res = await post<PendingCheckout & { status?: string; fund?: string }>(`/api/track/${token}/pay`, { mission_id, method });
+      if (res.status === "paid") {
+        setPayMsg(`Covered by ${res.fund ?? "campus charity fund"} (Tk ${res.amount_bdt}).`);
+        setCheckout(null);
+        setData(await get<BoardData>(`/api/track/${token}`));
+      } else if (res.checkout_url && !res.suggested_trx_id) {
+        window.location.assign(res.checkout_url);
+      } else {
+        setCheckout({ ...res, mission_id });
+      }
+    } catch (e) {
+      setPayMsg((e as Error).message);
+    } finally {
+      setPayBusy(false);
+    }
+  }
+
+  async function confirmSandbox(status: "paid" | "failed") {
+    if (!checkout) return;
+    setPayBusy(true); setPayMsg("");
+    try {
+      await post("/api/payments/webhook", {
+        gateway_ref: checkout.gateway_ref,
+        trx_id: checkout.suggested_trx_id ?? `SBX${Date.now()}`,
+        status,
+      });
+      setPayMsg(status === "paid" ? `Payment confirmed (Tk ${checkout.amount_bdt}).` : "Payment marked failed. You can try again.");
+      setCheckout(null);
+      setData(await get<BoardData>(`/api/track/${token}`));
+    } catch (e) {
+      setPayMsg((e as Error).message);
+    } finally {
+      setPayBusy(false);
+    }
+  }
 
   useEffect(() => {
     let poll: ReturnType<typeof setInterval> | undefined;
@@ -152,6 +199,52 @@ export default function Board() {
                   </li>
                 ))}
               </ul>
+            </section>
+          )}
+
+          {data.donors.some((d) => d.travel_mode === "escorted" || d.rider) && (
+            <section className="card stack" style={{ marginTop: 20 }}>
+              <p className="label">Ride fare</p>
+              <p className="small">Blood is always free. The family pays only the fixed rider escort fare, or a campus charity fund covers it.</p>
+              {data.donors.filter((d) => d.travel_mode === "escorted" || d.rider).map((d) => (
+                <div key={d.mission_id} className="stack" style={{ paddingTop: 8, borderTop: "1px solid var(--gray)" }}>
+                  <div className="spread">
+                    <span>
+                      <b>Tk {d.fare_bdt}</b>
+                      <span className="small" style={{ display: "block" }}>
+                        Escort for {d.donor}
+                        {d.trx_id ? ` · Ref ${d.trx_id}` : ""}
+                      </span>
+                    </span>
+                    {d.payment_status === "paid" || d.fare_payer === "charity_fund" ? (
+                      <span className="tag green">
+                        {d.fare_payer === "charity_fund" ? "Covered by charity fund" : `Paid (${d.payment_method ?? "online"})`}
+                      </span>
+                    ) : (
+                      <span className="tag amber">Unpaid</span>
+                    )}
+                  </div>
+                  {d.payment_status !== "paid" && d.fare_payer !== "charity_fund" && (
+                    <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+                      <button className="btn red sm" disabled={payBusy} onClick={() => startPay(d.mission_id, "bkash")}>Pay with bKash</button>
+                      <button className="btn ghost sm" disabled={payBusy} onClick={() => startPay(d.mission_id, "card")}>Pay with Card</button>
+                      <button className="btn ghost sm" disabled={payBusy} onClick={() => startPay(d.mission_id, "charity_fund")}>Use campus charity fund</button>
+                    </div>
+                  )}
+                </div>
+              ))}
+              {checkout && (
+                <div className="card soft stack">
+                  <b>Simulated {checkout.method.toUpperCase()} checkout · Tk {checkout.amount_bdt}</b>
+                  <span className="small">Ref: {checkout.gateway_ref} · Provider: {checkout.provider} (set live keys in .env to switch to real money)</span>
+                  <div className="row" style={{ gap: 8 }}>
+                    <button className="btn sm" disabled={payBusy} onClick={() => confirmSandbox("paid")}>Confirm payment</button>
+                    <button className="btn ghost sm" disabled={payBusy} onClick={() => confirmSandbox("failed")}>Simulate failure</button>
+                    <button className="btn ghost sm" disabled={payBusy} onClick={() => setCheckout(null)}>Cancel</button>
+                  </div>
+                </div>
+              )}
+              {payMsg && <p className="notice ok">{payMsg}</p>}
             </section>
           )}
 

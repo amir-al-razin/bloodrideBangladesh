@@ -219,3 +219,11 @@ the branch is named there as the reference to read.
 **Refused:** Doing backup promotion or stale-mission cleanup in Python route handlers. A second client (Android donor app or background timer) would bypass it and leave families waiting or counters cluttered.
 
 **Why:** Every lifecycle invariant belongs in the database under row locks, verified by `scripts/test.sh` (90 passing tests).
+
+## 2026-12-07 - Vetted riders get pickup-only call access (families remain strictly masked)
+
+**Chosen:** Once a donor accepts a ride and a vetted rider takes the mission, `GET /api/rider/trips/{mission_id}` exposes `donor_phone` strictly while `status = 'en_route' AND pickup_at IS NULL`, powering a one-tap `Call donor` button (`ACTION_DIAL`). The moment the pickup code is confirmed (`pickup_at IS NOT NULL`), `donor_phone` becomes `NULL`.
+
+**Refused:** Forcing a motorbike rider to type in-app chat messages while navigating Dhaka traffic, and exposing donor numbers to families or to riders before accepting a trip.
+
+**Why:** Texting while riding a bike is unsafe and impractical at pickup. Scoping the number to the assigned vetted rider for the pre-pickup window only solves real-world pickup at $0 while keeping families 100% masked (until masked VoIP/call-bridging replaces direct dial in Phase 2).

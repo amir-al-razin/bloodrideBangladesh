@@ -14,7 +14,7 @@ type Active = { mission_id: number; status: string; blood_group: string; urgency
                 hospital_address: string; donor_km: string; fare_bdt: number; est_km: string; est_min: number;
                 pickup_code: string | null; dropoff_code: string | null; arrival_code: string | null;
                 pickup_at: string | null; checklist_at: string | null; rest_minutes: number;
-                rest_minutes_left: number };
+                rest_minutes_left: number; donor_phone: string | null };
 type Trips = { active: Active[]; open: Open[] };
 type Me = { full_name: string; plate_no: string; on_duty: boolean; rider_type: string };
 
@@ -128,6 +128,12 @@ export default function RiderPage() {
           </div>
           <p className="small">{t.hospital} · {t.hospital_address}</p>
           <p className="small">{t.est_km} km, about {t.est_min} min · fare Tk {t.fare_bdt}</p>
+          {t.donor_phone && t.status === "en_route" && !t.pickup_at && (
+            <div className="spread">
+              <span className="small">Pickup contact (hidden after pickup)</span>
+              <a className="btn sm" href={`tel:${t.donor_phone}`}>Call donor · {t.donor_phone}</a>
+            </div>
+          )}
           <div className="row" style={{ gap: 10 }}>
             <div className="card soft" style={{ flex: 1, textAlign: "center" }}>
               <span className="small">Pickup code</span>

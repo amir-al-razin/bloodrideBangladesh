@@ -100,6 +100,13 @@ async def accept(request_id: int, body: dict | None = None, user: dict = Depends
             await conn.execute(
                 "CALL set_mission_ride_preference(%s::int, %s::int, %s::boolean, NULL)",
                 (res["p_mission_id"], donor_id, needs_ride))
+            if needs_ride and (body or {}).get("pickup_consent"):
+                plat = (body or {}).get("lat")
+                plng = (body or {}).get("lng")
+                if plat is not None and plng is not None and 20.5 <= float(plat) <= 26.7 and 88.0 <= float(plng) <= 92.7:
+                    await conn.execute(
+                        "CALL share_pickup_location(%s::int, %s::int, %s::double precision, %s::double precision)",
+                        (res["p_mission_id"], donor_id, float(plat), float(plng)))
     if res["p_result"] == "accepted":
         return {"result": "accepted", "mission_id": res["p_mission_id"], "needs_ride": needs_ride,
                 "message": "Thank you, you’re reserved for this request, please head to the hospital"}
@@ -151,6 +158,29 @@ async def cancel_mission(request_id: int, user: dict = Depends(donor_user)):
         "message": "Cancelled. A backup donor has been moved up." if promoted
                    else "Cancelled. We have reopened the search for another donor.",
     }
+
+
+@router.post("/{request_id}/share-location")
+async def share_location(request_id: int, body: dict, user: dict = Depends(donor_user)):
+    """Donor consents to share their pickup pin with the assigned rider (auto-hidden after pickup)."""
+    donor_id = user["user_id"]
+    try:
+        lat, lng = float(body["lat"]), float(body["lng"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise HTTPException(422, {"error": "bad_location", "message": "Latitude and longitude are required"}) from exc
+    if not (20.5 <= lat <= 26.7 and 88.0 <= lng <= 92.7):
+        raise HTTPException(422, {"error": "bad_location", "message": "Location must be inside Bangladesh"})
+    async with db.tx() as conn:
+        cur = await conn.execute(
+            "SELECT mission_id FROM mission WHERE request_id = %s AND donor_id = %s AND status IN ('reserved', 'en_route')",
+            (request_id, donor_id))
+        row = await cur.fetchone()
+        if not row:
+            raise HTTPException(404, {"error": "not_found", "message": "No active mission to share location for"})
+        await conn.execute(
+            "CALL share_pickup_location(%s::int, %s::int, %s::double precision, %s::double precision)",
+            (row["mission_id"], donor_id, lat, lng))
+    return {"shared": True}
 
 
 @router.get("/{request_id}/messages")

@@ -1,15 +1,23 @@
 package bd.bloodride.app.ui
 
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -45,11 +53,13 @@ private fun RiderHome(onSignOut: () -> Unit, onOpen: (Int) -> Unit) {
     var seenAt by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(true) }
     var reload by remember { mutableStateOf(0) }
+    var selectedTab by remember { mutableStateOf(0) }
 
-    suspend fun load() {
+    suspend fun load() = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         try {
+            val pos = LocationReporter.latest.value
             val m = Api.riderMe()
-            val t = Api.riderTrips()
+            val t = Api.riderTrips(pos?.first, pos?.second)
             if (m.toString() != me?.toString()) me = m
             if (t.toString() != trips?.toString()) trips = t
             seenAt = clock()
@@ -61,149 +71,203 @@ private fun RiderHome(onSignOut: () -> Unit, onOpen: (Int) -> Unit) {
         }
     }
 
-    LaunchedEffect(reload) { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { load() } }
+    LaunchedEffect(reload) { load() }
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(Unit) {
         while (true) {
             kotlinx.coroutines.delay(POLL_SECONDS * 1000L)
-            load()
+            if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) load()
         }
     }
 
-    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     if (loading && me == null) { Centered(text = "Reading your rider record"); return }
     val onDuty = me?.optBoolean("on_duty") ?: false
     val active = trips?.optJSONArray("active")
     val openTrips = trips?.optJSONArray("open")
-    val busy = (active?.length() ?: 0) > 0
+    val activeCount = active?.length() ?: 0
+    val openCount = openTrips?.length() ?: 0
+    val busy = activeCount > 0
 
-    Page {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(me?.optString("full_name") ?: "Rider", fontSize = 22.sp, fontWeight = FontWeight.Black)
-                Text("Bike ${me?.optString("plate_no")} · ${me?.optString("rider_type")}", color = Grey, fontSize = 12.sp)
+    AppShell(
+        title = "BloodRide Rider",
+        subtitle = "Bike ${me?.optString("plate_no") ?: ""}",
+        statusText = if (onDuty) "On duty" else "Off duty",
+        statusPositive = onDuty,
+        tabs = listOf(
+            NavTab("Trips", Icons.Rounded.Place, badge = openCount),
+            NavTab("Active", Icons.Rounded.CheckCircle, badge = activeCount),
+            NavTab("Profile", Icons.Rounded.Person)
+        ),
+        selectedTab = selectedTab,
+        onSelectTab = { tab ->
+            if (tab == 1 && active != null && active.length() > 0) {
+                onOpen(active.getJSONObject(0).optInt("mission_id"))
+            } else {
+                selectedTab = tab
             }
-            TextButton(onClick = { reload++ }) { Text("Refresh", color = Ink, fontSize = 12.sp) }
-            TextButton(onClick = onSignOut) { Text("Sign out", color = Grey, fontSize = 12.sp) }
-        }
-        Freshness(seenAt, POLL_SECONDS, onRefresh = { reload++ })
+        },
+        onRefresh = { reload++ }
+    ) {
         ErrorLine(error)
         Note(note)
 
-        // ---- on duty or not, said plainly, with the switch that changes it
-        Card(if (onDuty) GreenSoft else Color.White) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(if (onDuty) "You are on duty" else "You are off duty", fontWeight = FontWeight.Black, fontSize = 19.sp,
-                        color = if (onDuty) Green else Ink)
-                    Text(
-                        if (onDuty) "Trips near you appear below. You get one at a time."
-                        else "Nothing is sent to you until you go on duty. You decide when you work.",
-                        color = Grey, fontSize = 12.sp, lineHeight = 17.sp
-                    )
+        when (selectedTab) {
+            0 -> {
+                // ---- on duty switch card
+                Card(if (onDuty) GreenSoft else Color.White) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.weight(1f)) {
+                            Text(if (onDuty) "You are on duty" else "You are off duty", fontWeight = FontWeight.Bold, fontSize = 16.sp,
+                                color = if (onDuty) Green else Ink)
+                            Text(
+                                if (onDuty) "Nearest donor trips appear below."
+                                else "Turn on duty to receive pickup requests.",
+                                color = Grey, fontSize = 12.sp, lineHeight = 16.sp
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Switch(
+                            checked = onDuty,
+                            onCheckedChange = { next ->
+                                Thread {
+                                    runCatching { Api.onDuty(next) }.onFailure { error = it.message }
+                                    reload++
+                                }.start()
+                            },
+                            colors = SwitchDefaults.colors(checkedTrackColor = Green, checkedThumbColor = Color.White)
+                        )
+                    }
                 }
-                Spacer(Modifier.width(10.dp))
-                Button(
-                    onClick = {
+
+                // ---- the trip in hand, if there is one
+                if (active != null && active.length() > 0) {
+                    Section("Your trip", "Finish this one before taking another.")
+                    for (i in 0 until active.length()) {
+                        val t = active.getJSONObject(i)
+                        val status = t.optString("status")
+                        val pickedUp = t.txt("pickup_at").isNotBlank()
+                        Card {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Pill(t.optString("blood_group"), Red, Color.White)
+                                Spacer(Modifier.width(8.dp))
+                                Text(statusLine(status, pickedUp), fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                            }
+                            Text(t.optString("hospital"), color = Grey, fontSize = 12.sp)
+                            Text(
+                                "${t.optString("est_km")} km · about ${t.optInt("est_min")} min · fare Tk ${t.optInt("fare_bdt")}",
+                                color = Grey, fontSize = 12.sp
+                            )
+                            if (status == "resting") {
+                                val left = t.optInt("rest_minutes_left", 0)
+                                Text(
+                                    if (left > 0) "The donor is resting: $left minutes left." else "Rest finished.",
+                                    color = if (left > 0) Amber else Green, fontSize = 13.sp, fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            Primary(
+                                when {
+                                    status == "en_route" && !pickedUp -> "Open: collect the donor"
+                                    status == "en_route" -> "Open: take them to the counter"
+                                    status == "at_hospital" -> "Open: waiting at the blood bank"
+                                    status == "resting" -> "Open: the way home"
+                                    status == "returning" -> "Open: drop the donor home"
+                                    else -> "Open the trip"
+                                }
+                            ) { onOpen(t.optInt("mission_id")) }
+                        }
+                    }
+                }
+
+                // ---- what is available
+                Section(
+                    "Trips near you",
+                    when {
+                        busy -> "You already have a trip. Finish it and you can take another."
+                        !onDuty -> "Go on duty and trips appear here."
+                        else -> "New trips appear here by themselves."
+                    }
+                )
+                if (openTrips == null) {
+                    Text("Loading…", color = Grey, fontSize = 13.sp)
+                } else if (openTrips.length() == 0) {
+                    Empty(
+                        if (busy) "One trip at a time" else "Nothing waiting right now",
+                        if (busy) "The app will not offer you a second trip while yours is open. That is on purpose."
+                        else "Keep this screen open, or leave the app running. An alert arrives when a hospital approves a request near you."
+                    )
+                } else {
+                    for (i in 0 until openTrips.length()) {
+                        val t = openTrips.getJSONObject(i)
+                        Card {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Pill(t.optString("blood_group"), Red, Color.White)
+                                Spacer(Modifier.width(8.dp))
+                                Column(Modifier.weight(1f)) {
+                                    val pickupKm = t.txt("pickup_distance_km")
+                                    val distText = if (pickupKm.isNotBlank()) "$pickupKm km from you · ${t.optString("distance_km")} km to hospital"
+                                        else "${t.optString("distance_km")} km to hospital"
+                                    Text("${t.optString("area")} · $distText", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                    Text(t.optString("hospital"), color = Grey, fontSize = 12.sp)
+                                }
+                            }
+                            Text(
+                                "${t.optString("est_km")} km, about ${t.optInt("est_min")} min · fare Tk ${t.optInt("fare_bdt")}",
+                                color = Grey, fontSize = 12.sp
+                            )
+                            Text("You see the area, not the house. The exact pickup appears once you take it.",
+                                color = Grey, fontSize = 11.sp)
+                            Primary("Take this trip", enabled = onDuty && !busy) {
+                                Thread {
+                                    try {
+                                        val r = Api.takeTrip(t.optInt("mission_id"))
+                                        note = "Yours. Pickup code ${r.optString("pickup_code")}. Open the trip."
+                                        reload++
+                                    } catch (e: Exception) {
+                                        error = e.message
+                                        reload++
+                                    }
+                                }.start()
+                            }
+                        }
+                    }
+                }
+            }
+
+            1 -> {
+                Empty(
+                    "No active trip",
+                    "Accept a trip from the Trips tab to see the live map, safety checklist, and verification codes here."
+                )
+                Primary("Go to Trips", onClick = { selectedTab = 0 })
+            }
+
+            else -> {
+                Card {
+                    Text(me?.optString("full_name") ?: "Rider", fontWeight = FontWeight.Black, fontSize = 19.sp)
+                    Text("Bike ${me?.optString("plate_no")} · ${me?.optString("rider_type")}", color = Grey, fontSize = 13.sp)
+                    Pill(
+                        if (onDuty) "On duty" else "Off duty",
+                        if (onDuty) GreenSoft else Soft,
+                        if (onDuty) Green else Grey
+                    )
+                    Secondary(if (onDuty) "Go off duty" else "Go on duty") {
                         Thread {
                             runCatching { Api.onDuty(!onDuty) }.onFailure { error = it.message }
                             reload++
                         }.start()
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = if (onDuty) Color.White else Red, contentColor = if (onDuty) Ink else Color.White),
-                    shape = RoundedCornerShape(12.dp)
-                ) { Text(if (onDuty) "Go off duty" else "Go on duty", fontSize = 13.sp) }
+                    }
+                }
+                Card {
+                    Text("Rider promise", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Text(
+                        "Always carry a spare helmet, keep your phone charged for the map, never ask the donor for their phone number, and never ask the donor for money.",
+                        color = Grey, fontSize = 13.sp, lineHeight = 18.sp
+                    )
+                }
+                Secondary("Sign out", onClick = onSignOut)
             }
         }
 
-        // ---- the trip in hand, if there is one
-        if (active != null && active.length() > 0) {
-            Section("Your trip", "Finish this one before taking another.")
-            for (i in 0 until active.length()) {
-                val t = active.getJSONObject(i)
-                val status = t.optString("status")
-                val pickedUp = t.txt("pickup_at").isNotBlank()
-                Card {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Pill(t.optString("blood_group"), Red, Color.White)
-                        Spacer(Modifier.width(8.dp))
-                        Text(statusLine(status, pickedUp), fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                    }
-                    Text(t.optString("hospital"), color = Grey, fontSize = 12.sp)
-                    Text(
-                        "${t.optString("est_km")} km · about ${t.optInt("est_min")} min · fare Tk ${t.optInt("fare_bdt")}",
-                        color = Grey, fontSize = 12.sp
-                    )
-                    if (status == "resting") {
-                        val left = t.optInt("rest_minutes_left", 0)
-                        Text(
-                            if (left > 0) "The donor is resting: $left minutes left." else "Rest finished.",
-                            color = if (left > 0) Amber else Green, fontSize = 13.sp, fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                    Primary(
-                        when {
-                            status == "en_route" && !pickedUp -> "Open: collect the donor"
-                            status == "en_route" -> "Open: take them to the counter"
-                            status == "at_hospital" -> "Open: waiting at the blood bank"
-                            status == "resting" -> "Open: the way home"
-                            status == "returning" -> "Open: drop the donor home"
-                            else -> "Open the trip"
-                        }
-                    ) { onOpen(t.optInt("mission_id")) }
-                }
-            }
-        }
-
-        // ---- what is available
-        Section(
-            "Trips near you",
-            when {
-                busy -> "You already have a trip. Finish it and you can take another."
-                !onDuty -> "Go on duty and trips appear here."
-                else -> "New trips appear here by themselves."
-            }
-        )
-        if (openTrips == null) {
-            Text("Loading…", color = Grey, fontSize = 13.sp)
-        } else if (openTrips.length() == 0) {
-            Empty(
-                if (busy) "One trip at a time" else "Nothing waiting right now",
-                if (busy) "The app will not offer you a second trip while yours is open. That is on purpose."
-                else "Keep this screen open, or leave the app running. An alert arrives when a hospital approves a request near you."
-            )
-        } else {
-            for (i in 0 until openTrips.length()) {
-                val t = openTrips.getJSONObject(i)
-                Card {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Pill(t.optString("blood_group"), Red, Color.White)
-                        Spacer(Modifier.width(8.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text("${t.optString("area")} · ${t.optString("distance_km")} km", fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                            Text(t.optString("hospital"), color = Grey, fontSize = 12.sp)
-                        }
-                    }
-                    Text(
-                        "${t.optString("est_km")} km, about ${t.optInt("est_min")} min · fare Tk ${t.optInt("fare_bdt")}",
-                        color = Grey, fontSize = 12.sp
-                    )
-                    Text("You see the area, not the house. The exact pickup appears once you take it.",
-                        color = Grey, fontSize = 11.sp)
-                    Primary("Take this trip", enabled = onDuty && !busy) {
-                        Thread {
-                            try {
-                                val r = Api.takeTrip(t.optInt("mission_id"))
-                                note = "Yours. Pickup code ${r.optString("pickup_code")}. Open the trip."
-                                reload++
-                            } catch (e: Exception) {
-                                error = e.message
-                                reload++
-                            }
-                        }.start()
-                    }
-                }
-            }
-        }
         Spacer(Modifier.height(6.dp))
         Text("Blood is free. Your fare is paid by the family, per leg, and recorded when the trip closes.",
             color = Grey, fontSize = 11.sp)
@@ -231,7 +295,7 @@ private fun TripScreen(missionId: Int, onBack: () -> Unit) {
     var seenAt by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableStateOf(0) }
 
-    suspend fun load() {
+    suspend fun load() = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         try {
             val fresh = Api.riderTrip(missionId)
             if (fresh.toString() != t?.toString()) t = fresh
@@ -242,7 +306,7 @@ private fun TripScreen(missionId: Int, onBack: () -> Unit) {
         }
     }
 
-    LaunchedEffect(reload) { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { load() } }
+    LaunchedEffect(reload) { load() }
     LaunchedEffect(Unit) {
         while (true) {
             kotlinx.coroutines.delay(POLL_SECONDS * 1000L)
@@ -261,6 +325,8 @@ private fun TripScreen(missionId: Int, onBack: () -> Unit) {
     val restLeft = trip.optInt("rest_minutes_left", 0)
     val hLat = trip.txt("lat").toDoubleOrNull()
     val hLng = trip.txt("lng").toDoubleOrNull()
+    val dLat = trip.txt("donor_lat").toDoubleOrNull()
+    val dLng = trip.txt("donor_lng").toDoubleOrNull()
     val livePos = LocationReporter.latest.value
     val myLat = livePos?.first ?: trip.txt("rider_lat").toDoubleOrNull()
     val myLng = livePos?.second ?: trip.txt("rider_lng").toDoubleOrNull()
@@ -275,14 +341,50 @@ private fun TripScreen(missionId: Int, onBack: () -> Unit) {
         ErrorLine(error)
         Note(note)
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Pill(trip.optString("blood_group"), Red, Color.White)
-            Pill("donor ${trip.optString("donor_first_name")}")
-            Pill("fare Tk ${trip.optInt("quoted_fare_bdt")}")
+        val donorPhone = trip.txt("donor_phone")
+        val ctx = LocalContext.current
+        Card {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                Surface(color = Red, shape = RoundedCornerShape(12.dp), modifier = Modifier.size(44.dp)) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(trip.optString("blood_group"), color = Color.White, fontWeight = FontWeight.Black, fontSize = 15.sp)
+                    }
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(trip.optString("donor_first_name"), fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Ink, maxLines = 1)
+                    Text("Blood donor", color = Grey, fontSize = 12.sp)
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    Text("Tk ${trip.optInt("quoted_fare_bdt")}", fontWeight = FontWeight.Black, fontSize = 17.sp, color = Ink)
+                    Text("fixed fare", color = Grey, fontSize = 11.sp)
+                }
+            }
+            if (donorPhone.isNotBlank() && status == "en_route" && !pickedUp) {
+                HorizontalDivider(color = Soft, thickness = 1.dp)
+                Button(
+                    onClick = {
+                        ctx.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$donorPhone")))
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Green, contentColor = Color.White),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().height(46.dp)
+                ) {
+                    Icon(Icons.Rounded.Call, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Call donor · $donorPhone", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                }
+                Text("Shown only during pickup; hidden automatically once the donor is on the bike.", color = Grey, fontSize = 11.sp)
+            }
         }
 
         if (hLat != null && hLng != null && status != "completed") {
-            MapView(hLat, hLng, myLat, myLng, riderLabel = "You")
+            MapView(hLat, hLng, myLat, myLng, donorLat = dLat, donorLng = dLng, riderLabel = "You")
+            if (dLat != null && dLng != null && !pickedUp) {
+                Text(
+                    "Green pin: donor's consented pickup location (disappears automatically once picked up).",
+                    color = Green, fontSize = 11.sp, lineHeight = 16.sp
+                )
+            }
             if (myLat == null) {
                 Text(
                     "Location is off or has not reported yet, so the family cannot see you on this map. " +
