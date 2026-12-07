@@ -39,12 +39,12 @@ const REPORTS_META: [string, string, string][] = [
   [
     "unfilled",
     "2. Requests per circle, and how many were filled",
-    "Where still searching or cancelled stays high for a circle, ask its leader to recruit more active donors in that area before the next emergency.",
+    "Where still searching or cancelled stays high for a circle, run a community drive to recruit more active donors in that area before the next emergency.",
   ],
   [
     "circle_yield",
     "3. Of the donors we alerted in a circle, how many said yes",
-    "Recruit where accepted % is strong; where many donors are alerted but few say yes, ask the circle leader to refresh availability and quiet hours.",
+    "Recruit where accepted % is strong; where many donors are alerted but few say yes, send a community reminder to refresh availability and quiet hours.",
   ],
   [
     "referrals",

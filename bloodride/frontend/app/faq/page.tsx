@@ -25,7 +25,7 @@ const FAQS: { q: string; a: string; href?: string; link?: string }[] = [
   },
   {
     q: "Is my phone number shown to anyone?",
-    a: "No, not in either direction. Families and donors talk through short messages that close when the donation is done, and one press asks our team to ring you and join the call. No number is ever printed on a page, sent to an app, or given to the other side.",
+    a: "Never to the patient's family. Families and donors coordinate through short masked messages that close when the donation is done, or an Ops call relay. If you choose an escorted ride, only your assigned vetted rider sees a pickup-only Call button while heading to pick you up, and it disappears automatically the moment pickup is confirmed.",
   },
   {
     q: "How does the 90-day rest work?",

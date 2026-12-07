@@ -23,6 +23,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <div className="container">
             <Link href="/" className="logo"><span className="r">Blood</span>Ride BD</Link>
             <nav className="nav">
+              <Link href="/flow" className="hide-sm">System flow</Link>
               <Link href="/faq" className="hide-sm">FAQ</Link>
               <Link href="/request" className="hide-sm">Request blood</Link>
               <Link href="/staff" className="hide-sm">Hospital staff</Link>
@@ -35,6 +36,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <div className="container">
             <span>BloodRide BD · Dhaka · Blood is always free</span>
             <nav>
+              <Link href="/flow">System flow</Link>
               <Link href="/request">Request blood</Link>
               <Link href="/faq">FAQ</Link>
               <Link href="/staff">Hospital staff</Link>
@@ -44,7 +46,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <span className="small">Team: </span>
             <nav>
               <Link href="/ops" className="small">Ops desk</Link>
-              <Link href="/leader" className="small">Circle leader</Link>
               <Link href="/posters" className="small">QR posters</Link>
               <Link href="/admin" className="small">Admin</Link>
             </nav>

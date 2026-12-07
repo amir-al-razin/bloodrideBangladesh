@@ -282,7 +282,7 @@ export default function Board() {
             </div>
           )}
 
-          <Thread token={token} />
+          {data.donors.length > 0 && <Thread token={token} />}
         </>
       )}
 

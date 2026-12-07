@@ -73,7 +73,7 @@ export default function Thread({ token }: { token: string }) {
       {!closed && (
         <div className="spread" style={{ marginTop: 8 }}>
           <span className="small">If the donor pressures you for money or behaves badly, tell us.</span>
-          <select className="input" style={{ width: 170 }} defaultValue="" onChange={async (e) => {
+          <select className="input" style={{ width: "auto", minWidth: 215 }} defaultValue="" onChange={async (e) => {
             if (!e.target.value) return;
             try {
               await post(`/api/track/${token}/report`, { reason: e.target.value });

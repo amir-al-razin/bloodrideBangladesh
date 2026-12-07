@@ -156,6 +156,12 @@ async def create_request(
             (hospital_id, full_name.strip(), phone, blood_group, bags_needed, urgency, when,
              str(path), digest, community_id, (community_code or "").strip().upper() or None))
         created = await cur.fetchone()
+        # Self-serve community selection: if the family picked a community directly (without needing
+        # a leader-issued code), honour Round-0 community priority automatically.
+        if community_id is not None and not (community_code or "").strip():
+            await conn.execute(
+                "UPDATE blood_request SET community_verified = true WHERE request_id = %s",
+                (created["p_request_id"],))
         if needs_fare_help:
             await conn.execute(
                 "UPDATE blood_request SET needs_fare_help = true WHERE request_id = %s",

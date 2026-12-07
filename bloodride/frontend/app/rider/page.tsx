@@ -144,7 +144,7 @@ export default function RiderPage() {
               <div style={{ fontSize: 30, fontWeight: 800, letterSpacing: 6 }}>{t.dropoff_code ?? "----"}</div>
             </div>
           </div>
-          <p className="small">Ask the donor to read the code out loud. Never ask for their number.</p>
+          <p className="small">Ask the donor to read the 4-digit code out loud to confirm pickup.</p>
 
           {t.status === "en_route" && !t.checklist_at && (
             <div className="card soft stack">
