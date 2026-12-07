@@ -60,7 +60,7 @@ export default function Certificate() {
         <p className="small">{date} · {c.hospital} · donation #{c.donation_id}</p>
       </section>
 
-      <section className="card stack" style={{ marginTop: 20 }}>
+      <section className="card stack no-print" style={{ marginTop: 20 }}>
         <b>How are you feeling today?</b>
         {c.check_in_feeling !== "unknown" ? (
           <p className="small">You answered: {c.check_in_feeling}. You can answer again if that has changed.</p>
@@ -74,7 +74,7 @@ export default function Certificate() {
         {note && <p className="notice ok">{note}</p>}
       </section>
 
-      <div className="row" style={{ marginTop: 20 }}>
+      <div className="row no-print" style={{ marginTop: 20 }}>
         <button className="btn red" onClick={() => window.print()}>Print both</button>
         <Link className="btn ghost" href="/donor">Back to my page</Link>
       </div>

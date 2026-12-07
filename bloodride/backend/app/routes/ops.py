@@ -168,6 +168,73 @@ async def unblock(user_id: int, user: dict = Depends(admin_user)):
     return {"blocked": False}
 
 
+@router.get("/funds")
+async def charity_funds(user: dict = Depends(admin_user)):
+    """Campus blood club charity funds and recent ledger entries."""
+    async with db.pool.connection() as conn:
+        cur = await conn.execute(
+            """SELECT f.fund_id, f.name, f.balance_bdt, c.name AS community
+                 FROM charity_fund f
+                 LEFT JOIN community c USING (community_id)
+                ORDER BY f.name""")
+        funds = await cur.fetchall()
+        cur = await conn.execute(
+            """SELECT l.entry_id, f.name AS fund, l.entry_type, l.amount_bdt, l.mission_id, l.note, l.created_at
+                 FROM charity_ledger l JOIN charity_fund f USING (fund_id)
+                ORDER BY l.created_at DESC LIMIT 20""")
+        ledger = await cur.fetchall()
+    return _json({"funds": funds, "ledger": ledger})
+
+
+@router.post("/funds/{fund_id}/contribute")
+async def contribute_fund(fund_id: int, body: dict, user: dict = Depends(admin_user)):
+    """Record a contribution into a campus blood club charity fund."""
+    try:
+        amount = int(body.get("amount_bdt", 0))
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(422, {"error": "bad_amount", "message": "Enter a whole Taka amount"}) from exc
+    note = (body.get("note") or "").strip() or None
+    async with db.tx() as conn:
+        try:
+            cur = await conn.execute(
+                "CALL contribute_charity_fund(%s::int, %s::int, %s::int, %s, NULL)",
+                (fund_id, amount, user["user_id"], note))
+            row = await cur.fetchone()
+        except psycopg.Error as exc:
+            if exc.sqlstate == "BR043":
+                raise HTTPException(422, {"error": "bad_amount", "message": "Amount must be positive"}) from exc
+            if exc.sqlstate == "BR003":
+                raise HTTPException(404, {"error": "not_found", "message": "No such fund"}) from exc
+            raise
+    return {"balance_bdt": row["p_new_balance"]}
+
+
+@router.post("/missions/{mission_id}/sponsor")
+async def sponsor_mission(mission_id: int, body: dict, user: dict = Depends(admin_user)):
+    """Cover a mission's rider fare from a campus charity fund."""
+    try:
+        fund_id = int(body.get("fund_id", 0))
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(422, {"error": "bad_fund", "message": "Choose a charity fund"}) from exc
+    async with db.tx() as conn:
+        try:
+            cur = await conn.execute(
+                "CALL sponsor_mission_fare(%s::int, %s::int, %s::int, NULL, NULL)",
+                (mission_id, fund_id, user["user_id"]))
+            row = await cur.fetchone()
+        except psycopg.Error as exc:
+            if exc.sqlstate == "BR041":
+                raise HTTPException(409, {"error": "insufficient_funds",
+                                          "message": "That fund does not have enough balance"}) from exc
+            if exc.sqlstate == "BR042":
+                raise HTTPException(409, {"error": "already_sponsored",
+                                          "message": "This mission fare is already covered"}) from exc
+            if exc.sqlstate in ("BR021", "BR003"):
+                raise HTTPException(404, {"error": "not_found", "message": "Mission or fund not found"}) from exc
+            raise
+    return {"sponsored": True, "amount_bdt": row["p_amount_bdt"], "balance_bdt": row["p_new_balance"]}
+
+
 @router.post("/numbers/{user_id}/block")
 async def block(user_id: int, user: dict = Depends(admin_user)):
     async with db.tx() as conn:

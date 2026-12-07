@@ -122,6 +122,7 @@ async def create_request(
     slip: UploadFile = File(...),
     community_id: int | None = Form(None),
     community_code: str | None = Form(None),      # a family invite code; without it the claim is unproven
+    needs_fare_help: bool = Form(False),          # family asks a campus charity fund to cover the rider fare
 ):
     """A family sends a request with a photo of the doctor's slip. No account needed."""
     phone = clean_phone(phone)
@@ -155,20 +156,29 @@ async def create_request(
             (hospital_id, full_name.strip(), phone, blood_group, bags_needed, urgency, when,
              str(path), digest, community_id, (community_code or "").strip().upper() or None))
         created = await cur.fetchone()
+        if needs_fare_help:
+            await conn.execute(
+                "UPDATE blood_request SET needs_fare_help = true WHERE request_id = %s",
+                (created["p_request_id"],))
     path.write_bytes(data)                     # only after the database accepted it (not a reused slip)
 
     request_id, token = created["p_request_id"], created["p_token"]
 
-    # read the slip; the result is a hint for the staff member who approves it
+    # automated slip verification: perceptual near-duplicate hash + OCR + BMDC lookup + doctor/date dedup
+    dhash = await asyncio.to_thread(slip_check.compute_dhash, str(path))
     text = await asyncio.to_thread(slip_check.read_slip, str(path))
     async with db.tx() as conn:
         cur = await conn.execute(
-            """SELECT c.check_status, c.failed_checks
-                 FROM blood_request r, auto_check_slip(r.slip_id, %s::text) c
-                WHERE r.request_id = %s""", (text, request_id))
+            """SELECT c.check_status, c.failed_checks, c.near_duplicate_of,
+                      c.doctor_verified, c.dedup_conflict_of
+                 FROM blood_request r, verify_slip_automated(r.slip_id, %s::text, %s::text) c
+                WHERE r.request_id = %s""", (text, dhash, request_id))
         check = await cur.fetchone()
 
     background(notify.staff_new_request(request_id))
     return {"request_id": request_id, "tracking_token": token,
             "slip_status": check["check_status"], "failed_checks": check["failed_checks"],
+            "near_duplicate_of": check["near_duplicate_of"],
+            "doctor_verified": check["doctor_verified"],
+            "dedup_conflict_of": check["dedup_conflict_of"],
             "ocr_available": slip_check.ocr_available()}

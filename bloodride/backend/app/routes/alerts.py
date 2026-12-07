@@ -23,7 +23,7 @@ async def alert_details(request_id: int, user: dict = Depends(donor_user)):
                       ST_Y(h.location::geometry) AS lat, ST_X(h.location::geometry) AS lng,
                       (SELECT count(*) FROM mission m WHERE m.request_id = r.request_id
                           AND m.status NOT IN ('cancelled', 'failed_screening')) AS bags_filled,
-                      mine.mission_id, mine.status AS mission_status, mine.arrival_code,
+                      mine.mission_id, mine.status AS mission_status, mine.travel_mode, mine.arrival_code,
                       mine.pickup_at, mine.donated_at, mine.rest_minutes,
                       mine.car_booked_at,
                       greatest(0, ceil(extract(epoch FROM (coalesce(mine.donated_at, now())
@@ -66,9 +66,11 @@ async def mark_seen(request_id: int, user: dict = Depends(donor_user)):
 
 
 @router.post("/{request_id}/accept")
-async def accept(request_id: int, user: dict = Depends(donor_user)):
-    """I can donate. The first donor wins under a row lock; the health gate can refuse it."""
+async def accept(request_id: int, body: dict | None = None, user: dict = Depends(donor_user)):
+    """I can donate. The first donor wins under a row lock; the health gate can refuse it.
+    Optional body {"needs_ride": bool}; defaults to self-travel when within 3 km."""
     donor_id = user["user_id"]
+    needs_ride_arg = (body or {}).get("needs_ride")
     async with db.tx() as conn:
         try:
             cur = await conn.execute("CALL accept_request(%s::int, %s::int, NULL, NULL)",
@@ -86,8 +88,20 @@ async def accept(request_id: int, user: dict = Depends(donor_user)):
                 status, error, message = messages[exc.sqlstate]
                 raise HTTPException(status, {"error": error, "message": message}) from exc
             raise
+        if res["p_result"] == "accepted":
+            if needs_ride_arg is None:
+                dcur = await conn.execute(
+                    "SELECT distance_km FROM donor_alert WHERE request_id = %s AND donor_id = %s",
+                    (request_id, donor_id))
+                drow = await dcur.fetchone()
+                needs_ride = bool(drow and float(drow["distance_km"]) > 3.0)
+            else:
+                needs_ride = bool(needs_ride_arg)
+            await conn.execute(
+                "CALL set_mission_ride_preference(%s::int, %s::int, %s::boolean, NULL)",
+                (res["p_mission_id"], donor_id, needs_ride))
     if res["p_result"] == "accepted":
-        return {"result": "accepted", "mission_id": res["p_mission_id"],
+        return {"result": "accepted", "mission_id": res["p_mission_id"], "needs_ride": needs_ride,
                 "message": "Thank you, you’re reserved for this request, please head to the hospital"}
     return {"result": "backup",
             "message": "This request is already filled, so you’re on the backup list and we’ll alert you if needed"}

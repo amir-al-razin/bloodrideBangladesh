@@ -4,12 +4,12 @@ The adversarial role keeps this. A bug nobody wrote down did not happen.
 
 | # | What breaks | How to see it | Who owns it | State |
 |---|---|---|---|---|
-| 1 | The in-app map has never been seen drawing on a real device | build the rider release, open a trip with a live position | rider | open |
-| 2 | A donor who cancels mid-ride reaches the rider only on the next 15 s poll | accept a trip, then cancel as the donor | rider | open |
+| 1 | The in-app map has never been seen drawing on a real device | build the rider release, open a trip with a live position | rider | fixed: added explicit `MATCH_PARENT` WebView layoutParams, `100vw`/`100vh`, `invalidateSize()`, and switched from CARTO (API-key gated) to OpenStreetMap tiles; verified live on physical device `25053RT47C` |
+| 2 | A donor who cancels mid-ride reaches the rider only on the next 15 s poll | accept a trip, then cancel as the donor | rider | fixed: `GET /api/rider/trips/{id}/events` SSE stream via PostgreSQL `LISTEN live_board` subscribed by `/rider` |
 | 3 | Push when the app is closed does not exist; the app polls only while open | kill the app, have a hospital approve a request | nobody yet, needs a Firebase key | open, blocked |
 | 4 | Bangla is not implemented anywhere | open any screen | nobody yet | fixed (donor home & settings EN/বাংলা toggle added) |
-| 5 | Nothing verifies the certificate prints on one page | print `/certificate/<id>` | family + ops | open |
-| 6 | The API container wedged after ~30 minutes: healthy by Docker's check, answering nothing, including from inside the container | `bloodride status` shows api 000 while `docker ps` says healthy | integrator | open; `bloodride restart` clears it, and the compose files now restart on exit, not on hang |
+| 5 | Nothing verifies the certificate prints on one page | print `/certificate/<id>` | family + ops | fixed: `@media print` A4 portrait single-page layout hides header/footer/check-in/buttons and keeps both letters on one page |
+| 6 | The API container wedged after ~30 minutes: healthy by Docker's check, answering nothing, including from inside the container | `bloodride status` shows api 000 while `docker ps` says healthy | integrator | fixed: bounded pool (`timeout=10s`, `max_lifetime=1800s`, `max_idle=300s`, `connect_timeout=5s`, `statement_timeout=15s`), 3s `/api/health` timeout returning 503, and SSE disconnect checks |
 | 7 | `docker stop` answers `permission denied` on this host, so a stack cannot be recreated without sudo | run `bloodride stop` | integrator | environment, not code |
 | 8 | The end-to-end flow said "no round 0" when the AB- donors near one hospital were simply used up by today's runs. The code was right, the check was brittle | `bash scripts/phase1_flow.sh` after twenty runs | package 6 | fixed: the flow now picks the group that still has donors, and says "demo data saturated" instead of blaming the circle |
 | 9 | "About 1 minutes by road" | open any tracking page with a one-minute route | package 5 | fixed: singular and plural |

@@ -40,6 +40,23 @@ def ocr_available() -> bool:
     return bool(TESSERACT)
 
 
+def compute_dhash(path: str) -> str | None:
+    """Compute a 64-bit perceptual difference hash (16 hex chars) for near-duplicate detection.
+    Works without Tesseract (Pillow only)."""
+    try:
+        img = ImageOps.exif_transpose(Image.open(path)).convert("L").resize((9, 8), Image.Resampling.LANCZOS)
+        pixels = list(img.getdata())
+        bits = 0
+        for row in range(8):
+            offset = row * 9
+            for col in range(8):
+                bits = (bits << 1) | (1 if pixels[offset + col] > pixels[offset + col + 1] else 0)
+        return f"{bits:016x}"
+    except Exception as exc:
+        log.warning("dHash failed for %s: %s", path, exc)
+        return None
+
+
 def read_slip(path: str) -> str:
     """Return the slip's text, or '' when OCR is unavailable or fails."""
     if not TESSERACT:

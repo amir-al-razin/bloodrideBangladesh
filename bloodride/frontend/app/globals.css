@@ -231,3 +231,11 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
   .header, .footer, .noprint { display: none !important; }
   main { padding: 0; }
 }
+
+@media print {
+  @page { size: A4 portrait; margin: 14mm; }
+  .header, .footer, .no-print { display: none !important; }
+  body { background: #fff !important; color: #000 !important; }
+  .container, .narrow { max-width: 100% !important; padding: 0 !important; margin: 0 !important; }
+  .card { box-shadow: none !important; border: 1px solid #d4d4d8 !important; padding: 14px 18px !important; break-inside: avoid; }
+}

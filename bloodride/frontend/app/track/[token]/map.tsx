@@ -93,11 +93,9 @@ export default function Map({ riderLat, riderLng, hospitalLat, hospitalLng, rout
         if (gone || !box.current) return;
         const map = L.map(box.current, { zoomControl: true, attributionControl: true, zoomSnap: 0.5 });
 
-        L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png", {
-          subdomains: "abcd",
-          maxZoom: 20,
-          detectRetina: true,
-          attribution: '&copy; OpenStreetMap &copy; CARTO',
+        L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+          maxZoom: 19,
+          attribution: "&copy; OpenStreetMap contributors",
         }).addTo(map);
 
         // the road, drawn under everything: a white casing and a red line, so it survives a light basemap

@@ -1,7 +1,13 @@
 package bd.bloodride.app.ui
 
 import android.annotation.SuppressLint
+import android.util.Log
+import android.view.ViewGroup
+import android.webkit.ConsoleMessage
+import android.webkit.WebChromeClient
+import android.webkit.WebSettings
 import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,7 +29,7 @@ private fun mapHtml(pointsJson: String, zoom: Int, roadJson: String): String = "
 <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
-  html,body,#m{height:100%;margin:0;background:#f4f4f5}
+  html,body,#m{width:100vw;height:100vh;margin:0;padding:0;background:#f4f4f5;overflow:hidden}
   .arrow{transition:transform .4s ease}
   .leaflet-control-attribution{font-size:9px}
 </style></head>
@@ -36,9 +42,9 @@ private fun mapHtml(pointsJson: String, zoom: Int, roadJson: String): String = "
 
   var road = $roadJson;
   var map = L.map('m', {zoomControl:false, attributionControl:true, zoomSnap:0.5});
-  // CARTO Positron: near-white and quiet, so the two dots are the only thing worth looking at
-  L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
-              {subdomains:'abcd', maxZoom:20, detectRetina:true, attribution:'&copy; OpenStreetMap &copy; CARTO'}).addTo(map);
+  // OpenStreetMap tiles: free, no API key required
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+              {maxZoom:19, attribution:'&copy; OpenStreetMap contributors'}).addTo(map);
 
   if (road.length > 2) {
     L.polyline(road, {color:'#ffffff', weight:9, opacity:.9, lineCap:'round'}).addTo(map);
@@ -62,6 +68,8 @@ private fun mapHtml(pointsJson: String, zoom: Int, roadJson: String): String = "
     var only = marks.riderAt || marks.hospitalAt;
     if (only) map.setView(only, $zoom);
   }
+  setTimeout(function () { map.invalidateSize(); }, 250);
+  setTimeout(function () { map.invalidateSize(); }, 800);
 
   function bearing(a, b) {
     var r = Math.PI / 180;
@@ -121,10 +129,20 @@ fun MapView(
             modifier = Modifier.fillMaxWidth().height(height.dp),
             factory = { context ->
                 WebView(context).apply {
+                    layoutParams = ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
-                    settings.loadWithOverviewMode = true
-                    settings.useWideViewPort = true
+                    settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                    webViewClient = WebViewClient()
+                    webChromeClient = object : WebChromeClient() {
+                        override fun onConsoleMessage(msg: ConsoleMessage): Boolean {
+                            Log.d("BloodRideMap", "${msg.messageLevel()}: ${msg.message()} (${msg.lineNumber()})")
+                            return true
+                        }
+                    }
                     setBackgroundColor(android.graphics.Color.parseColor("#f4f4f5"))
                     tag = "br-map"
                     loadDataWithBaseURL("https://bloodridebd.com", mapHtml(points.joinToString(",", "[", "]"), 14, road),

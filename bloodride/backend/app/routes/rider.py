@@ -11,11 +11,14 @@ import asyncio
 import json
 
 import psycopg
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import StreamingResponse
+from psycopg.rows import dict_row
 from pydantic import BaseModel
 
 from .. import db
 from ..auth import any_user
+from ..config import DATABASE_URL
 from ..route import road_route
 
 router = APIRouter(prefix="/api/rider")
@@ -89,6 +92,7 @@ async def trips(user: dict = Depends(rider_user)):
                  CROSS JOIN LATERAL road_estimate(ST_Distance(d.home_location, h.location)) t
                 WHERE m.rider_id IS NULL
                   AND m.car_booked_at IS NULL
+                  AND m.ride_requested = true
                   AND m.status IN ('reserved', 'en_route')
                   AND ST_DWithin(d.home_location, h.location, 8000)
                   AND NOT EXISTS (SELECT 1 FROM mission a WHERE a.rider_id = %s
@@ -260,3 +264,54 @@ async def where_i_am(body: Location, user: dict = Depends(rider_user)):
                                           "message": "You are not on a trip, so nothing is tracked"}) from exc
             raise
     return {"at": _json(row["p_at"])}
+
+
+@router.get("/trips/{mission_id}/events")
+async def trip_events(mission_id: int, request: Request, user: dict = Depends(rider_user)):
+    """Live status stream for an active trip (Bug 2): donor cancellation reaches the rider
+    immediately via PostgreSQL LISTEN/NOTIFY instead of waiting for the next 15 s poll."""
+    async with db.pool.connection() as conn:
+        cur = await conn.execute(
+            "SELECT request_id, status FROM mission WHERE mission_id = %s AND rider_id = %s",
+            (mission_id, user["user_id"]))
+        row = await cur.fetchone()
+    if not row:
+        raise HTTPException(404, {"error": "not_found", "message": "That trip is not yours"})
+    request_id = str(row["request_id"])
+    initial_status = row["status"]
+
+    async def stream():
+        yield f"data: {json.dumps({'mission_id': mission_id, 'status': initial_status})}\n\n"
+        listen = await psycopg.AsyncConnection.connect(
+            DATABASE_URL, autocommit=True, row_factory=dict_row, connect_timeout=5
+        )
+        try:
+            await listen.execute("LISTEN live_board")
+            last_status = initial_status
+            while not await request.is_disconnected():
+                changed = False
+                async for note in listen.notifies(timeout=15):
+                    if note.payload == request_id:
+                        changed = True
+                        break
+                if changed:
+                    cur2 = await listen.execute(
+                        "SELECT status FROM mission WHERE mission_id = %s", (mission_id,))
+                    r2 = await cur2.fetchone()
+                    if r2 and r2["status"] != last_status:
+                        last_status = r2["status"]
+                        yield f"data: {json.dumps({'mission_id': mission_id, 'status': last_status})}\n\n"
+                        if last_status in ("completed", "cancelled", "failed_screening"):
+                            break
+                else:
+                    yield ": heartbeat\n\n"
+        except asyncio.CancelledError:
+            pass
+        finally:
+            await listen.close()
+
+    return StreamingResponse(
+        stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
+    )

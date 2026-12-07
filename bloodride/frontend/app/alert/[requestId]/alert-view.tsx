@@ -11,7 +11,7 @@ type AlertData = {
   request_id: number; donor: string; distance_km: string; round_no: number; response: string; seen_at: string | null;
   blood_group: string; bags_needed: number; urgency: string; needed_by: string; request_status: string;
   hospital: string; address: string; lat: number; lng: number; bags_filled: number;
-  mission_id: number | null; mission_status: string | null; arrival_code: string | null;
+  mission_id: number | null; mission_status: string | null; travel_mode: string | null; arrival_code: string | null;
   pickup_at: string | null; donated_at: string | null; rest_minutes: number | null;
   rest_minutes_left: number | null; car_booked_at: string | null; return_fare: number | null;
   rider_card: string | null;
@@ -23,13 +23,14 @@ export default function AlertView() {
   const { requestId } = useParams<{ requestId: string }>();
   const router = useRouter();
   const [a, setA] = useState<AlertData | null>(null);
+  const [needsRide, setNeedsRide] = useState<boolean>(false);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ kind: string; message: string } | null>(null);
   const [error, setError] = useState("");
 
   useEffect(() => {
     get<AlertData>(`/api/alerts/${requestId}`)
-      .then((d) => { setA(d); post(`/api/alerts/${requestId}/seen`).catch(() => {}); })
+      .then((d) => { setA(d); setNeedsRide(Number(d.distance_km) > 3); post(`/api/alerts/${requestId}/seen`).catch(() => {}); })
       .catch((e) => {
         if (e instanceof ApiError && e.status === 401) router.replace(`/donor?next=/alert/${requestId}`);
         else setError(e.message);
@@ -40,7 +41,10 @@ export default function AlertView() {
     setBusy(true);
     setError("");
     try {
-      const res = await post<{ result: string; message: string }>(`/api/alerts/${requestId}/${yes ? "accept" : "decline"}`, undefined);
+      const res = await post<{ result: string; message: string }>(
+        `/api/alerts/${requestId}/${yes ? "accept" : "decline"}`,
+        yes ? { needs_ride: needsRide } : undefined
+      );
       setResult({ kind: res.result, message: res.message });
       setA(await get<AlertData>(`/api/alerts/${requestId}`));
     } catch (e) {
@@ -101,7 +105,11 @@ export default function AlertView() {
             {full ? "Enough donors have said yes. You can still join the backup list in case someone can’t make it." : "The first donor to say yes is reserved for this patient."}
           </p>
           <HealthCheck requestId={a.request_id} onReady={() => setBusy(false)} />
-          <div className="row" style={{ marginTop: 20 }}>
+          <label className="check" style={{ marginTop: 14 }}>
+            <input type="checkbox" checked={needsRide} onChange={(e) => setNeedsRide(e.target.checked)} />
+            <span>Send a BloodRide rider to pick me up (untick if you&rsquo;ll go yourself)</span>
+          </label>
+          <div className="row" style={{ marginTop: 16 }}>
             <button className="btn red lg" disabled={busy} onClick={() => answer(true)}>{full ? "Join the backup list" : "I can donate"}</button>
             <button className="btn ghost" disabled={busy} onClick={() => answer(false)}>Not this time</button>
           </div>
@@ -111,7 +119,8 @@ export default function AlertView() {
 
       {a.response === "accepted" && (
         <section className="card accent stack" style={{ marginTop: 20 }}>
-          <h2>{a.mission_status === "reserved" ? "We are finding a rider for you" :
+          <h2>{a.mission_status === "reserved"
+               ? (a.travel_mode === "self" ? "You’re reserved · head to the blood bank counter" : "We are finding a rider for you") :
                a.mission_status === "en_route" ? "A rider is coming to you" :
                a.mission_status === "at_hospital" ? "You are at the blood bank" :
                a.mission_status === "resting" ? "Resting, then the ride home" :

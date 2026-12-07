@@ -89,7 +89,7 @@ async def donor_profile(donor_id: int):
         cur = await conn.execute(
             """SELECT d.user_id AS donor_id, u.full_name, u.phone, d.blood_group, u.community_id,
                       c.name AS community, c.kind AS community_kind,
-                      d.is_available, d.next_eligible_date, u.created_at AS member_since,
+                      d.is_available, d.next_eligible_date, d.current_location_at, u.created_at AS member_since,
                       (SELECT max(donated_on) FROM donation WHERE donor_id = d.user_id) AS last_donated,
                       (SELECT count(*) FROM donation WHERE donor_id = d.user_id) AS donations,
                       d.quiet_hours, d.max_km, d.alerts_per_week,
@@ -151,6 +151,19 @@ async def update_location(body: Location, user: dict = Depends(donor_user)):
         await conn.execute("UPDATE donor SET home_location = ST_SetSRID(ST_MakePoint(%s, %s), 4326)::geography"
                            " WHERE user_id = %s", (body.lng, body.lat, user["user_id"]))
     return {"saved": True}
+
+
+@router.post("/me/current-location")
+async def update_current_location(body: Location, user: dict = Depends(donor_user)):
+    """Fresh location asked when the site opens: rounded to ~200 m in DB and valid for 6 hours."""
+    if not (20.5 <= body.lat <= 26.7 and 88.0 <= body.lng <= 92.7):
+        raise HTTPException(422, {"error": "bad_location", "message": "That location is outside Bangladesh"})
+    async with db.tx() as conn:
+        cur = await conn.execute(
+            "CALL update_donor_current_location(%s::int, %s::double precision, %s::double precision, NULL, NULL)",
+            (user["user_id"], body.lat, body.lng))
+        row = await cur.fetchone()
+    return {"saved": True, "rounded_lat": row["p_rounded_lat"], "rounded_lng": row["p_rounded_lng"], "ttl_hours": 6}
 
 
 @router.get("/me/history")

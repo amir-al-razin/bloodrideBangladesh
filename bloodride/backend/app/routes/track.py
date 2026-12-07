@@ -8,7 +8,7 @@ import asyncio
 import json
 
 import psycopg
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from psycopg.rows import dict_row
 
@@ -98,7 +98,7 @@ async def send_message(token: str, body: dict):
 
 
 @router.get("/{token}/events")
-async def track_events(token: str):
+async def track_events(token: str, request: Request):
     async with db.pool.connection() as conn:
         first = await snapshot(conn, token)
     if not first:
@@ -107,11 +107,12 @@ async def track_events(token: str):
 
     async def stream():
         yield f"data: {json.dumps(first)}\n\n"
-        listen = await psycopg.AsyncConnection.connect(DATABASE_URL, autocommit=True, row_factory=dict_row)
+        listen = await psycopg.AsyncConnection.connect(
+            DATABASE_URL, autocommit=True, row_factory=dict_row, connect_timeout=5
+        )
         try:
             await listen.execute("LISTEN live_board")
-            # Starlette cancels this generator when the browser goes away, so loop until then.
-            while True:
+            while not await request.is_disconnected():
                 changed = False
                 async for note in listen.notifies(timeout=15):   # wake every 15 s to send a heartbeat
                     if note.payload == request_id:

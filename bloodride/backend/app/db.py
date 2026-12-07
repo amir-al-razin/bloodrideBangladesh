@@ -10,9 +10,22 @@ from .config import DATABASE_URL
 
 # check= tests each connection before handing it out, so a database restart (or db.ps1 reset)
 # doesn't leave the API with dead connections.
-pool = AsyncConnectionPool(DATABASE_URL, min_size=1, max_size=10, open=False,
-                           kwargs={"row_factory": dict_row},
-                           check=AsyncConnectionPool.check_connection)
+# Bounded pool + connection lifetime + statement timeout prevent the ~30 min hang (Bug 6).
+pool = AsyncConnectionPool(
+    DATABASE_URL,
+    min_size=1,
+    max_size=10,
+    timeout=10.0,
+    max_lifetime=1800,
+    max_idle=300,
+    open=False,
+    kwargs={
+        "row_factory": dict_row,
+        "connect_timeout": 5,
+        "options": "-c statement_timeout=15000",
+    },
+    check=AsyncConnectionPool.check_connection,
+)
 
 # SQLSTATE codes raised by our triggers and procedures (db/triggers.sql, db/routines.sql)
 NAMED_ERRORS = {

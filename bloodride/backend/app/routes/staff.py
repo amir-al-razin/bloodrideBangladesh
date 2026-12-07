@@ -113,7 +113,8 @@ async def counter(user: dict = Depends(staff_user)):
                        car_booked_at, pickup_at, donated_at, rest_minutes_left, fare_leg1, fare_leg2,
                        hospital
                   FROM v_live_missions
-                 WHERE status IN ('en_route', 'at_hospital', 'resting', 'returning') AND {where}
+                 WHERE (status IN ('en_route', 'at_hospital', 'resting', 'returning')
+                        OR (status = 'reserved' AND travel_mode = 'self')) AND {where}
                  ORDER BY last_move DESC""", args)
         return json.loads(json.dumps(await cur.fetchall(), default=str))
 

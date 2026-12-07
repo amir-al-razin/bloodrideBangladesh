@@ -42,6 +42,25 @@ export default function RiderPage() {
   }, [loadRider]);
   useEffect(load, [load]);
 
+  // Live SSE updates for the active trip (Bug 2): donor cancellation reaches the rider immediately.
+  const activeMissionId = trips?.active[0]?.mission_id ?? null;
+  useEffect(() => {
+    if (!activeMissionId) return;
+    const es = new EventSource(`/api/rider/trips/${activeMissionId}/events`);
+    es.onmessage = (ev) => {
+      try {
+        const msg = JSON.parse(ev.data) as { status?: string };
+        if (msg.status === "cancelled") {
+          setNote("The donor had to cancel this trip. You are free for the next one.");
+          loadRider();
+        } else if (msg.status) {
+          loadRider();
+        }
+      } catch { /* ignore malformed heartbeat */ }
+    };
+    return () => es.close();
+  }, [activeMissionId, loadRider]);
+
   async function toggle() {
     if (!me) return;
     await post("/api/rider/me/on-duty", { on_duty: !me.on_duty });

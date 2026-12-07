@@ -14,7 +14,7 @@ type Profile = {
   health_verdict: "can_donate" | "wait" | "cannot" | null; can_donate_from: string | null;
   quiet_hours: string | null; max_km: string; alerts_per_week: number;
   invites_joined: number;
-  is_available: boolean; next_eligible_date: string | null; last_donated: string | null;
+  is_available: boolean; next_eligible_date: string | null; current_location_at: string | null; last_donated: string | null;
   donations: number; times_shown: number; web_push: boolean; telegram: boolean;
 };
 type Alert = {
@@ -123,6 +123,20 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
     return () => clearInterval(t);
   }, [load]);
 
+  // Ask for fresh location each time the donor opens the site; server rounds to ~200 m and uses it for 6 h.
+  useEffect(() => {
+    if (typeof navigator === "undefined" || !("geolocation" in navigator)) return;
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        post("/api/me/current-location", { lat: pos.coords.latitude, lng: pos.coords.longitude })
+          .then(() => get<Profile>("/api/me/profile").then(setP).catch(() => {}))
+          .catch(() => {});
+      },
+      () => {},
+      { enableHighAccuracy: false, timeout: 8000, maximumAge: 5 * 60 * 1000 }
+    );
+  }, []);
+
   async function save(body: object, done?: string) {
     try {
       setP(await post<Profile>("/api/me/settings", body));
@@ -148,7 +162,11 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
             <p style={{ fontWeight: 700, marginTop: 4 }} className={wait ? "" : "red"}>
               {wait ? `Resting: you can give again in ${wait} day${wait === 1 ? "" : "s"} (${new Date(p.next_eligible_date + "T00:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" })})` : t.canDonate}
             </p>
-            <span className="small">{p.donations} donation{p.donations === 1 ? "" : "s"} recorded{p.community ? ` · ${p.community}` : ""}</span>
+            <span className="small">
+              {p.donations} donation{p.donations === 1 ? "" : "s"} recorded
+              {p.community ? ` · ${p.community}` : ""}
+              {p.current_location_at ? ` · location fresh (${when(p.current_location_at)}, ~200 m)` : ""}
+            </span>
           </div>
           <button className="btn ghost sm" type="button" onClick={() => switchLang(lang === "en" ? "bn" : "en")}>
             {lang === "en" ? "বাংলা" : "English"}

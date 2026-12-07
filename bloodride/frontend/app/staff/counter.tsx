@@ -94,7 +94,7 @@ export default function Counter() {
             <span className="tag">{m.status === "at_hospital" ? "At the counter" : m.status.replace("_", " ")}</span>
           </div>
 
-          {m.status === "en_route" && (
+          {(m.status === "en_route" || (m.status === "reserved" && m.travel_mode === "self")) && (
             <div className="row" style={{ gap: 8 }}>
               <input className="input" inputMode="numeric" maxLength={4} placeholder="Arrival code from the donor's phone"
                      value={codes[m.mission_id] ?? ""}
