@@ -325,6 +325,12 @@ private fun SignupForm(
         visualTransformation = PasswordVisualTransformation(),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
     )
+    // The backend refuses fewer than eight characters (BR051). Say the rule here, so the form and
+    // the server cannot disagree about a password the person just chose.
+    Text(
+        text(lang, K.PasswordAtLeast8),
+        color = Muted, fontFamily = LocalBodyFamily.current, fontSize = 12.sp, lineHeight = 17.sp
+    )
     Spacer(Modifier.height(12.dp))
     Text(
         text(lang, K.BloodGroup),
@@ -344,6 +350,6 @@ private fun SignupForm(
     Spacer(Modifier.height(12.dp))
     PrimaryCrimsonButton(
         if (busy) text(lang, K.Creating) else text(lang, K.CreateAccount),
-        enabled = !busy && fullName.trim().length >= 2 && phone.length >= 11 && password.length >= 6
+        enabled = !busy && fullName.trim().length >= 2 && phone.length >= 11 && password.length >= 8
     ) { onCreate() }
 }

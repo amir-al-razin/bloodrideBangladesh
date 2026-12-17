@@ -118,9 +118,15 @@ class BloodRideMessagingService : FirebaseMessagingService() {
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
             data["request_id"]?.let { putExtra("br_request_id", it) }
             data["mission_id"]?.let { putExtra("br_mission_id", it) }
+            // The web push carries a full /alert/ or /trip/ url too. Keep it as a fallback so a
+            // payload that only has a link still opens the right screen.
+            data["url"]?.let { putExtra("br_url", it) }
         }
+        // One PendingIntent per request/mission: two alerts waiting on the phone must not overwrite
+        // each other's extras, or the older notification opens the newer screen.
+        val slot = (data["request_id"] ?: data["mission_id"] ?: data["url"] ?: title).hashCode()
         val pending = PendingIntent.getActivity(
-            this, 0, open,
+            this, slot, open,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val notification = NotificationCompat.Builder(this, CHANNEL)
@@ -132,7 +138,7 @@ class BloodRideMessagingService : FirebaseMessagingService() {
             .setAutoCancel(true)
             .setContentIntent(pending)
             .build()
-        runCatching { manager.notify(System.currentTimeMillis().toInt(), notification) }
+        runCatching { manager.notify(slot, notification) }
     }
 
     private companion object {

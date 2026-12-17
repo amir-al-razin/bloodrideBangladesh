@@ -41,8 +41,13 @@ private fun prettyDate(iso: String): String = runCatching {
 private fun clock(): String = SimpleDateFormat("HH:mm:ss", Locale.UK).format(Date())
 
 @Composable
-fun DonorApp(startAt: String? = null, onSignedOut: () -> Unit) {
-    var open by remember { mutableStateOf(startAt?.removePrefix("alert:")?.toIntOrNull()) }
+fun DonorApp(startAt: String? = null, startSeq: Int = 0, onSignedOut: () -> Unit) {
+    var open by remember { mutableStateOf<Int?>(null) }
+    // A notification tap, cold or warm, opens the alert it names. startSeq makes the same alert
+    // tapped twice a new event instead of an ignored repeated value.
+    LaunchedEffect(startAt, startSeq) {
+        startAt?.removePrefix("alert:")?.toIntOrNull()?.let { open = it }
+    }
     if (open != null) AlertScreen(open!!, onBack = { open = null })
     else DonorHome(onSignOut = onSignedOut, onOpen = { open = it })
 }
@@ -276,6 +281,7 @@ private fun DonorHome(onSignOut: () -> Unit, onOpen: (Int) -> Unit) {
                     EligibilityCard(p)
                     RecordCard(p)
                     NextDayCheckInCard()
+                    DonationCertificatesCard()
                     AccountSecurityPanel(
                         phone = account?.let { it.txt("phone") }.orEmpty().ifBlank { p.txt("phone") },
                         verified = if (account != null && account!!.has("phone_verified") && !account!!.isNull("phone_verified"))
@@ -405,6 +411,10 @@ private fun RowScope.DarkStat(value: String, label: String) {
 private fun RequestRow(a: JSONObject, onClick: () -> Unit) {
     val lang = LocalAppLang.current
     val response = a.optString("response")
+    // A door that says "answer" must not lead to a request that ended. The home count already
+    // asks this question; the list row is the place a donor browses, so it asks it too.
+    val closed = a.optString("request_status") !in listOf("open", "searching") &&
+        response == "pending"
     StoneCard(onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
@@ -433,15 +443,16 @@ private fun RequestRow(a: JSONObject, onClick: () -> Unit) {
                 }
             }
             Pill(
-                when (response) {
-                    "pending" -> text(lang, K.NeedsYou)
-                    "accepted" -> text(lang, K.YouSaidYes)
-                    "backup" -> text(lang, K.Backup)
-                    "declined" -> text(lang, K.YouSaidNo)
+                when {
+                    closed -> text(lang, K.Closed)
+                    response == "pending" -> text(lang, K.NeedsYou)
+                    response == "accepted" -> text(lang, K.YouSaidYes)
+                    response == "backup" -> text(lang, K.Backup)
+                    response == "declined" -> text(lang, K.YouSaidNo)
                     else -> response
                 },
-                if (response == "pending") Crimson else Paper,
-                if (response == "pending") Paper else Muted
+                if (closed) OchreSoft else if (response == "pending") Crimson else Paper,
+                if (closed) Ochre else if (response == "pending") Paper else Muted
             )
             Spacer(Modifier.width(8.dp))
             Chevron()
@@ -751,6 +762,12 @@ private fun AlertScreen(requestId: Int, onBack: () -> Unit) {
     var readyWell by remember { mutableStateOf(false) }
     var needsRide by remember { mutableStateOf<Boolean?>(null) }
     var sharePin by remember { mutableStateOf(false) }
+    // The two actions that used to be missing from this screen, and their honest states.
+    var warn by remember { mutableStateOf<String?>(null) }
+    var callAsked by remember { mutableStateOf(false) }
+    var sharingPin by remember { mutableStateOf(false) }
+    var confirmCancel by remember { mutableStateOf(false) }
+    var cancelling by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val lang = LocalAppLang.current
 
@@ -781,6 +798,59 @@ private fun AlertScreen(requestId: Int, onBack: () -> Unit) {
             kotlinx.coroutines.delay(POLL_SECONDS * 1000L)
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { load() }
         }
+    }
+
+    // One place that sends the pickup pin, so the pre-accept tick and the button after acceptance
+    // cannot disagree. A missing fix is a sentence, never a silent no-op.
+    fun sharePinNow() {
+        val act = context as? Activity
+        sharingPin = true
+        warn = null
+        if (act == null) {
+            warn = text(lang, K.SharePinNoFix)
+            sharingPin = false
+            return
+        }
+        LocationReporter.requestFreshFix(act) { fix ->
+            if (fix == null) {
+                warn = text(lang, K.SharePinNoFix)
+                sharingPin = false
+            } else {
+                Thread {
+                    try {
+                        Api.shareLocation(requestId, fix.first, fix.second)
+                        note = text(lang, K.SharePinShared)
+                        reload++
+                    } catch (e: Exception) {
+                        error = authErrorText(e, lang)
+                    } finally {
+                        sharingPin = false
+                    }
+                }.start()
+            }
+        }
+    }
+
+    // I cannot come anymore. The server promotes a backup donor or reopens the search, and the
+    // screen reloads to show the copy the donor now sees (declined, with the reason in words).
+    fun cancelNow() {
+        cancelling = true
+        confirmCancel = false
+        Thread {
+            try {
+                val r = Api.cancelMission(requestId)
+                note = if (r.optBoolean("promoted")) {
+                    text(lang, K.CancelPromotedNote)
+                } else {
+                    text(lang, K.CancelledNote)
+                }
+                reload++
+            } catch (e: Exception) {
+                error = authErrorText(e, lang)
+            } finally {
+                cancelling = false
+            }
+        }.start()
     }
 
     // the system back button must go back to the list, not out of the app
@@ -845,9 +915,32 @@ private fun AlertScreen(requestId: Int, onBack: () -> Unit) {
         Freshness(seenAt, POLL_SECONDS, onRefresh = { reload++ })
         ErrorLine(error)
         Note(note)
+        Note(warn, "warn")
 
         // ---- decide
-        if (response == "pending") {
+        val requestStatus = data.optString("request_status")
+        val closed = requestStatus !in listOf("open", "searching") && response == "pending"
+        if (closed) {
+            // A closed request with a pending answer is a dead end on the web donor view too. Say so
+            // instead of offering a button the server will refuse.
+            StoneCard(colour = OchreSoft) {
+                Text(
+                    text(lang, K.RequestClosedTitle),
+                    fontFamily = LocalHeadingFamily.current, fontWeight = FontWeight.Bold,
+                    fontSize = 18.sp, color = Ochre
+                )
+                Text(
+                    text(lang, K.RequestClosedBody),
+                    color = InkSoft, fontFamily = LocalBodyFamily.current,
+                    fontSize = 14.sp, lineHeight = 20.sp
+                )
+                Text(
+                    text(lang, K.ClosedExplain),
+                    color = Muted, fontFamily = LocalBodyFamily.current,
+                    fontSize = 12.sp, lineHeight = 17.sp
+                )
+            }
+        } else if (response == "pending") {
             val blocked = health?.optString("verdict") != "can_donate"
             val filled = data.optString("request_status") == "filled"
             val distanceKm = data.optString("distance_km").toDoubleOrNull()
@@ -955,6 +1048,9 @@ private fun AlertScreen(requestId: Int, onBack: () -> Unit) {
                     Thread {
                         try {
                             val fix = if (escorted && sharePin) LocationReporter.latest.value else null
+                            // A ticked pin with no fix is a sentence, not a silent drop: the rider
+                            // would otherwise arrive with only the area to go on.
+                            warn = if (escorted && sharePin && fix == null) text(lang, K.SharePinNoFix) else null
                             Api.accept(
                                 requestId,
                                 needsRide = escorted,
@@ -1034,6 +1130,67 @@ private fun AlertScreen(requestId: Int, onBack: () -> Unit) {
                     if (steps > 5) "done" else if (steps == 5) "now" else "todo",
                     last = true
                 )
+            }
+
+            // ---- the two things a donor can still do while the trip is theirs: share the pickup
+            // pin on purpose, or leave before the rider sets off. Both close at pickup.
+            val pickupConfirmed = data.txt("pickup_at").isNotBlank()
+            val beforePickup = status in listOf("reserved", "en_route") && !pickupConfirmed
+            if (beforePickup) {
+                StoneCard {
+                    Text(
+                        text(lang, K.SharePinTitle),
+                        fontFamily = LocalHeadingFamily.current, fontWeight = FontWeight.SemiBold,
+                        fontSize = 17.sp, color = Obsidian
+                    )
+                    Text(
+                        text(lang, K.SharePinBody),
+                        color = Muted, fontFamily = LocalBodyFamily.current,
+                        fontSize = 13.sp, lineHeight = 19.sp
+                    )
+                    SecondaryTonalButton(
+                        text(lang, K.SharePickupPin),
+                        enabled = !sharingPin
+                    ) { sharePinNow() }
+                    Text(
+                        text(lang, K.SharePinOnlyBeforePickup),
+                        color = Muted, fontFamily = LocalBodyFamily.current,
+                        fontSize = 12.sp, lineHeight = 17.sp
+                    )
+
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(Hairline))
+
+                    if (!confirmCancel) {
+                        SecondaryTonalButton(
+                            text(lang, K.CancelMission),
+                            enabled = !cancelling
+                        ) { confirmCancel = true }
+                        Text(
+                            text(lang, K.CancelOnlyBeforePickup),
+                            color = Muted, fontFamily = LocalBodyFamily.current,
+                            fontSize = 12.sp, lineHeight = 17.sp
+                        )
+                    } else {
+                        // Two presses, because a donor leaving is a person not covered. The second
+                        // press is the one that calls the server.
+                        Note(text(lang, K.CancelAsk), "warn")
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            PrimaryCrimsonButton(
+                                text(lang, K.CancelYes),
+                                modifier = Modifier.weight(1f),
+                                enabled = !cancelling
+                            ) { cancelNow() }
+                            SecondaryTonalButton(
+                                text(lang, K.CancelKeep),
+                                modifier = Modifier.weight(1f),
+                                enabled = !cancelling
+                            ) { confirmCancel = false }
+                        }
+                    }
+                }
             }
 
             // ---- the donor's own codes, inside the obsidian card, in the largest type on the
@@ -1168,10 +1325,18 @@ private fun AlertScreen(requestId: Int, onBack: () -> Unit) {
                 color = Muted, fontFamily = LocalBodyFamily.current, fontSize = 13.sp,
                 lineHeight = 19.sp
             )
-            SecondaryTonalButton(text(lang, K.CallMe)) {
+            SecondaryTonalButton(
+                if (callAsked) text(lang, K.CallMeSent) else text(lang, K.CallMe),
+                enabled = !callAsked
+            ) {
+                // The one direct line to a person. It must put a task on the ops desk, not just
+                // print a promise: this button is why the ops "calls to make" list exists.
                 Thread {
                     try {
+                        Api.callMe(requestId)
+                        callAsked = true
                         note = text(lang, K.CallMeNote)
+                        warn = null
                     } catch (e: Exception) {
                         error = authErrorText(e, lang)
                     }
@@ -1354,6 +1519,105 @@ private fun NextDayCheckInCard() {
         Note(note)
     }
 }
+
+/**
+ * Every donation through BloodRide, and one tap to the certificate the website already draws.
+ *
+ * The certificate lives at /certificate/{id} on the public site, so the app does not redraw a second
+ * version of it: it opens the one that prints and saves. A donor with no donation yet reads that,
+ * instead of an empty card that looks broken.
+ */
+@Composable
+private fun DonationCertificatesCard() {
+    val lang = LocalAppLang.current
+    val context = LocalContext.current
+    var list by remember { mutableStateOf<JSONArray?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) {
+        list = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            try {
+                Api.certificates()
+            } catch (e: Exception) {
+                error = authErrorText(e, lang)
+                null
+            }
+        }
+    }
+
+    StoneCard {
+        Text(
+            text(lang, K.YourDonations),
+            fontFamily = LocalHeadingFamily.current, fontWeight = FontWeight.SemiBold,
+            fontSize = 17.sp, color = Obsidian
+        )
+        Text(
+            text(lang, K.YourDonationsBody),
+            color = Muted, fontFamily = LocalBodyFamily.current, fontSize = 13.sp, lineHeight = 19.sp
+        )
+        ErrorLine(error)
+        val rows = list
+        when {
+            rows == null -> Text(
+                text(lang, K.Loading), color = Muted,
+                fontFamily = LocalBodyFamily.current, fontSize = 13.sp
+            )
+            rows.length() == 0 -> Text(
+                text(lang, K.NoDonationsYet), color = Muted,
+                fontFamily = LocalBodyFamily.current, fontSize = 13.sp, lineHeight = 19.sp
+            )
+            else -> for (i in 0 until minOf(6, rows.length())) {
+                val d = rows.getJSONObject(i)
+                val donationId = d.optInt("donation_id")
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            prettyDay(d.txt("donated_on")),
+                            style = mono(14, FontWeight.SemiBold, Obsidian)
+                        )
+                        Text(
+                            d.optString("hospital"),
+                            color = Muted, fontFamily = LocalBodyFamily.current, fontSize = 13.sp,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (donationId > 0) {
+                        TextButton(
+                            onClick = {
+                                openInBrowser(context, Api.baseUrl + "/certificate/" + donationId)
+                            },
+                            contentPadding = PaddingValues(horizontal = 6.dp)
+                        ) {
+                            Text(
+                                text(lang, K.OpenCertificate), color = Crimson,
+                                fontFamily = LocalBodyFamily.current, fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** A web page opened in the device browser, which is where a printable page belongs. */
+private fun openInBrowser(context: android.content.Context, url: String) {
+    runCatching {
+        val intent = android.content.Intent(
+            android.content.Intent.ACTION_VIEW,
+            android.net.Uri.parse(url)
+        )
+        if (context !is Activity) intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(intent)
+    }
+}
+
+/** "2026-12-05" -> "5 Dec 2026": a date a donor can read, never an ISO string. */
+private fun prettyDay(dateText: String): String = runCatching {
+    java.time.LocalDate.parse(dateText.take(10))
+        .format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", Locale.UK))
+}.getOrElse { dateText.take(10) }
 
 /** A compact tonal pill for the three report reasons. Same shape as every other control. */
 @Composable

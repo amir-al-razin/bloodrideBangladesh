@@ -295,4 +295,66 @@ class LabelsTest {
         assertNull(parseApiTime(""))
         assertNull(parseApiTime("null"))
     }
+
+    @Test
+    fun allBrCodesAndNamedErrorsMapToBilingualSentences() {
+        val codes = listOf(
+            "BR001", "BR002", "BR003", "BR004", "BR005", "BR006", "BR007", "BR008",
+            "BR012", "BR013", "BR014", "BR015", "BR016", "BR017", "BR018",
+            "BR020", "BR021", "BR022", "BR023", "BR024", "BR025",
+            "BR030", "BR031", "BR032", "BR033", "BR034", "BR035", "BR036", "BR037",
+            "BR038", "BR039", "BR040", "BR041", "BR042", "BR043", "BR044", "BR045",
+            "BR046", "BR047", "BR048", "BR049", "BR050", "BR051", "BR052", "BR053",
+            "already_responded", "request_closed", "rider_busy", "mission_taken",
+            "wrong_stage", "rest_not_over", "code_locked", "code_mismatch",
+            "not_on_request", "too_many_requests", "phone_blocked", "sms_not_configured",
+            "cannot_cancel", "bad_location", "otp_cooldown", "signed_out"
+        )
+        codes.forEach { code ->
+            assertNotNull("missing errorKey for $code", errorKey(code))
+            val en = errorText(code, 400, null, AppLang.EN)
+            val bn = errorText(code, 400, null, AppLang.BN)
+            assertTrue("empty EN for $code", en.isNotBlank())
+            assertTrue("empty BN for $code", bn.isNotBlank())
+            assertTrue("BN for $code has no Bengali: $bn", hasBengali(bn))
+        }
+    }
+
+    @Test
+    fun riderErrorsDistinguishRaceLossFromBusyAndShowAttempts() {
+        val taken = riderError(Api.Failure(409, "BR022", "Another rider took this trip first"), AppLang.EN)
+        val takenNamed = riderError(Api.Failure(409, "mission_taken", "Another rider took this trip first"), AppLang.EN)
+        val busy = riderError(Api.Failure(409, "BR024", "You are already on a trip"), AppLang.EN)
+        assertEquals(taken, takenNamed)
+        assertTrue("BR022 and BR024 should be distinct", taken != busy)
+
+        val takenBn = riderError(Api.Failure(409, "BR022", "Another rider took this trip first"), AppLang.BN)
+        val busyBn = riderError(Api.Failure(409, "BR024", "You are already on a trip"), AppLang.BN)
+        assertTrue(hasBengali(takenBn))
+        assertTrue(hasBengali(busyBn))
+        assertTrue(takenBn != busyBn)
+
+        val mismatch = riderError(Api.Failure(400, "code_mismatch", "Wrong code", attempts = 2), AppLang.EN)
+        assertTrue("expected attempt count in '$mismatch'", mismatch.contains("2"))
+    }
+
+    @Test
+    fun unknownErrorsInBanglaNeverLeakRawEnglishServerText() {
+        val bn = errorText("unmapped_future_code", 400, "Raw English server text", AppLang.BN)
+        assertTrue("BN error leaked English: $bn", hasBengali(bn))
+        assertTrue(!bn.contains("Raw English"))
+    }
+
+    @Test
+    fun deduplicated0018HealthQuestionsReadInBothLanguages() {
+        val ageEn = healthQuestionText("too_young_or_light", "fallback", AppLang.EN)
+        val ageBn = healthQuestionText("too_young_or_light", "fallback", AppLang.BN)
+        assertTrue(ageEn.contains("18") && ageEn.contains("60"))
+        assertTrue(hasBengali(ageBn))
+
+        val feverEn = healthQuestionText("recent_fever", "fallback", AppLang.EN)
+        val feverBn = healthQuestionText("recent_fever", "fallback", AppLang.BN)
+        assertTrue(feverEn.contains("14") && feverEn.contains("antibiotics"))
+        assertTrue(hasBengali(feverBn))
+    }
 }

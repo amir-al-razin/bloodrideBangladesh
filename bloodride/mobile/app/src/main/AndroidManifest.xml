@@ -22,10 +22,30 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTop"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- A link in an SMS or a browser opens the alert (donor) or the trip (rider).
+                 autoVerify only claims the https host when it serves assetlinks.json; a device
+                 without that still opens the link through the chooser, so nothing is lost. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="bloodride.bd" android:pathPrefix="/alert/" />
+                <data android:scheme="http" android:host="bloodride.bd" android:pathPrefix="/alert/" />
+                <data android:scheme="https" android:host="bloodride.bd" android:pathPrefix="/trip/" />
+                <data android:scheme="http" android:host="bloodride.bd" android:pathPrefix="/trip/" />
+            </intent-filter>
+            <!-- The app's own scheme, for a link built without a host. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="bloodride" />
             </intent-filter>
         </activity>
 

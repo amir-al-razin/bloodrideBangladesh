@@ -158,7 +158,30 @@ enum class K {
     // ---- account security panel
     AccountPhone, YourNumber, Verified, NotVerified, NoNumber, PhoneExplain, MustChange,
     VerifyPhone, CodeSentFew, TypeSmsSix, ConfirmCode, NumberVerified, NewCodeOnWay,
-    PasswordExplain, CurrentPassword, NewPassword, NewPasswordAgain, ChangePassword
+    PasswordExplain, CurrentPassword, NewPassword, NewPasswordAgain, ChangePassword,
+    PasswordAtLeast8,
+
+    // ---- a request that closed, and the two donor actions that used to be missing
+    Closed, RequestClosedTitle, RequestClosedBody, ClosedExplain,
+    CancelMission, CancelAsk, CancelYes, CancelKeep, CancelledNote, CancelPromotedNote,
+    CancelOnlyBeforePickup, SharePinTitle, SharePickupPin, SharePinBody, SharePinNoFix,
+    SharePinShared, SharePinOnlyBeforePickup, CallMeSent,
+
+    // ---- donations and certificates
+    YourDonations, YourDonationsBody, OpenCertificate, NoDonationsYet,
+
+    // ---- rider resilience
+    CallOps, CallOpsExplain, CallOpsUnavailable, OpenGpsSettings, GpsOffExplain,
+    ChecklistRestored, TripReleased,
+
+    // ---- the full named-error table (BR001 to BR053 and the API's own names)
+    ErrNotEligible, ErrSlipNotApproved, ErrNoAlert, ErrAlreadyMoved, ErrClosed,
+    ErrAlreadyAnswered, ErrNotAllowed, ErrAlreadyReviewed, ErrBadLogin, ErrPhoneBlocked,
+    ErrNoDonor, ErrCircleUnverified, ErrHealthNotCleared, ErrNoMission, ErrMissionTaken,
+    ErrNotOnDuty, ErrRiderBusy, ErrNotOnRequest, ErrNotYours, ErrRelayClosed, ErrNotOnTrip,
+    ErrReadOnly, ErrNoFunds, ErrAlreadySponsored, ErrBadAmount, ErrAlreadyPaid,
+    ErrPhoneInMessage, ErrNoStock, ErrOtpLocked, ErrChanged, ErrWrongPassword, ErrWeakPassword,
+    ErrSmsNotConfigured, ErrCannotCancel, ErrBadLocation, ErrSignedOut, ErrGone, ErrBadInput
 }
 
 private typealias CopyLine = Pair<String, String>
@@ -1103,8 +1126,307 @@ private val STRINGS: Map<K, CopyLine> = mapOf(
         "New password, at least 8 characters" to "নতুন পাসওয়ার্ড, কমপক্ষে 8 অক্ষর"
         ),
     K.NewPasswordAgain to ("New password again" to "নতুন পাসওয়ার্ড আবার লিখুন"),
-    K.ChangePassword to ("Change password" to "পাসওয়ার্ড আপডেট করুন")
+    K.ChangePassword to ("Change password" to "পাসওয়ার্ড আপডেট করুন"),
+    K.PasswordAtLeast8 to (
+        "At least 8 characters, the same rule as the website." to
+            "কমপক্ষে ৮টি অক্ষর, ওয়েবসাইটের মতোই নিয়ম।"
+        ),
+
+    // ---- a request that closed, and the two donor actions that used to be missing --------
+    K.Closed to ("Closed" to "বন্ধ"),
+    K.RequestClosedTitle to ("This request is closed" to "এই অনুরোধটি বন্ধ হয়ে গেছে"),
+    K.RequestClosedBody to (
+        "The blood bank has what it needs, or the request ended. There is nothing to answer here, and " +
+            "no rider is coming." to
+            "ব্লাড ব্যাংকের প্রয়োজন পূরণ হয়েছে, অথবা অনুরোধটি শেষ। এখানে উত্তর দেওয়ার কিছু নেই, " +
+            "কোনো রাইডারও আসছেন না।"
+        ),
+    K.ClosedExplain to (
+        "This one closed before you answered. It stays in the list so you can see what happened." to
+            "আপনি উত্তর দেওয়ার আগেই এটি বন্ধ হয়েছে। কী হয়েছে দেখতে এটি তালিকায় থাকল।"
+        ),
+    K.CancelMission to ("I cannot come anymore" to "আর যেতে পারব না"),
+    K.CancelAsk to (
+        "Cancel this trip? A backup donor is called straight away, and the request stays open until " +
+            "someone can go." to
+            "ট্রিপটি বাতিল করবেন? সঙ্গে সঙ্গে ব্যাকআপ দাতাকে ডাকা হবে, আর কেউ যেতে রাজি হওয়া " +
+            "পর্যন্ত অনুরোধটি খোলা থাকবে।"
+        ),
+    K.CancelYes to ("Yes, cancel" to "হ্যাঁ, বাতিল করুন"),
+    K.CancelKeep to ("Keep my place" to "আমি যাব"),
+    K.CancelledNote to (
+        "Cancelled. We have reopened the search for another donor." to
+            "বাতিল হয়েছে। অন্য দাতার খোঁজ আবার শুরু হয়েছে।"
+        ),
+    K.CancelPromotedNote to (
+        "Cancelled. A backup donor has been moved up, so this family is still covered." to
+            "বাতিল হয়েছে। ব্যাকআপ দাতাকে এগিয়ে আনা হয়েছে, তাই এই পরিবারের ব্যবস্থা হয়ে গেছে।"
+        ),
+    K.CancelOnlyBeforePickup to (
+        "You can cancel until your rider confirms pickup. After that the trip is closed to changes." to
+            "রাইডার পিকআপ নিশ্চিত করার আগ পর্যন্ত বাতিল করা যাবে। এরপর ট্রিপে আর বদল করা যায় না।"
+        ),
+    K.SharePinTitle to ("Share your pickup pin" to "পিকআপ লোকেশন শেয়ার"),
+    K.SharePickupPin to ("Share pickup pin" to "পিকআপ পিন শেয়ার করুন"),
+    K.SharePinBody to (
+        "Only the rider assigned to you sees it, and only until pickup is confirmed. Afterwards it is " +
+            "gone, so your door is never kept." to
+            "কেবল আপনার নির্ধারিত রাইডার এটি দেখবেন, আর কেবল পিকআপ নিশ্চিত হওয়ার আগ পর্যন্ত। " +
+            "এরপর এটি মুছে যায়, তাই আপনার দরজা কোথাও জমা থাকে না।"
+        ),
+    K.SharePinNoFix to (
+        "No location fix yet, so the pin was not shared. Turn GPS on, wait a moment, then press " +
+            "Share pickup pin again." to
+            "এখনো লোকেশন পাওয়া যায়নি, তাই পিন শেয়ার হয়নি। জিপিএস চালু করে একটু অপেক্ষা করুন, " +
+            "তারপর আবার পিকআপ পিন শেয়ার চাপুন।"
+        ),
+    K.SharePinShared to ("Pin shared with your rider." to "পিন আপনার রাইডারের সঙ্গে শেয়ার হয়েছে।"),
+    K.SharePinOnlyBeforePickup to (
+        "A pickup pin is only useful before pickup, so sharing closes once your rider confirms it." to
+            "পিকআপ পিন কেবল পিকআপের আগে কাজে লাগে, তাই রাইডার নিশ্চিত করলে শেয়ার বন্ধ হয়ে যায়।"
+        ),
+    K.CallMeSent to ("Call requested" to "ফোনের অনুরোধ পাঠানো হয়েছে"),
+
+    // ---- donations and certificates -----------------------------------------------------
+    K.YourDonations to ("Your donations" to "আপনার রক্তদান"),
+    K.YourDonationsBody to (
+        "Every donation through BloodRide, newest first. A certificate opens in your browser, where " +
+            "you can save it or show it to anyone." to
+            "BloodRide-এর মাধ্যমে করা প্রতিটি রক্তদান, নতুনটি আগে। সার্টিফিকেট আপনার ব্রাউজারে খুলবে, " +
+            "সেখান থেকে সংরক্ষণ করতে বা কাউকে দেখাতে পারবেন।"
+        ),
+    K.OpenCertificate to ("Open certificate" to "সার্টিফিকেট দেখুন"),
+    K.NoDonationsYet to (
+        "No donation recorded yet. The first certificate appears the day a blood bank confirms one." to
+            "এখনো কোনো রক্তদান রেকর্ড হয়নি। ব্লাড ব্যাংক নিশ্চিত করলে প্রথম সার্টিফিকেট দেখা যাবে।"
+        ),
+
+    // ---- rider resilience ----------------------------------------------------------------
+    K.CallOps to ("Call Ops" to "অপস-এ কল করুন"),
+    K.CallOpsExplain to (
+        "A locked code, a broken bike, a donor who cannot come: one call to the duty phone fixes " +
+            "more than the app can." to
+            "কোড লক, বাইক নষ্ট, দাতা আসতে না পারা: ডিউটি ফোনে একটি কলই অ্যাপের চেয়ে বেশি কাজ করে।"
+        ),
+    K.CallOpsUnavailable to (
+        "This deployment has not published a duty number yet. Your ops lead can add one." to
+            "এই সার্ভারে এখনো ডিউটি নম্বর প্রকাশ করা হয়নি। আপনার অপস লিড যোগ করতে পারেন।"
+        ),
+    K.OpenGpsSettings to ("Open GPS settings" to "জিপিএস সেটিংস খুলুন"),
+    K.GpsOffExplain to (
+        "Location is off for this app, so the pickup geofence cannot be checked. Turn it on in " +
+            "settings, then tap Refresh GPS." to
+            "এই অ্যাপের জন্য লোকেশন বন্ধ, তাই পিকআপ জিওফেন্স যাচাই করা যাচ্ছে না। সেটিংসে চালু করুন, " +
+            "তারপর জিপিএস রিফ্রেশ চাপুন।"
+        ),
+    K.ChecklistRestored to ("Your two ticks were kept." to "আপনার দুটি টিক রাখা হয়েছে।"),
+    K.TripReleased to (
+        "This trip is no longer yours. It was released or cancelled, so you are back on the list." to
+            "এই ট্রিপটি আর আপনার নয়। এটি ছেড়ে দেওয়া বা বাতিল হয়েছে, তাই আপনি আবার তালিকায় ফিরেছেন।"
+        ),
+
+    // ---- the full named-error table (BR001 to BR053 and the API's own names) --------------
+    K.ErrNotEligible to (
+        "The blood bank's rule says not yet: your rest period is still running, or you paused " +
+            "alerts. Your profile shows the date." to
+            "নিয়ম অনুযায়ী এখনো নয়: আপনার বিশ্রামের সময় চলছে, অথবা আপনি অ্যালার্ট বন্ধ রেখেছেন। " +
+            "প্রোফাইলে তারিখ দেখুন।"
+        ),
+    K.ErrSlipNotApproved to (
+        "No alert goes out before a person at the blood bank approves the slip." to
+            "ব্লাড ব্যাংকের একজন অনুমোদন না দেওয়া পর্যন্ত কোনো অ্যালার্ট যায় না।"
+        ),
+    K.ErrNoAlert to (
+        "This alert is not yours, or it has been withdrawn. Nothing was changed." to
+            "এই অ্যালার্টটি আপনার নয়, অথবা প্রত্যাহার করা হয়েছে। কিছুই বদলায়নি।"
+        ),
+    K.ErrAlreadyMoved to (
+        "This trip has already moved to the next step. Refresh to see where it is." to
+            "ট্রিপটি ইতিমধ্যে পরের ধাপে গেছে। কোথায় আছে দেখতে রিফ্রেশ করুন।"
+        ),
+    K.ErrClosed to (
+        "This request is closed. There is nothing more to do here." to
+            "এই অনুরোধটি বন্ধ হয়ে গেছে। এখানে আর কিছু করার নেই।"
+        ),
+    K.ErrAlreadyAnswered to (
+        "You already answered this request. It cannot be answered twice." to
+            "আপনি এই অনুরোধে আগেই উত্তর দিয়েছেন। দুইবার উত্তর দেওয়া যায় না।"
+        ),
+    K.ErrNotAllowed to (
+        "This account cannot do that here. Sign in with the right account." to
+            "এই অ্যাকাউন্ট এটি করতে পারে না। সঠিক অ্যাকাউন্ট দিয়ে সাইন ইন করুন।"
+        ),
+    K.ErrAlreadyReviewed to (
+        "Someone already decided on this one. Refresh to see the result." to
+            "এটির সিদ্ধান্ত আগেই নেওয়া হয়েছে। ফল দেখতে রিফ্রেশ করুন।"
+        ),
+    K.ErrBadLogin to (
+        "That number and password do not match. Check both and try again." to
+            "নম্বর ও পাসওয়ার্ড মিলছে না। দুটোই দেখে আবার চেষ্টা করুন।"
+        ),
+    K.ErrPhoneBlocked to (
+        "This number is blocked. Talk to the BloodRide team; they can lift it." to
+            "এই নম্বরটি বন্ধ করা আছে। BloodRide টিমের সঙ্গে কথা বলুন; তাঁরা খুলে দিতে পারেন।"
+        ),
+    K.ErrNoDonor to (
+        "That donor record does not exist. Refresh and try again." to
+            "এই দাতার রেকর্ড নেই। রিফ্রেশ করে আবার চেষ্টা করুন।"
+        ),
+    K.ErrCircleUnverified to (
+        "That circle is not verified yet, so no alert can go out for it." to
+            "সার্কেলটি এখনো যাচাই হয়নি, তাই এর জন্য অ্যালার্ট পাঠানো যাবে না।"
+        ),
+    K.ErrHealthNotCleared to (
+        "You cannot donate today. Answer the health questions, or wait for the date in your record." to
+            "আজ আপনি রক্ত দিতে পারবেন না। স্বাস্থ্য প্রশ্নের উত্তর দিন, অথবা রেকর্ডে থাকা তারিখ পর্যন্ত অপেক্ষা করুন।"
+        ),
+    K.ErrNoMission to (
+        "This request has no active trip yet. Refresh in a moment." to
+            "এই অনুরোধে এখনো কোনো চলমান ট্রিপ নেই। একটু পরে রিফ্রেশ করুন।"
+        ),
+    K.ErrMissionTaken to (
+        "Another rider took this trip first. It has left your list." to
+            "অন্য একজন রাইডার আগে ট্রিপটি নিয়েছেন। এটি আপনার তালিকা থেকে চলে গেছে।"
+        ),
+    K.ErrNotOnDuty to (
+        "You are off duty. Go on duty to take trips." to
+            "আপনি ডিউটির বাইরে। ট্রিপ নিতে ডিউটিতে যান।"
+        ),
+    K.ErrRiderBusy to (
+        "You already have a trip open. Finish it before taking another." to
+            "আপনার একটি ট্রিপ চলছে। আরেকটি নেওয়ার আগে সেটি শেষ করুন।"
+        ),
+    K.ErrNotOnRequest to (
+        "You are not part of this request, so it is refused." to
+            "আপনি এই অনুরোধের অংশ নন, তাই এটি নাকচ হয়েছে।"
+        ),
+    K.ErrNotYours to (
+        "This is not yours to act on. Nothing was changed." to
+            "এটি আপনার নয়। কিছুই বদলায়নি।"
+        ),
+    K.ErrRelayClosed to (
+        "That call request is already done, so it cannot be closed twice." to
+            "ফোনের অনুরোধটি আগেই সম্পন্ন হয়েছে, তাই দুইবার বন্ধ করা যায় না।"
+        ),
+    K.ErrNotOnTrip to (
+        "You have no open trip, so no position is being sent. That is on purpose." to
+            "আপনার কোনো চলমান ট্রিপ নেই, তাই লোকেশন পাঠানো হচ্ছে না। এটি ইচ্ছাকৃত।"
+        ),
+    K.ErrReadOnly to (
+        "This record cannot be changed after it is written. That is on purpose." to
+            "রেকর্ডটি লেখার পর বদলানো যায় না। এটি ইচ্ছাকৃত।"
+        ),
+    K.ErrNoFunds to (
+        "The charity fund does not have enough for this fare. Ops has to top it up." to
+            "চ্যারিটি ফান্ডে এই ভাড়ার টাকা নেই। অপারেশন্সকে টাকা যোগ করতে হবে।"
+        ),
+    K.ErrAlreadySponsored to (
+        "This fare is already covered by a fund, so it cannot be paid twice." to
+            "এই ভাড়া আগেই ফান্ড থেকে দেওয়া হয়েছে, তাই দুইবার দেওয়া যায় না।"
+        ),
+    K.ErrBadAmount to (
+        "That number is not allowed. Check it and try again." to
+            "এই সংখ্যাটি গ্রহণযোগ্য নয়। দেখে আবার চেষ্টা করুন।"
+        ),
+    K.ErrAlreadyPaid to (
+        "This fare is already paid. Nothing was charged." to
+            "এই ভাড়া আগেই পরিশোধ হয়েছে। কিছু কাটা হয়নি।"
+        ),
+    K.ErrPhoneInMessage to (
+        "A phone number cannot be sent in masked chat. That is how both sides stay hidden." to
+            "মাস্কড চ্যাটে ফোন নম্বর পাঠানো যায় না। এভাবেই দুই পক্ষের পরিচয় লুকানো থাকে।"
+        ),
+    K.ErrNoStock to (
+        "The hospital's own stock cannot cover this request right now." to
+            "হাসপাতালের নিজের স্টকে এই অনুরোধের জন্য এখন যথেষ্ট ইউনিট নেই।"
+        ),
+    K.ErrOtpLocked to (
+        "Too many wrong codes. Wait a few minutes before asking for another SMS." to
+            "অনেকবার ভুল কোড হয়েছে। আরেকটি এসএমএস চাওয়ার আগে কয়েক মিনিট অপেক্ষা করুন।"
+        ),
+    K.ErrChanged to (
+        "Something changed on the server. Refresh and try again." to
+            "সার্ভারে কিছু বদলেছে। রিফ্রেশ করে আবার চেষ্টা করুন।"
+        ),
+    K.ErrWrongPassword to (
+        "The current password did not match. Nothing was changed." to
+            "বর্তমান পাসওয়ার্ড মেলেনি। কিছুই বদলায়নি।"
+        ),
+    K.ErrWeakPassword to (
+        "Use at least 8 characters for the password. Nothing was changed." to
+            "পাসওয়ার্ডে কমপক্ষে ৮টি অক্ষর দিন। কিছুই বদলায়নি।"
+        ),
+    K.ErrSmsNotConfigured to (
+        "This server has not switched SMS on yet. Nothing was sent." to
+            "এই সার্ভারে এখনো এসএমএস চালু হয়নি। কিছু পাঠানো হয়নি।"
+        ),
+    K.ErrCannotCancel to (
+        "This trip can no longer be cancelled from here. Call ops; the family is waiting." to
+            "এই ট্রিপটি এখান থেকে আর বাতিল করা যাবে না। অপারেশন্সে কল করুন; পরিবার অপেক্ষা করছে।"
+        ),
+    K.ErrBadLocation to (
+        "That position is not inside Bangladesh, so it was refused. Nothing was shared." to
+            "লোকেশনটি বাংলাদেশের ভিতরে নয়, তাই গ্রহণ করা হয়নি। কিছু শেয়ার হয়নি।"
+        ),
+    K.ErrSignedOut to (
+        "Please sign in again to continue." to "চালিয়ে যেতে আবার সাইন ইন করুন।"
+        ),
+    K.ErrGone to (
+        "That item is not on the server any more, or it is not yours. Refresh and try again." to
+            "এটি সার্ভারে আর নেই, অথবা এটি আপনার নয়। রিফ্রেশ করে আবার চেষ্টা করুন।"
+        ),
+    K.ErrBadInput to (
+        "Some detail is not right. Check the boxes and try again." to
+            "কিছু তথ্য ঠিক নেই। ঘরগুলো দেখে আবার চেষ্টা করুন।"
+        )
 )
+
+// =====================================================================================
+// A health question in the donor's language. The questions live in the database and arrive in
+// English, so the same key always reads the same way here: 0018 deduplicated the questionnaire to
+// `too_young_or_light` (age under 18 or over 60, or under 45 kg) and `recent_fever` (fever, cold,
+// dengue, typhoid or antibiotics in the last 14 days). A key a later migration adds falls back to
+// the server's own sentence rather than to a gap.
+// =====================================================================================
+private val HEALTH_QUESTIONS: Map<String, CopyLine> = mapOf(
+    "too_young_or_light" to (
+        "Are you under 18 or over 60, or under 45 kg?" to
+            "আপনার বয়স কি ১৮ বছরের কম বা ৬০ বছরের বেশি, অথবা ওজন ৪৫ কেজির কম?"
+        ),
+    "recent_fever" to (
+        "Fever, cold, dengue, typhoid, or antibiotics in the last 14 days?" to
+            "গত ১৪ দিনে জ্বর, ঠান্ডা, ডেঙ্গু, টাইফয়েড অথবা অ্যান্টিবায়োটিক?"
+        ),
+    // the old split keys, still answered by a server that has not run 0018 yet
+    "fever_2w" to (
+        "Fever, cold, dengue, typhoid, or antibiotics in the last 14 days?" to
+            "গত ১৪ দিনে জ্বর, ঠান্ডা, ডেঙ্গু, টাইফয়েড অথবা অ্যান্টিবায়োটিক?"
+        ),
+    "recent_antibiotics_14d" to (
+        "Antibiotics in the last 14 days, or dengue or typhoid?" to
+            "গত ১৪ দিনে অ্যান্টিবায়োটিক নিয়েছেন, অথবা ডেঙ্গু বা টাইফয়েড হয়েছে?"
+        ),
+    "underweight_50kg" to ("Do you weigh under 50 kg now?" to "আপনার ওজন কি এখন ৫০ কেজির কম?"),
+    "tattoo_6m" to (
+        "Tattoo, piercing, surgery or a transfusion in the last 6 months?" to
+            "গত ৬ মাসে ট্যাটু, পিয়ার্সিং, অপারেশন অথবা রক্ত নেওয়া?"
+        ),
+    "low_hb_anemia_history" to (
+        "Were you recently deferred for low haemoglobin or anaemia?" to
+            "কম হিমোগ্লোবিন বা রক্তশূন্যতার কারণে সম্প্রতি রক্তদান থেকে বিরত রাখা হয়েছিল?"
+        ),
+    "ever_hiv" to (
+        "Were you ever told you have HIV, hepatitis B or C, a blood disorder, heart disease or cancer?" to
+            "কখনো বলা হয়েছে যে আপনার এইচআইভি, হেপাটাইটিস বি বা সি, রক্তের রোগ, হৃদরোগ বা ক্যান্সার আছে?"
+        ),
+    "injected_drugs" to ("Have you ever injected drugs?" to "কখনো ইনজেকশনে মাদক নিয়েছেন?")
+)
+
+/** One screening question, in the language the donor chose. */
+fun healthQuestionText(qKey: String, question: String, lang: AppLang): String {
+    val pair = HEALTH_QUESTIONS[qKey] ?: return question
+    return if (lang == AppLang.BN) pair.second else pair.first
+}
 
 // =====================================================================================
 // Reading the dictionary, and the labels that depend on a server value rather than a key.
@@ -1159,24 +1481,138 @@ fun urgencyLabel(value: String?, lang: AppLang = AppLang.EN): String = when (val
 }
 
 /**
+ * Every refusal the API can send, as a key. BR001 to BR053 are the database's named errors (read
+ * out of db/routines.sql, db/triggers.sql and the migrations), the rest are the names the routes
+ * put in `detail.error`. One table, so a donor and a rider read the same rule in the same words,
+ * and so a code that is added later is one line rather than a hunt through three screens.
+ */
+fun errorKey(code: String): K? = when (code) {
+    // ---- what the database says, by name -------------------------------------------------
+    "BR001", "donor_not_eligible" -> K.ErrNotEligible
+    "BR002", "slip_not_approved" -> K.ErrSlipNotApproved
+    "BR003", "request_not_found", "not_found", "fund_not_found", "circle_not_found",
+    "payment_not_found", "user_not_found", "no_such_user", "no_account" -> K.ErrGone
+    "BR004", "alert_not_found" -> K.ErrNoAlert
+    "BR005", "status_backwards" -> K.ErrAlreadyMoved
+    "BR006", "request_closed", "closed" -> K.ErrClosed
+    "BR007", "already_responded" -> K.ErrAlreadyAnswered
+    "BR008", "not_allowed", "not_in_circle", "not_donor", "not_staff", "not_admin",
+    "not_rider", "not_leader", "not_ops", "not_your_hospital" -> K.ErrNotAllowed
+    "BR012", "already_reviewed", "already_recorded" -> K.ErrAlreadyReviewed
+    "BR013", "bad_login" -> K.ErrBadLogin
+    "BR014", "phone_taken" -> K.ErrPhoneTaken
+    "BR015", "phone_blocked" -> K.ErrPhoneBlocked
+    "BR016", "donor_not_found", "not_donor_yet" -> K.ErrNoDonor
+    "BR017", "circle_unverified" -> K.ErrCircleUnverified
+    "BR018", "invite_bad" -> K.ErrInviteBad
+    "BR020", "health_not_cleared" -> K.ErrHealthNotCleared
+    "BR021", "mission_not_found", "no_mission" -> K.ErrNoMission
+    "BR022", "mission_taken" -> K.ErrMissionTaken
+    "BR023", "rider_not_available" -> K.ErrNotOnDuty
+    "BR024", "rider_busy" -> K.ErrRiderBusy
+    "BR025", "BR037", "not_on_request" -> K.ErrNotOnRequest
+    "BR030", "rest_not_over" -> K.ErrRestNotOver
+    "BR031", "wrong_stage", "bad_outcome", "bad_reason", "bad_kind", "bad_invite_kind" ->
+        K.ErrWrongStage
+    "BR032", "code_mismatch" -> K.ErrCodeMismatch
+    "BR033", "checklist_missing" -> K.ErrChecklist
+    "BR034", "not_your_mission", "not_your_donation" -> K.ErrNotYours
+    "BR035", "not_ops" -> K.ErrNotAllowed
+    "BR036", "relay_closed" -> K.ErrRelayClosed
+    "BR038", "not_on_a_trip" -> K.ErrNotOnTrip
+    "BR039", "code_locked" -> K.ErrCodeLocked
+    "BR040", "payout_immutable", "ledger_immutable" -> K.ErrReadOnly
+    "BR041", "insufficient_funds" -> K.ErrNoFunds
+    "BR042", "already_sponsored" -> K.ErrAlreadySponsored
+    "BR043", "bad_amount", "bad_uses", "bad_wait_days", "bad_cap", "bad_units" -> K.ErrBadAmount
+    "BR044", "already_paid" -> K.ErrAlreadyPaid
+    "BR045", "phone_in_message", "bad_payment_status" -> K.ErrPhoneInMessage
+    "BR046", "rider_too_far" -> K.ErrTooFar
+    "BR047", "insufficient_stock" -> K.ErrNoStock
+    "BR048", "otp_locked" -> K.ErrOtpLocked
+    "BR049", "BR052", "BR053" -> K.ErrChanged
+    "BR050", "wrong_password", "current_password_mismatch" -> K.ErrWrongPassword
+    "BR051", "weak_password" -> K.ErrWeakPassword
+
+    // ---- what the routes say, by name ----------------------------------------------------
+    "invalid_otp", "otp_invalid" -> K.ErrInvalidOtp
+    "otp_cooldown" -> K.ErrOtpCooldown
+    "rate_limited", "too_many_requests", "too_many_donors", "too_many_streams" -> K.ErrRateLimited
+    "sms_failed", "sms_provider_unreachable" -> K.ErrSmsFailed
+    "sms_not_configured" -> K.ErrSmsNotConfigured
+    "bad_blood_group" -> K.ErrBadBloodGroup
+    "cannot_cancel" -> K.ErrCannotCancel
+    "bad_location" -> K.ErrBadLocation
+    "not_found_trip" -> K.ErrNotFound
+    "signed_out" -> K.ErrSignedOut
+    "bad_input", "invalid_input", "bad_phone", "bad_name", "bad_date", "bad_time",
+    "bad_sex", "bad_hours", "bad_km", "bad_message", "bad_report", "bad_feeling",
+    "bad_interval", "bad_component", "bad_urgency", "bad_request_mode", "bad_method",
+    "missing_ref", "missing_token", "incomplete" -> K.ErrBadInput
+    "db_unavailable", "missing_endpoint", "no_device", "missing_push_keys", "push_failed" ->
+        K.ErrFeatureOff
+    else -> null
+}
+
+/**
+ * A named error in the person's language, with the server's own sentence only as a last resort in
+ * English. In Bangla a translation is never replaced by an untranslated server string: an unknown
+ * code becomes one calm sentence rather than an English leak, which is what the audit found.
+ */
+fun errorText(code: String, status: Int, fallback: String?, lang: AppLang): String {
+    errorKey(code)?.let { return text(lang, it) }
+    return when {
+        status == 401 -> text(lang, K.ErrSignedOut)
+        status == 403 -> text(lang, K.ErrNotAllowed)
+        status == 404 -> text(lang, K.ErrGone)
+        status == 429 -> text(lang, K.ErrRateLimited)
+        status >= 500 -> text(lang, K.ErrChanged)
+        lang == AppLang.BN -> text(lang, K.ErrChanged)
+        else -> fallback ?: text(lang, K.ErrGeneric)
+    }
+}
+
+/**
  * An auth failure in the person's language. The server sends a named error; the app turns it into
  * a sentence a donor can act on instead of "invalid_otp".
  */
 fun authErrorText(e: Throwable, lang: AppLang): String {
+    if (e is Api.Failure) return errorText(e.code, e.status, e.message, lang)
+    val raw = e.message.orEmpty()
+    val looksOffline = e is java.io.IOException && !raw.contains("HTTP")
+    return if (looksOffline || raw.isBlank()) {
+        text(lang, K.ErrNetwork)
+    } else if (lang == AppLang.BN) {
+        text(lang, K.ErrChanged)
+    } else {
+        raw
+    }
+}
+
+/**
+ * The rider's failures, with the one code that carries how many attempts are left. A race loss
+ * (BR022) and "you are already on a trip" (BR024) are different sentences, because they ask the
+ * rider to do different things: one is bad luck, the other is finish the job in hand.
+ */
+fun riderError(e: Throwable, lang: AppLang): String {
     if (e is Api.Failure) {
-        return when (e.code) {
-            "invalid_otp", "otp_invalid", "code_mismatch" -> text(lang, K.ErrInvalidOtp)
-            "otp_cooldown", "rate_limited" -> text(lang, K.ErrOtpCooldown)
-            "sms_failed" -> text(lang, K.ErrSmsFailed)
-            "phone_taken" -> text(lang, K.ErrPhoneTaken)
-            "invite_bad" -> text(lang, K.ErrInviteBad)
-            "bad_blood_group" -> text(lang, K.ErrBadBloodGroup)
-            else -> e.message ?: text(lang, K.ErrGeneric)
+        val named = errorKey(e.code)
+        if (e.code == "code_mismatch" || e.code == "BR032") {
+            val used = e.attempts?.let { " " + text(lang, K.ErrAttempts, it) } ?: ""
+            return text(lang, K.ErrCodeMismatch) + used
         }
+        if (named != null) return text(lang, named)
+        return errorText(e.code, e.status, e.message, lang)
     }
     val raw = e.message.orEmpty()
     val looksOffline = e is java.io.IOException && !raw.contains("HTTP")
-    return if (looksOffline || raw.isBlank()) text(lang, K.ErrNetwork) else raw
+    return if (looksOffline || raw.isBlank()) {
+        text(lang, K.ErrCannotReach)
+    } else if (lang == AppLang.BN) {
+        text(lang, K.ErrChanged)
+    } else {
+        raw
+    }
 }
 
 /** The account panel's failures, including "this deployment has not switched it on yet". */

@@ -26,6 +26,9 @@ object Api {
 
     val base: String = BuildConfig.API_BASE
 
+    /** The same base, read under the name the screens use when they build a browser link. */
+    val baseUrl: String get() = base
+
     private val cookies = CookieManager(null, CookiePolicy.ACCEPT_ALL).also {
         java.net.CookieHandler.setDefault(it)
     }
@@ -233,6 +236,21 @@ object Api {
     )
 
     fun callMe(requestId: Int) = json("POST", "/api/alerts/$requestId/call-me", JSONObject())
+
+    /**
+     * I cannot come anymore, before the rider confirms pickup. The server cancels the mission,
+     * promotes a backup donor if there is one, and reopens the search if there is not.
+     */
+    fun cancelMission(requestId: Int) = json("POST", "/api/alerts/$requestId/cancel", JSONObject())
+
+    /**
+     * The pickup pin, shared on purpose for this one trip. The server keeps it only until pickup
+     * is confirmed, then hides it again: the rider never learns the door of a donor who is home.
+     */
+    fun shareLocation(requestId: Int, lat: Double, lng: Double) = json(
+        "POST", "/api/alerts/$requestId/share-location",
+        JSONObject().put("lat", lat).put("lng", lng)
+    )
     fun report(requestId: Int, reason: String) =
         json("POST", "/api/alerts/$requestId/report", JSONObject().put("reason", reason))
 
@@ -255,6 +273,16 @@ object Api {
     }
 
     fun riderTrip(missionId: Int) = json("GET", "/api/rider/trips/$missionId")
+
+    /**
+     * The ops duty phone, when this deployment publishes one. A 404, 403 or 405 means it does not
+     * (yet), and the cockpit then says so rather than drawing a button that dials nothing.
+     */
+    fun opsContact(): JSONObject? = try {
+        json("GET", "/api/rider/ops-contact")
+    } catch (f: Failure) {
+        if (f.status == 404 || f.status == 403 || f.status == 405) null else throw f
+    }
     fun onDuty(value: Boolean) = json("POST", "/api/rider/me/on-duty", JSONObject().put("on_duty", value))
     fun takeTrip(missionId: Int) = json("POST", "/api/rider/trips/$missionId/accept", JSONObject())
 

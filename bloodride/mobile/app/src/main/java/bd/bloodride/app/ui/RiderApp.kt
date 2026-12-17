@@ -41,32 +41,19 @@ private fun JSONObject.txt(key: String): String = optString(key, "").let { if (i
 private fun clock(): String = SimpleDateFormat("HH:mm:ss", Locale.UK).format(Date())
 
 /**
- * The named errors a rider standing on a road can act on: BR039 (five wrong codes, locked),
- * BR046 (too far from the donor or the hospital), BR033 (checklist not ticked), BR030 (still
- * resting). Everything else keeps the server's own sentence.
+ * The rider's failures come from the one named-error table in Labels.kt, so BR039 (five wrong codes,
+ * locked), BR046 (too far from the donor or the hospital), BR033 (checklist not ticked) and BR030
+ * (still resting) read the same on both apps, and BR022 (a race lost) reads differently from BR024
+ * (you already have a trip).
  */
-private fun riderError(e: Throwable, lang: AppLang): String {
-    if (e is Api.Failure) {
-        return when (e.code) {
-            "code_locked" -> text(lang, K.ErrCodeLocked)
-            "rider_too_far" -> text(lang, K.ErrTooFar)
-            "checklist_missing" -> text(lang, K.ErrChecklist)
-            "code_mismatch" -> {
-                val used = e.attempts?.let { " " + text(lang, K.ErrAttempts, it) } ?: ""
-                text(lang, K.ErrCodeMismatch) + used
-            }
-            "rest_not_over" -> text(lang, K.ErrRestNotOver)
-            "not_found" -> text(lang, K.ErrNotFound)
-            "wrong_stage" -> text(lang, K.ErrWrongStage)
-            else -> e.message ?: text(lang, K.ErrGeneric)
-        }
-    }
-    return e.message ?: text(lang, K.ErrCannotReach)
-}
-
 @Composable
-fun RiderApp(startAt: String? = null, onSignedOut: () -> Unit) {
-    var open by remember { mutableStateOf(startAt?.removePrefix("trip:")?.toIntOrNull()) }
+fun RiderApp(startAt: String? = null, startSeq: Int = 0, onSignedOut: () -> Unit) {
+    // The same observable-state road as the donor app: a cold start and a warm notification tap
+    // both land on the trip the payload names.
+    var open by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(startAt, startSeq) {
+        startAt?.removePrefix("trip:")?.toIntOrNull()?.let { open = it }
+    }
     if (open != null) TripScreen(open!!, onBack = { open = null })
     else RiderHome(onSignOut = onSignedOut, onOpen = { open = it })
 }
@@ -79,6 +66,8 @@ private fun RiderHome(onSignOut: () -> Unit, onOpen: (Int) -> Unit) {
     var payouts by remember { mutableStateOf<JSONObject?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var note by remember { mutableStateOf<String?>(null) }
+    // A race lost or a trip refused is not the rider's mistake, so it is a calm note, not a red line.
+    var noteWarn by remember { mutableStateOf(false) }
     var seenAt by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(true) }
     var reload by remember { mutableStateOf(0) }
@@ -140,7 +129,7 @@ private fun RiderHome(onSignOut: () -> Unit, onOpen: (Int) -> Unit) {
         headerAction = { LangPill(lang = lang) }
     ) {
         ErrorLine(error)
-        Note(note)
+        Note(note, if (noteWarn) "warn" else "ok")
 
         when (selectedTab) {
             0 -> {
@@ -308,9 +297,21 @@ private fun RiderHome(onSignOut: () -> Unit, onOpen: (Int) -> Unit) {
                                     try {
                                         val r = Api.takeTrip(t.optInt("mission_id"))
                                         note = text(lang, K.TookTrip, r.optInt("fare_bdt"))
+                                        noteWarn = false
                                         reload++
                                     } catch (e: Exception) {
-                                        error = riderError(e, lang)
+                                        // BR022 (another rider won it) and BR024 (you already have a
+                                        // trip) are different sentences, and neither is an error.
+                                        val refused = e is Api.Failure && e.code in listOf(
+                                            "mission_taken", "BR022", "rider_busy", "BR024",
+                                            "rider_not_available", "BR023"
+                                        )
+                                        if (refused) {
+                                            note = riderError(e, lang)
+                                            noteWarn = true
+                                        } else {
+                                            error = riderError(e, lang)
+                                        }
                                         reload++
                                     }
                                 }.start()
@@ -482,6 +483,10 @@ private fun RiderHome(onSignOut: () -> Unit, onOpen: (Int) -> Unit) {
                     )
                 }
 
+                // A duty phone is the one thing a rider cannot build from the app: publish it, and
+                // dial it. GET /api/rider/ops-contact answers 404 until a deployment adds one.
+                CallOpsCard()
+
                 AccountSecurityPanel(
                     phone = acc?.let { it.txt("phone") } ?: "",
                     verified = if (acc != null && acc.has("phone_verified") && !acc.isNull("phone_verified"))
@@ -551,12 +556,20 @@ private fun TripScreen(missionId: Int, onBack: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     var note by remember { mutableStateOf<String?>(null) }
     var code by remember { mutableStateOf("") }
-    var helmet by remember { mutableStateOf(false) }
-    var charged by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    // The two checklist ticks are kept until the server has them: a rider beside the bike with one
+    // bar of signal must not lose five seconds of work to an activity restart.
+    val checkPrefs = remember {
+        context.getSharedPreferences("bloodride_checklist", android.content.Context.MODE_PRIVATE)
+    }
+    val helmetKey = "helmet_$missionId"
+    val chargedKey = "charged_$missionId"
+    var helmet by remember { mutableStateOf(checkPrefs.getBoolean(helmetKey, false)) }
+    var charged by remember { mutableStateOf(checkPrefs.getBoolean(chargedKey, false)) }
     var seenAt by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableStateOf(0) }
     var gpsBusy by remember { mutableStateOf(false) }
-    val context = LocalContext.current
+    var released by remember { mutableStateOf(false) }
     val activity = activityOf(context)
     val lang = LocalAppLang.current
 
@@ -567,7 +580,10 @@ private fun TripScreen(missionId: Int, onBack: () -> Unit) {
             seenAt = clock()
             error = null
         } catch (e: Exception) {
-            error = riderError(e, lang)
+            // A released claim or a cancelled mission answers 404. Keeping the cockpit, the pad and
+            // the donor's name on screen would be a lie, so this goes back to the list and says why.
+            if (e is Api.Failure && e.status == 404) released = true
+            else error = riderError(e, lang)
         }
     }
 
@@ -587,6 +603,21 @@ private fun TripScreen(missionId: Int, onBack: () -> Unit) {
     }
 
     BackHandler { onBack() }
+
+    LaunchedEffect(released) {
+        if (released) {
+            error = text(lang, K.TripReleased)
+            kotlinx.coroutines.delay(1600)
+            onBack()
+        }
+    }
+
+    // Once the server holds the checklist, the local copy has done its job.
+    LaunchedEffect(t?.txt("checklist_at")) {
+        if (!t?.txt("checklist_at").isNullOrBlank()) {
+            checkPrefs.edit().remove(helmetKey).remove(chargedKey).apply()
+        }
+    }
 
     val trip = t
     if (trip == null) {
@@ -777,6 +808,16 @@ private fun TripScreen(missionId: Int, onBack: () -> Unit) {
         if (status == "en_route" || status == "returning") {
             if (livePos == null) {
                 Note(text(lang, K.NearNoFix), "warn")
+                // Permission denied once is permanent until a person changes it in Settings, and
+                // no in-app button can undo that: hand them the exact screen instead.
+                SecondaryTonalButton(text(lang, K.OpenGpsSettings)) {
+                    openAppSettings(context)
+                }
+                Text(
+                    text(lang, K.GpsOffExplain),
+                    color = Muted, fontFamily = LocalBodyFamily.current, fontSize = 12.sp,
+                    lineHeight = 17.sp
+                )
             }
             Text(
                 text(lang, K.GeofenceText),
@@ -833,8 +874,22 @@ private fun TripScreen(missionId: Int, onBack: () -> Unit) {
                     color = Muted, fontFamily = LocalBodyFamily.current, fontSize = 13.sp,
                     lineHeight = 19.sp
                 )
-                CheckRow(text(lang, K.Helmet), helmet) { helmet = it }
-                CheckRow(text(lang, K.Charged), charged) { charged = it }
+                if (helmet || charged) {
+                    // The ticks survived a reload. Say so quietly, so the rider trusts them.
+                    Text(
+                        text(lang, K.ChecklistRestored),
+                        color = Emerald, fontFamily = LocalBodyFamily.current, fontSize = 12.sp,
+                        lineHeight = 17.sp
+                    )
+                }
+                CheckRow(text(lang, K.Helmet), helmet) {
+                    helmet = it
+                    checkPrefs.edit().putBoolean(helmetKey, it).apply()
+                }
+                CheckRow(text(lang, K.Charged), charged) {
+                    charged = it
+                    checkPrefs.edit().putBoolean(chargedKey, it).apply()
+                }
                 PrimaryCrimsonButton(
                     text(lang, K.ChecklistDone),
                     enabled = helmet && charged,
@@ -843,6 +898,7 @@ private fun TripScreen(missionId: Int, onBack: () -> Unit) {
                     Thread {
                         try {
                             Api.checklist(missionId, helmet, charged)
+                            checkPrefs.edit().remove(helmetKey).remove(chargedKey).apply()
                             note = text(lang, K.ChecklistSaved)
                             reload++
                         } catch (e: Exception) {
@@ -865,6 +921,8 @@ private fun TripScreen(missionId: Int, onBack: () -> Unit) {
                 )
                 if (locked) {
                     ErrorLine(text(lang, K.LockedHelp))
+                    // BR039 is the one failure the rider cannot resolve alone.
+                    CallOpsCard()
                 } else {
                     Text(
                         text(lang, K.PickupPrompt),
@@ -953,6 +1011,7 @@ private fun TripScreen(missionId: Int, onBack: () -> Unit) {
                 )
                 if (locked) {
                     ErrorLine(text(lang, K.LockedDropoff))
+                    CallOpsCard()
                 } else {
                     Text(
                         text(lang, K.DropPrompt),
@@ -1005,6 +1064,61 @@ private fun TripScreen(missionId: Int, onBack: () -> Unit) {
 private fun dialSafely(context: android.content.Context, phone: String) {
     runCatching {
         val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$phone"))
+        if (context !is Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(intent)
+    }
+}
+
+/**
+ * The ops duty phone, when this deployment publishes one, as a button a thumb can press beside a
+ * bike. The number is never invented here: with no published contact the card says so, because a
+ * button that dials nothing is worse than no button.
+ */
+@Composable
+private fun CallOpsCard() {
+    val lang = LocalAppLang.current
+    val context = LocalContext.current
+    var contact by remember { mutableStateOf<JSONObject?>(null) }
+    var asked by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        contact = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { Api.opsContact() }.getOrNull()
+        }
+        asked = true
+    }
+    if (!asked) return
+
+    val phone = contact?.txt("phone").orEmpty()
+    StoneCard {
+        Text(
+            text(lang, K.CallOpsExplain),
+            color = Muted, fontFamily = LocalBodyFamily.current, fontSize = 13.sp, lineHeight = 19.sp
+        )
+        if (phone.isNotBlank()) {
+            val name = contact?.txt("name").orEmpty()
+            Text(
+                if (name.isBlank()) phone else "$name - $phone",
+                color = Obsidian, fontFamily = PlexMono, fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            SecondaryTonalButton(text(lang, K.CallOps)) { dialSafely(context, phone) }
+        } else {
+            Text(
+                text(lang, K.CallOpsUnavailable),
+                color = Ochre, fontFamily = LocalBodyFamily.current, fontSize = 13.sp, lineHeight = 19.sp
+            )
+        }
+    }
+}
+
+/** The app's own settings page: the only place a denied location permission can be undone. */
+private fun openAppSettings(context: android.content.Context) {
+    runCatching {
+        val intent = Intent(
+            android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.parse("package:" + context.packageName)
+        )
         if (context !is Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         context.startActivity(intent)
     }

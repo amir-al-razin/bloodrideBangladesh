@@ -1,6 +1,7 @@
 package bd.bloodride.app
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -19,6 +20,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import bd.bloodride.app.data.Api
+import bd.bloodride.app.data.DeepLinks
 import bd.bloodride.app.data.LocationReporter
 import bd.bloodride.app.data.PushTokenManager
 import bd.bloodride.app.ui.BloodRideTheme
@@ -43,6 +45,34 @@ import kotlin.concurrent.thread
 class MainActivity : ComponentActivity() {
 
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    // A tapped notification, kept as observable state rather than a one-time intent read: a cold
+    // start and a warm resume then travel the same road, and the screens react to the change.
+    private var pendingTarget by mutableStateOf<String?>(null)
+    private var pendingSeq by mutableStateOf(0)
+
+    /**
+     * Read the request/mission/link this intent carries. Called for the launch intent and again in
+     * onNewIntent, which is where a warm app receives a notification because Push.kt sets
+     * CLEAR_TOP or SINGLE_TOP. A link for the other role is ignored, never guessed at.
+     */
+    private fun readIntent(intent: Intent?) {
+        val target = DeepLinks.targetForRole(
+            role = Api.appRole,
+            requestId = intent?.getStringExtra(DeepLinks.REQUEST_EXTRA),
+            missionId = intent?.getStringExtra(DeepLinks.MISSION_EXTRA),
+            url = intent?.getStringExtra(DeepLinks.URL_EXTRA) ?: intent?.dataString
+        ) ?: return
+        pendingTarget = target
+        // The same target twice in a row is still a new tap: the counter makes it observable.
+        pendingSeq += 1
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        readIntent(intent)
+    }
 
     /** A grant that arrives after the first fix attempt is still a fix: restart the reporter. */
     override fun onRequestPermissionsResult(
@@ -81,9 +111,12 @@ class MainActivity : ComponentActivity() {
         // the rider app reports position while a trip is open; the server refuses it otherwise
         if (Api.appRole == "rider") LocationReporter.start(this)
 
+        // A tap that started the app cold, read exactly as a warm one is: the notification extras,
+        // the /alert/ and /trip/ links, and the app's own scheme. Never behind VERIFY_HOOKS.
+        readIntent(intent)
+
         // verification build only: sign in and open a screen from the launch intent, because this
         // device refuses adb input injection. Absent from every normal build.
-        var startAt: String? = null
         if (BuildConfig.VERIFY_HOOKS) {
             intent.getStringExtra("br_phone")?.let { phone ->
                 intent.getStringExtra("br_password")?.let { pw ->
@@ -93,9 +126,13 @@ class MainActivity : ComponentActivity() {
                     job.join(5000)
                 }
             }
-            startAt = intent.getStringExtra("br_open")
+            intent.getStringExtra("br_open")?.let { opened ->
+                if (pendingTarget == null) {
+                    pendingTarget = opened
+                    pendingSeq += 1
+                }
+            }
         }
-        val openAt = startAt
 
         setContent {
             // The one language choice, read before the first frame and written through the pill.
@@ -111,7 +148,12 @@ class MainActivity : ComponentActivity() {
                     }
                 ) {
                     Surface(color = Paper, modifier = Modifier.fillMaxSize()) {
-                        Root(role = Api.appRole, startAt = openAt, onSignedOut = { })
+                        Root(
+                            role = Api.appRole,
+                            startAt = pendingTarget,
+                            startSeq = pendingSeq,
+                            onSignedOut = { }
+                        )
                     }
                 }
             }
@@ -120,7 +162,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun Root(role: String, startAt: String?, onSignedOut: () -> Unit) {
+private fun Root(role: String, startAt: String?, startSeq: Int, onSignedOut: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val lang = bd.bloodride.app.ui.LocalAppLang.current
     val prefs = remember { context.getSharedPreferences("bloodride", android.content.Context.MODE_PRIVATE) }
@@ -184,11 +226,11 @@ private fun Root(role: String, startAt: String?, onSignedOut: () -> Unit) {
         "signed-out" -> SignIn(role = role, onSignedIn = { state = "signed-in" })
 
         else -> if (role == "rider") {
-            RiderApp(startAt = startAt, onSignedOut = {
+            RiderApp(startAt = startAt, startSeq = startSeq, onSignedOut = {
                 signOut(context) { state = "signed-out"; onSignedOut() }
             })
         } else {
-            DonorApp(startAt = startAt, onSignedOut = {
+            DonorApp(startAt = startAt, startSeq = startSeq, onSignedOut = {
                 signOut(context) { state = "signed-out"; onSignedOut() }
             })
         }
