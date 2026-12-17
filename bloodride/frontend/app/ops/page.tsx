@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import Bilingual from "@/components/bilingual";
 import OpsView from "./ops-view";
 
 export const metadata = { title: "Ops desk · BloodRide BD" };
@@ -6,9 +7,13 @@ export const metadata = { title: "Ops desk · BloodRide BD" };
 export default function OpsPage() {
   return (
     <main className="container">
-      <p className="label">BloodRide team</p>
-      <h1>Ops desk</h1>
-      <p className="lead">Late approvals, trips with no rider, trips that stopped moving, unwell donors, and the five reports.</p>
+      <Bilingual as="h1" en="Ops desk" bn="অপস ডেস্ক" />
+      <Bilingual
+        as="p"
+        className="lead"
+        en="BloodRide team console for late approvals, trips with no rider, trips that stopped moving, unwell donors, and the five reports."
+        bn="BloodRide টিমের কনসোল: দেরি হওয়া অনুমোদন, রাইডারহীন ট্রিপ, আটকে যাওয়া ট্রিপ, শরীর খারাপ ডোনার আর পাঁচটি রিপোর্ট।"
+      />
       <Suspense fallback={<p className="muted">Loading…</p>}>
         <OpsView />
       </Suspense>

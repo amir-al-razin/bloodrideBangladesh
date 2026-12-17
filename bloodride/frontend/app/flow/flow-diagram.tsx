@@ -2,8 +2,22 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { useLang } from "@/lib/i18n";
+import { BN_ACTORS, BN_ACTOR_META, BN_DB_RULES, BN_SCENARIOS, BN_STAGES } from "./flow-bn";
 
+type ScenarioId = "shelf" | "live" | "thalassemia";
 type ActorId = "all" | "family" | "staff" | "donor" | "rider" | "ops";
+
+interface ScenarioMeta {
+  id: ScenarioId;
+  shortLabel: string;
+  label: string;
+  headline: string;
+  summary: string;
+  badges: { text: string; tone: "crimson" | "emerald" | "ochre" | "cobalt" }[];
+  highlightedStages: number[];
+  stageNotes: Partial<Record<number, string>>;
+}
 
 interface Actor {
   id: ActorId;
@@ -20,12 +34,13 @@ interface SplitOption {
 interface Stage {
   id: string;
   num: number;
+  svgTitle: string;
   shortTitle: string;
   title: string;
   actors: Exclude<ActorId, "all">[];
   steps: string[];
   split?: [SplitOption, SplitOption];
-  fallback?: {
+  fallback: {
     trigger: string;
     title: string;
     detail: string;
@@ -37,313 +52,562 @@ interface Stage {
   screenLabel: string;
 }
 
+interface DbRuleGroup {
+  codes: string;
+  title: string;
+  detail: string;
+  href: string;
+  linkLabel: string;
+  actors: Exclude<ActorId, "all">[];
+}
+
+const SCENARIOS: ScenarioMeta[] = [
+  {
+    id: "shelf",
+    shortLabel: "A. Shelf + 24h",
+    label: "Acute Emergency: Shelf Stock + 24h Replacement",
+    headline: "Patient gets cross-matched blood immediately; replacement donor arrives within 24 hours",
+    summary:
+      "When United Medical College Hospital (UMCH) or a partner blood bank already holds matching RCC or Whole Blood on the shelf, Stage 2 issues Hospital Stock right away and opens a 24-hour replacement search across Stages 3-8.",
+    badges: [
+      { text: "Shelf issue in minutes", tone: "emerald" },
+      { text: "24h replacement donor", tone: "crimson" },
+      { text: "5m staff escalation SLA", tone: "ochre" },
+    ],
+    highlightedStages: [1, 2, 3, 6],
+    stageNotes: {
+      1: "Emergency slip uploaded with component (RCC / Whole Blood / FFP), OCR Emp. ID / BMDC / UHID, and optional verified Circle Code.",
+      2: "Shelf-First check finds matching units in Hospital Stock. Staff issue blood to the ward immediately and convert the request into a 24h replacement wave.",
+      3: "Replacement alerts run calmly inside quiet-hours and weekly caps rather than waking donors at 2 AM, while Ops tracks the 24h replenishment window.",
+      6: "Replacement donor checks in with arrival_code at the counter to replenish the bank's shelf cleanly.",
+    },
+  },
+  {
+    id: "live",
+    shortLabel: "B. Live 8-Stage Escort",
+    label: "Live Donor Match + Escorted Two-Way Ride",
+    headline: "Direct patient-to-donor match with vetted bike/CNG escort, geofenced codes, and 20m rest",
+    summary:
+      "When shelf stock is unavailable or platelets (Plt Apheresis) are needed fresh, all 8 stages run end-to-end: human slip check, widening rings, escorted pickup, counter handover, DB-enforced 20-minute rest, and return drop-off.",
+    badges: [
+      { text: "8-stage full escort", tone: "cobalt" },
+      { text: "250m pickup geofence", tone: "crimson" },
+      { text: "20m DB rest lock (BR030)", tone: "emerald" },
+    ],
+    highlightedStages: [1, 2, 3, 4, 5, 6, 7, 8],
+    stageNotes: {
+      2: "Blood bank staff confirm no shelf stock and trigger live donor matching immediately.",
+      4: "Donor passes Dhaka 4-cause deferral screen, chooses escorted bike or safe CNG/car voucher, and backup donors queue automatically.",
+      5: "Rider sees area/distance first, gets pre-pickup Call donor button after accept, verifies donor-only 4-digit pickup_code within 250 m.",
+      6: "Counter arrival_code triggers Leg-1 payout_entry; staff record verdict-only outcome without typing any diagnosis.",
+      7: "Family tracks cloaked 600 m offset route with first-name-only board and phone-filtered masked chat during the 20m recovery.",
+      8: "Drop-off code unlocks Leg-2 payout_entry, generates A4 certificate + attendance letter, and queues next-day care check.",
+    },
+  },
+  {
+    id: "thalassemia",
+    shortLabel: "C. Thalassemia Cohort",
+    label: "Recurring Thalassemia Cohort",
+    headline: "Scheduled UHID-linked transfusions matched to a steady verified circle cohort",
+    summary:
+      "Thalassemia families submit scheduled requisitions ahead of ward day. Verified Circle Codes prioritize a recurring campus or club cohort first, honoring 90-day male / 120-day female rest cycles and self-travel or charity-funded rides.",
+    badges: [
+      { text: "UHID + scheduled intake", tone: "cobalt" },
+      { text: "Proven Circle Round 0", tone: "emerald" },
+      { text: "90d M / 120d F rest lock", tone: "crimson" },
+    ],
+    highlightedStages: [1, 3, 4, 8],
+    stageNotes: {
+      1: "Scheduled request records UHID, RCC component, and verified Circle Invite Code for Round-0 cohort priority.",
+      3: "Round 0 reaches verified circle members only; Ops and Circle Leaders handle tele-recruitment if cohort slots need filling.",
+      4: "Donors within 3 km default to self-travel with instant arrival_code; farther donors use Campus Charity Fund sponsored rides.",
+      8: "Attendance letters support student donors while next donation eligibility shifts forward cleanly (+90d male / +120d female).",
+    },
+  },
+];
+
 const ACTORS: Actor[] = [
-  { id: "all", label: "Everyone (full flow)" },
+  { id: "all", label: "Everyone" },
   { id: "family", label: "Family", dotClass: "c-family" },
   { id: "staff", label: "Hospital Staff", dotClass: "c-staff" },
   { id: "donor", label: "Donor", dotClass: "c-donor" },
   { id: "rider", label: "Rider", dotClass: "c-rider" },
-  { id: "ops", label: "Ops Desk", dotClass: "c-ops" },
+  { id: "ops", label: "Ops & Leader", dotClass: "c-ops" },
 ];
 
 const ACTOR_META: Record<Exclude<ActorId, "all">, { label: string; dotClass: string }> = {
   family: { label: "Family", dotClass: "c-family" },
-  staff: { label: "Hospital Staff", dotClass: "c-staff" },
+  staff: { label: "Hospital / UMCH Staff", dotClass: "c-staff" },
   donor: { label: "Donor", dotClass: "c-donor" },
   rider: { label: "Rider", dotClass: "c-rider" },
-  ops: { label: "Ops Desk", dotClass: "c-ops" },
+  ops: { label: "Ops & Leader", dotClass: "c-ops" },
 };
 
 const STAGES: Stage[] = [
   {
     id: "stage-1",
     num: 1,
-    shortTitle: "1. Request",
-    title: "Family submits blood request",
+    svgTitle: "Intake & Triage",
+    shortTitle: "Requisition Intake",
+    title: "Requisition intake & automated triage",
     actors: ["family"],
     steps: [
-      "Family scans the hospital QR poster (hospital pre-filled) - no account or login is needed.",
-      "Picks the blood group, number of bags, urgency level, and optional campus or blood-club community (no code needed).",
-      "Takes a photo of the doctor's blood slip and submits.",
-      "Receives a private live tracking link showing status right away (messaging stays hidden until a donor accepts).",
+      "Family scans the hospital QR poster (such as United Medical College Hospital) with no login required.",
+      "Selects blood group and component (Whole Blood, RCC, Plt Apheresis, or FFP) and uploads the UMCH-style doctor's slip photo.",
+      "Automated checks run SHA-256 exact hash + 64-bit dHash perceptual duplicate detection (<= 8 Hamming bits) and OCR extraction for Emp. ID, BMDC, and UHID.",
+      "Round 0 requires a verified community Circle Invite Code; unverified circle claims are blocked and route straight to widening distance rings.",
+      "Zero-PII standby ping confirms intake immediately while keeping messaging locked until a donor accepts.",
     ],
     fallback: {
-      trigger: "Before staff even look",
-      title: "Automatic slip safety checks",
+      trigger: "Automated gate before staff review",
+      title: "Slip safety & dedup flags",
       detail:
-        "The system flags reused or near-duplicate slip photos, checks whether the doctor is on the known medical registry, and warns if the same doctor and date were already submitted.",
+        "verify_slip_automated flags near-duplicate images, unrecognized BMDC registrations, and duplicate hospital + doctor + date + blood-group submissions for staff inspection.",
       actors: ["staff"],
     },
-    nextCaption: "Sent to hospital blood bank queue",
-    outcome: "Request enters pending verification",
+    nextCaption: "Queued for human verification",
+    outcome: "Tamper-checked request enters hospital queue",
     screenHref: "/request",
     screenLabel: "Open Request screen",
   },
   {
     id: "stage-2",
     num: 2,
-    shortTitle: "2. Verify",
-    title: "Hospital staff verify the slip",
-    actors: ["staff"],
+    svgTitle: "Verify & Shelf",
+    shortTitle: "Verify & Shelf Check",
+    title: "Human verification & shelf-first check",
+    actors: ["staff", "ops"],
     steps: [
-      "Blood bank staff inspect the doctor's slip photo alongside the automatic safety flags.",
-      "A human at the hospital always makes the final Approve or Reject decision - never auto-approved.",
-      "Once approved, donor matching starts immediately.",
+      "Blood bank staff, the UMCH campus medical unit, or a 24-7 Ops duty verifier inspects the slip photo alongside automated safety flags.",
+      "Slips are never auto-approved: a verified human must issue stock, approve live search, or reject with a clear reason (BR002).",
+      "Shelf-first check verifies whether matching Hospital Stock can be cross-matched right away.",
     ],
     split: [
       {
-        title: "Approved",
-        detail: "Request goes live and alerts start reaching eligible donors near the hospital.",
+        title: "Hospital Stock issued + 24h replacement",
+        detail: "Patient receives blood from the shelf immediately; system opens a 24-hour replacement donor wave.",
         tone: "primary",
       },
       {
-        title: "Rejected",
-        detail: "Family sees the reason immediately on their tracking link and can submit a corrected slip.",
+        title: "Live donor search (or Reject)",
+        detail: "No matching stock available: approved request dispatches donor alerts immediately. Rejected slips notify the family with reason.",
         tone: "alt",
       },
     ],
     fallback: {
-      trigger: "If staff do not respond in time",
-      title: "Overdue approval alert & auto-expiry",
+      trigger: "If staff miss the approval SLA",
+      title: "Overdue escalation & expiry",
       detail:
-        "After 5 min (emergency), 15 min (urgent), or 60 min (scheduled), Ops Desk is alerted to call the blood bank. Requests that remain unfilled past needed time + 2 hours expire cleanly.",
+        "After 5 min (emergency), 15 min (urgent), or 60 min (scheduled), Ops Desk is alerted to call the blood bank. Unfilled requests past needed_by + grace expire cleanly.",
       actors: ["ops"],
     },
-    nextCaption: "Approved request triggers donor search",
-    outcome: "Verified medical need",
+    nextCaption: "Verified need triggers donor matching",
+    outcome: "Shelf stock issued or live search active",
     screenHref: "/staff",
-    screenLabel: "Open Hospital Staff screen",
+    screenLabel: "Open Staff desk",
   },
   {
     id: "stage-3",
     num: 3,
-    shortTitle: "3. Match",
-    title: "Smart donor matching in widening rings",
-    actors: ["donor"],
+    svgTitle: "Tiered Match",
+    shortTitle: "Tiered Matching",
+    title: "Tiered donor matching & tele-recruitment",
+    actors: ["donor", "ops"],
     steps: [
-      "Round 0 alerts members of the campus or blood-club community the family selected first - no gatekeeper needed.",
-      "Every 5 minutes, the search widens outward: 5 km -> 10 km -> 20 km -> 35 km from the hospital.",
-      "Uses each donor's fresh location (if shared within the last 6 hours) or falls back to their home area.",
-      "Automatically skips anyone in their 90-day rest period, ineligible, over their weekly alert limit, on another active mission, or in quiet hours (bypassed only for emergencies).",
-      "Alerts reach donors simultaneously via the Donor App, web notification, and Telegram.",
+      "Round 0 alerts proven circle members only when the request carried a valid Circle Invite Code.",
+      "Every 5 minutes, distance rings widen (5 km -> 10 km -> 20 km -> 35 km) using fresh donor location (<= 6 hours) or registered area.",
+      "Database filters automatically skip donors inside medical rest (90d male / 120d female), ineligible verdicts, weekly alert caps, active missions, or quiet hours (bypassed for emergencies).",
+      "Alerts deliver via Donor PWA push, web inbox, and Telegram.",
     ],
     fallback: {
-      trigger: "Privacy & anti-fatigue guard",
-      title: "Protected donor inbox",
+      trigger: "If alerts do not convert in 5 minutes",
+      title: "Ops & Circle Leader call queue",
       detail:
-        "Donors never see raw medical details, and their health answers are never stored - only a simple Yes/No eligibility flag is checked.",
-      actors: ["donor"],
+        "Ops Desk and Circle Leaders see a tele-recruitment call queue of eligible nearby or circle donors so rare groups still get respectful human outreach.",
+      actors: ["ops"],
     },
-    nextCaption: "Eligible donors receive alert",
-    outcome: "Right donors alerted without spam",
-    screenHref: "/donor",
-    screenLabel: "Open Donor screen",
+    nextCaption: "Eligible donors respond in alert view",
+    outcome: "Targeted alerts without donor fatigue",
+    screenHref: "/leader",
+    screenLabel: "Open Circle Leader console",
   },
   {
     id: "stage-4",
     num: 4,
-    shortTitle: "4. Accept",
-    title: "Donor accepts, backups queue, travel mode chosen",
+    svgTitle: "Readiness & Ride",
+    shortTitle: "Health & Transport",
+    title: "Health readiness, backup promotion & transport choice",
     actors: ["donor", "family"],
     steps: [
-      "Donor answers two quick health readiness checks before tapping Yes.",
-      "The first donor to accept locks the slot (no double-booking); extra volunteers join the Backup List.",
-      "The family's masked message box, Ops call relay, and safety report options unlock on their tracking link.",
-      "Donor chooses how to reach the hospital based on distance.",
+      "Donor passes the Dhaka 4-cause health deferral screen; only a yes/no eligibility verdict is kept (never medical answers or disease names).",
+      "First donor to accept claims the slot under a PostgreSQL FOR UPDATE row lock (BR020); extra volunteers join the warm Backup List.",
+      "Medical rest intervals (90 days male / 120 days female) are verified inside the database before locking the slot.",
     ],
     split: [
       {
-        title: "Going themselves (default within 3 km)",
-        detail:
-          "Donor heads straight to the blood bank and immediately receives their 4-digit counter arrival code. No rider or fare needed.",
+        title: "Self-travel (<= 3 km default)",
+        detail: "Donor travels directly to the blood bank and immediately receives their 4-digit counter arrival_code.",
         tone: "primary",
       },
       {
-        title: "Escorted two-way ride (farther or preferred)",
-        detail:
-          "Donor shares a pickup pin for the ride and consents to share their phone number only with the assigned rider during pickup.",
+        title: "Escorted bike or safe CNG / car voucher",
+        detail: "Donor shares pickup pin and consents to pickup-only rider call access; family or Campus Charity Fund covers the fixed fare.",
         tone: "alt",
       },
     ],
     fallback: {
-      trigger: "If the accepted donor cancels",
-      title: "Instant backup promotion",
+      trigger: "If the primary donor cancels",
+      title: "Automatic warm backup promotion",
       detail:
-        "The earliest eligible person on the Backup List is automatically promoted to primary donor (and notified). If no backup is waiting, the search reopens right away.",
+        "PostgreSQL promotes the earliest eligible donor from the Backup List automatically (or reopens searching if none remain) and updates any assigned rider.",
       actors: ["donor", "rider"],
     },
-    nextCaption: "If escorted ride is needed",
-    outcome: "Confirmed donor + safety backup",
+    nextCaption: "If escorted transport is selected",
+    outcome: "Locked donor + warm backup + travel mode",
     screenHref: "/donor",
-    screenLabel: "Open Donor screen",
+    screenLabel: "Open Donor page",
   },
   {
     id: "stage-5",
     num: 5,
-    shortTitle: "5. Pickup & Fare",
-    title: "Vetted rider picks up donor & family settles ride fare",
+    svgTitle: "Pickup & Fare",
+    shortTitle: "Pickup & Code",
+    title: "Escorted pickup & donor-held code",
     actors: ["rider", "donor", "family"],
     steps: [
-      "On-duty student riders see open pickups sorted nearest donor first (area and distance only - no name, address, or phone before accepting).",
-      "After accepting, the rider sees the donor's pickup pin and a one-tap Call button to coordinate pickup.",
-      "Rider completes the safety checklist (spare helmet + charged phone), enters the donor's 4-digit pickup code, and live location streams to family, donor, and Ops.",
-      "Blood is always free. Family pays only the fixed published ride fare (bKash, card, or Nagad) - or a Campus Charity Fund covers it.",
+      "On-duty vetted riders browse open trips showing area and distance only (no donor name, street address, or phone before accepting).",
+      "After accepting, the rider completes the spare helmet + charged phone checklist and unlocks a pre-pickup-only Call donor button (strictly while en_route before pickup_at).",
+      "At pickup, the rider enters the donor-only 4-digit pickup_code verified inside a 250 m GPS geofence (with a 5-try lockout); donor phone and pickup pin vanish immediately once confirmed.",
+      "Family settles the fixed published ride fare (bKash, Nagad, or card) or a Campus Charity Fund sponsors it - blood is always free.",
     ],
     fallback: {
       trigger: "If no rider accepts within 5 minutes",
-      title: "Ops books & pays for a car",
+      title: "Ops books safe CNG / car fallback",
       detail:
-        "Ops Desk is alerted immediately to dispatch a car so the donor is never left waiting. Also, the moment pickup is confirmed, the donor's pickup pin and Call button automatically disappear from the rider's screen.",
+        "Ops Desk receives an attention item and books a car or CNG voucher in one action so the donor is never stranded.",
       actors: ["ops", "rider"],
     },
-    nextCaption: "Donor arrives at hospital blood bank",
-    outcome: "Safe arrival at hospital counter",
+    nextCaption: "Donor arrives at blood bank counter",
+    outcome: "Verified pickup & pre-settled fare",
     screenHref: "/rider",
-    screenLabel: "Open Rider screen",
+    screenLabel: "Open Rider console",
   },
   {
     id: "stage-6",
     num: 6,
-    shortTitle: "6. Counter & Rest",
-    title: "Hospital counter handover & 20-minute medical rest",
-    actors: ["staff", "donor"],
+    svgTitle: "Counter & Leg-1",
+    shortTitle: "Counter & Leg-1",
+    title: "Counter handover & instant Leg-1 payout",
+    actors: ["staff", "donor", "rider"],
     steps: [
-      "Hospital staff enter the donor's 4-digit arrival code to confirm the donor is at the counter.",
-      "After screening and donation, staff tap one of three buttons - no disease or medical reason is ever typed.",
-      "If donated, the donor's next eligible date moves forward by 90 days automatically and a mandatory 20-minute rest timer starts at the counter.",
+      "Blood bank staff enter the donor-only 4-digit arrival_code (en_route -> at_hospital), creating Leg-1 payout_entry for the rider immediately.",
+      "Hospital completes medical screening and collection; BloodRide never records a diagnosis.",
+      "Staff tap one of three verdict-only buttons with a permanent DB lock - no reason is ever typed.",
     ],
     split: [
       {
         title: "Donated",
-        detail:
-          "Recorded cleanly, 90-day rest applied, 20-minute refreshment rest begins before the return ride unlocks.",
+        detail: "Writes donation record, advances next_eligible_date (+90d male / +120d female), and starts the 20-minute recovery timer.",
         tone: "primary",
       },
       {
         title: "Not today / Cannot accept",
-        detail:
-          "Closed without recording any medical diagnosis; donor's arrival code clears automatically and return ride (if escorted) unlocks.",
+        detail: "Closes cleanly with zero medical notes, clears arrival_code, unlocks return ride if escorted, and promotes backup if needed.",
         tone: "alt",
       },
     ],
     fallback: {
-      trigger: "If a counter check-in is forgotten",
+      trigger: "If a counter mission sits idle",
       title: "Stale counter sweep",
       detail:
-        "Open counter handovers that sit untouched too long are flagged for hospital staff and Ops so no donor stays stuck in an active mission.",
+        "Hospital staff and Ops can sweep abandoned counter handovers so donors are never trapped in an active mission lock.",
       actors: ["staff", "ops"],
     },
-    nextCaption: "After 20-minute rest timer finishes",
-    outcome: "Safe donation & protected recovery",
+    nextCaption: "Mandatory rest before return ride",
+    outcome: "Leg-1 paid & verdict locked",
     screenHref: "/staff",
-    screenLabel: "Open Hospital Staff screen",
+    screenLabel: "Open Counter desk",
   },
   {
     id: "stage-7",
     num: 7,
-    shortTitle: "7. Return & Proof",
-    title: "Return ride home, certificate & next-day check-in",
-    actors: ["rider", "donor", "ops"],
+    svgTitle: "20m Rest & Track",
+    shortTitle: "Rest & Cloaked Map",
+    title: "DB-enforced 20-min rest & cloaked live tracking",
+    actors: ["donor", "family", "ops"],
     steps: [
-      "Once the 20-minute rest ends, the return ride unlocks and the rider takes the donor safely back.",
-      "Donor shares the 4-digit drop-off code to close the trip and log the rider's payout.",
-      "Donor gets a printable one-page Certificate of Donation and Attendance Letter.",
-      "Next day, the donor gets a simple 'How are you feeling?' check-in.",
+      "PostgreSQL enforces the mandatory 20-minute rest timer after donation; unlock_return refuses with BR030 until rest finishes.",
+      "Family live board (/track/<token>) renders a 600 m random-offset cloaked route with first-name-only donor and rider badges.",
+      "Coordination uses phone-filtered masked messages (regex-blocked digits) that close when the mission completes.",
     ],
     fallback: {
-      trigger: "If donor replies 'Unwell'",
-      title: "Immediate human follow-up",
+      trigger: "When voice coordination is urgent",
+      title: "Human Ops call relay",
       detail:
-        "Only an 'Unwell' reply raises an alert on the Ops Desk so a coordinator can call the donor personally and check on them.",
+        "Families can request an Ops call relay from their tracking link; Ops coordinates both sides without ever revealing a phone number.",
+      actors: ["ops", "family"],
+    },
+    nextCaption: "Rest timer hits 00:00",
+    outcome: "Protected donor recovery & cloaked tracking",
+    screenHref: "/ops",
+    screenLabel: "Open Ops Desk",
+  },
+  {
+    id: "stage-8",
+    num: 8,
+    svgTitle: "Drop-off & Care",
+    shortTitle: "Return & Care",
+    title: "Return drop-off, Leg-2 payout, certificate & next-day care",
+    actors: ["rider", "donor", "ops"],
+    steps: [
+      "Return ride unlocks after the 20-minute rest; rider takes the donor home and enters the donor-only 4-digit dropoff_code (geofenced).",
+      "Confirming dropoff_code records append-only Leg-2 payout_entry and closes the mission cleanly.",
+      "Donor unlocks a printable A4 Certificate of Donation and Attendance Letter on their page.",
+      "Next day, the donor answers a one-tap wellness check-in (Fine or Unwell).",
+    ],
+    fallback: {
+      trigger: "If donor replies Unwell",
+      title: "Priority Ops human callback",
+      detail:
+        "An Unwell reply immediately opens a high-priority Ops Desk item so a coordinator calls the donor personally.",
       actors: ["ops", "donor"],
     },
-    outcome: "Mission closed safely",
+    outcome: "Mission closed, Leg-2 paid & donor cared for",
     screenHref: "/donor",
-    screenLabel: "Open Donor screen",
+    screenLabel: "Open Donor page",
+  },
+];
+
+const DB_RULES: DbRuleGroup[] = [
+  {
+    codes: "BR001 · BR020 · BR025",
+    title: "Donor rest, health gate & single mission",
+    detail:
+      "Enforces 90d male / 120d female medical rest, verdict-only readiness inside accept_request, and one active mission per donor via partial unique index.",
+    href: "/donor",
+    linkLabel: "Donor desk",
+    actors: ["donor"],
+  },
+  {
+    codes: "BR002 · BR012 · BR015 · BR017",
+    title: "Slip approval, dedup & proven Round 0",
+    detail:
+      "Blocks alerts before human slip approval, prevents double slip decisions, blocks flagged phones, and requires a valid Circle Invite Code for Round 0.",
+    href: "/request",
+    linkLabel: "Request form",
+    actors: ["family", "staff"],
+  },
+  {
+    codes: "BR008 · BR031 · BR035 · BR046",
+    title: "Hospital scope & shelf-first accounting",
+    detail:
+      "Restricts counter/slip actions to the hospital's own staff, enforces forward-only state transitions, and tracks Hospital Stock + 24h replacement.",
+    href: "/staff",
+    linkLabel: "Staff desk",
+    actors: ["staff"],
+  },
+  {
+    codes: "BR022 · BR023 · BR024 · BR038",
+    title: "Rider duty, single trip & cloaked GPS",
+    detail:
+      "Row-locks first rider accept, enforces on-duty and one-trip-at-a-time rules, hides home address until accept, and hides pickup_phone after pickup_at.",
+    href: "/rider",
+    linkLabel: "Rider console",
+    actors: ["rider"],
+  },
+  {
+    codes: "BR030 · BR032 · BR033 · BR047",
+    title: "20m DB rest & geofenced 4-digit codes",
+    detail:
+      "Refuses early return leg with BR030 until 20-minute rest completes, enforces 250 m geofence + 5-try lockout on donor-held pickup/arrival/dropoff codes.",
+    href: "/ops",
+    linkLabel: "Ops desk",
+    actors: ["ops", "rider", "staff"],
+  },
+  {
+    codes: "BR036 · BR037 · BR040-BR045",
+    title: "Safety auto-block, charity funds & ride fares",
+    detail:
+      "Two independent reports auto-block an account, append-only payout_entry logs Leg-1/Leg-2, and charity_fund or fixed ride_payment settles fares cleanly.",
+    href: "/leader",
+    linkLabel: "Leader console",
+    actors: ["ops", "family"],
   },
 ];
 
 export default function FlowDiagram() {
+  const { lang, tx } = useLang();
+  const [selectedScenario, setSelectedScenario] = useState<ScenarioId>("live");
   const [selectedActor, setSelectedActor] = useState<ActorId>("all");
+  const [selectedStageNum, setSelectedStageNum] = useState<number>(1);
 
-  const stageMatches = (stage: Stage) => {
+  const activeScenario = SCENARIOS.find((s) => s.id === selectedScenario) ?? SCENARIOS[1];
+  const activeStage = STAGES.find((s) => s.num === selectedStageNum) ?? STAGES[0];
+  const activeScenarioNote = activeScenario.stageNotes[activeStage.num];
+
+  // Bangla copy lives beside the English contract, so one switch repaints the whole explorer.
+  const scShort = (sc: ScenarioMeta) => (lang === "bn" ? BN_SCENARIOS[sc.id].shortLabel : sc.shortLabel);
+  const scHeadline = (sc: ScenarioMeta) => (lang === "bn" ? BN_SCENARIOS[sc.id].headline : sc.headline);
+  const scSummary = (sc: ScenarioMeta) => (lang === "bn" ? BN_SCENARIOS[sc.id].summary : sc.summary);
+  const scBadges = (sc: ScenarioMeta) => (lang === "bn" ? BN_SCENARIOS[sc.id].badges.map((text, i) => ({ text, tone: sc.badges[i].tone })) : sc.badges);
+  const scNote = (sc: ScenarioMeta, num: number) =>
+    lang === "bn" ? BN_SCENARIOS[sc.id].stageNotes[num] : sc.stageNotes[num];
+  const actorLabel = (id: ActorId) => (lang === "bn" ? BN_ACTORS[id] : ACTORS.find((a) => a.id === id)?.label ?? id);
+  const actorMetaLabel = (id: Exclude<ActorId, "all">) => (lang === "bn" ? BN_ACTOR_META[id] : ACTOR_META[id].label);
+  const stageTitle = (stage: Stage) => (lang === "bn" ? BN_STAGES[stage.num].title : stage.title);
+  const stageShort = (stage: Stage) => (lang === "bn" ? BN_STAGES[stage.num].shortTitle : stage.shortTitle);
+  const stageSteps = (stage: Stage) => (lang === "bn" ? BN_STAGES[stage.num].steps : stage.steps);
+  const stageOutcome = (stage: Stage) => (lang === "bn" ? BN_STAGES[stage.num].outcome : stage.outcome);
+  const stageScreen = (stage: Stage) => (lang === "bn" ? BN_STAGES[stage.num].screenLabel : stage.screenLabel);
+  const fallbackTrigger = (stage: Stage) => (lang === "bn" ? BN_STAGES[stage.num].fallback.trigger : stage.fallback.trigger);
+  const fallbackTitle = (stage: Stage) => (lang === "bn" ? BN_STAGES[stage.num].fallback.title : stage.fallback.title);
+  const fallbackDetail = (stage: Stage) => (lang === "bn" ? BN_STAGES[stage.num].fallback.detail : stage.fallback.detail);
+  const splitTitle = (stage: Stage, i: number, fallback: string) =>
+    lang === "bn" ? (BN_STAGES[stage.num].split?.[i]?.title ?? fallback) : fallback;
+  const splitDetail = (stage: Stage, i: number, fallback: string) =>
+    lang === "bn" ? (BN_STAGES[stage.num].split?.[i]?.detail ?? fallback) : fallback;
+
+  const stageMatchesActor = (stage: Stage) => {
     if (selectedActor === "all") return true;
     if (stage.actors.includes(selectedActor)) return true;
-    if (stage.fallback && stage.fallback.actors.includes(selectedActor)) return true;
+    if (stage.fallback.actors.includes(selectedActor)) return true;
     return false;
   };
 
-  const scrollToStage = (id: string) => {
-    const el = document.getElementById(id);
-    if (el) {
-      el.scrollIntoView({ behavior: "smooth", block: "center" });
+  const stageMatchesScenario = (stageNum: number) => activeScenario.highlightedStages.includes(stageNum);
+
+  const stageActive = (stage: Stage) => {
+    if (selectedActor !== "all") return stageMatchesActor(stage);
+    return stageMatchesScenario(stage.num);
+  };
+
+  const selectStage = (stage: Stage, shouldScroll = false) => {
+    setSelectedStageNum(stage.num);
+    if (shouldScroll) {
+      const el = document.getElementById(stage.id);
+      if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
     }
   };
 
   return (
     <main className="container flow-page">
       <div className="flow-header">
-        <div className="label">System overview · Plain-English flow</div>
-        <h1>How BloodRide BD works from start to finish</h1>
+        <h1>{tx("How BloodRide BD works from start to finish", "BloodRide BD শুরু থেকে শেষ পর্যন্ত কীভাবে কাজ করে")}</h1>
         <p className="lead">
-          Every stage, decision, and safety net in one place. Pick a person below to trace their exact path through the
-          system, or click any step in the map to jump straight to it.
+          {tx(
+            "Interactive 8-stage architecture and safety explorer. Switch between live clinical scenarios or trace a specific person to see every human gate, geofenced code, and PostgreSQL guarantee.",
+            "৮ ধাপের ইন্টারঅ্যাকটিভ কাঠামো ও নিরাপত্তা বিবরণ। লাইভ ক্লিনিক্যাল পরিস্থিতি বদলান, অথবা নির্দিষ্ট একজনকে বেছে দেখুন প্রতিটি মানুষের যাচাই, জিওফেন্স কোড ও PostgreSQL নিশ্চয়তা।",
+          )}
         </p>
-      </div>
-
-      {/* Role / Actor filter */}
-      <div className="actor-bar" role="region" aria-label="Highlight by person">
-        <span className="actor-bar-label">Trace person:</span>
-        {ACTORS.map((actor) => (
-          <button
-            key={actor.id}
-            type="button"
-            className={`actor-btn ${selectedActor === actor.id ? "active" : ""}`}
-            onClick={() => setSelectedActor(actor.id)}
-          >
-            {actor.dotClass ? <span className={`actor-dot ${actor.dotClass}`} /> : null}
-            {actor.label}
-          </button>
-        ))}
-      </div>
-
-      {/* Single-glance SVG diagram */}
-      <section className="overview-card" aria-label="End-to-end visual flow diagram">
-        <div className="overview-head">
-          <h2>End-to-end flow map</h2>
-          <span className="small">Click any box to jump to its details below</span>
+        <div className="flow-header-meta">
+          <span className="pill-badge crimson">{tx("Blood is always free", "রক্ত সবসময় বিনামূল্যে")}</span>
+          <span className="pill-badge emerald">{tx("Zero family phone exposure", "পরিবারের ফোন নম্বর কখনো প্রকাশ পায় না")}</span>
+          <span className="pill-badge">{tx("UMCH pilot + Dhaka blood banks", "UMCH পাইলট + ঢাকার ব্লাড ব্যাংক")}</span>
         </div>
-        <div className="overview-scroll">
+      </div>
+
+      <div className="flow-controls">
+        <div className="flow-control-group">
+          <span className="flow-control-label">{tx("Scenario", "পরিস্থিতি")}</span>
+          <div className="seg-track" role="tablist" aria-label={tx("BloodRide dispatch scenarios", "BloodRide ডিসপ্যাচ পরিস্থিতি")}>
+            {SCENARIOS.map((sc) => {
+              const isOn = sc.id === selectedScenario;
+              return (
+                <button
+                  key={sc.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isOn}
+                  className={`seg-opt ${isOn ? "on" : ""}`}
+                  onClick={() => {
+                    setSelectedScenario(sc.id);
+                    if (!sc.highlightedStages.includes(selectedStageNum)) {
+                      setSelectedStageNum(sc.highlightedStages[0]);
+                    }
+                  }}
+                >
+                  {scShort(sc)}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="flow-control-group">
+          <span className="flow-control-label">{tx("Actor lens", "কার দৃষ্টিতে")}</span>
+          <div className="seg-track" role="group" aria-label={tx("Filter by actor lens", "কার দৃষ্টিতে ফিল্টার করুন")}>
+            {ACTORS.map((actor) => {
+              const isOn = selectedActor === actor.id;
+              return (
+                <button
+                  key={actor.id}
+                  type="button"
+                  aria-pressed={isOn}
+                  className={`seg-opt ${isOn ? "on" : ""}`}
+                  onClick={() => setSelectedActor(actor.id)}
+                >
+                  {actor.dotClass ? <span className={`actor-dot ${actor.dotClass}`} /> : null}
+                  {actorLabel(actor.id)}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
+      {/* Active Scenario Summary */}
+      <section className="scenario-summary" aria-live="polite">
+        <div className="scenario-summary-copy">
+          <h2>{scHeadline(activeScenario)}</h2>
+          <p>{scSummary(activeScenario)}</p>
+        </div>
+        <div className="scenario-metrics">
+          {scBadges(activeScenario).map((b) => (
+            <span key={b.text} className={`pill-badge ${b.tone}`}>
+              {b.text}
+            </span>
+          ))}
+        </div>
+      </section>
+
+      {/* Responsive Flow Map: Desktop 4+4 SVG + Mobile Step Rail */}
+      <section className="overview-card" aria-label={tx("End-to-end 8-stage flow map", "পুরো ৮ ধাপের ফ্লো ম্যাপ")}>
+        <div className="overview-head">
+          <h2>{tx("End-to-end 8-stage flow map", "পুরো ৮ ধাপের ফ্লো ম্যাপ")}</h2>
+          <span className="small">{tx("Select any stage to inspect its steps and safety net", "যেকোনো ধাপ বেছে তার ধাপগুলো ও নিরাপত্তা জাল দেখুন")}</span>
+        </div>
+
+        <div className="overview-desktop">
           <svg
-            viewBox="0 0 980 265"
+            viewBox="0 0 980 392"
             className="overview-svg"
             role="img"
-            aria-label="Seven-stage BloodRide system flow diagram with fallbacks and oversight"
+            aria-label={tx(
+              "Eight-stage BloodRide BD system flow diagram with shelf-first, self-travel, and Ops safety layers",
+              "শেলফ-আগে, নিজে যাতায়াত ও অপস নিরাপত্তা স্তরসহ BloodRide BD-এর ৮ ধাপের ফ্লো ডায়াগ্রাম",
+            )}
           >
             <defs>
-              <marker id="arrow-dark" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
-                <path d="M 0 1 L 9 5 L 0 9 z" fill="#09090b" />
-              </marker>
-              <marker id="arrow-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
-                <path d="M 0 1 L 9 5 L 0 9 z" fill="#b45309" />
-              </marker>
-              <marker id="arrow-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
-                <path d="M 0 1 L 9 5 L 0 9 z" fill="#15803d" />
+              <marker id="arrow-ink" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                <path d="M 0 1 L 9 5 L 0 9 z" fill="#0a0d12" />
               </marker>
             </defs>
 
-            {/* Row 1: 7 main stages connected left to right */}
-            {STAGES.map((stage, idx) => {
-              const x = 14 + idx * 138;
-              const y = 26;
-              const w = 118;
-              const h = 84;
-              const active = stageMatches(stage);
+            {/* Row 1: Stages 1 to 4 */}
+            {STAGES.slice(0, 4).map((stage, idx) => {
+              const x = 16 + idx * 242;
+              const y = 18;
+              const w = 216;
+              const h = 104;
+              const active = stageActive(stage);
+              const isSelected = stage.num === selectedStageNum;
+              const inScenario = stageMatchesScenario(stage.num);
+              const accent = isSelected ? "#ffffff" : inScenario ? "#be123c" : "#525b6c";
               return (
                 <g
                   key={stage.id}
-                  className={`svg-node ${active ? "" : "dimmed"}`}
-                  onClick={() => scrollToStage(stage.id)}
+                  className={`svg-node ${isSelected ? "is-selected" : ""} ${active ? "" : "dimmed"}`}
+                  onClick={() => selectStage(stage)}
                 >
                   <rect
                     className="node-box"
@@ -351,137 +615,247 @@ export default function FlowDiagram() {
                     y={y}
                     width={w}
                     height={h}
-                    rx="10"
-                    fill="#ffffff"
-                    stroke="#09090b"
-                    strokeWidth="2"
+                    rx="14"
+                    fill={isSelected ? "#0a0d12" : "#ffffff"}
                   />
-                  {/* Crimson top bar */}
-                  <rect x={x} y={y} width={w} height="7" rx="3" fill="#be123c" />
-                  <text x={x + 10} y={y + 28} fontSize="11" fontWeight="800" fill="#be123c">
-                    STEP {stage.num}
+                  <rect x={x + 14} y={y + 14} width={inScenario ? 26 : 16} height="4" rx="2" fill={isSelected ? "#be123c" : accent} />
+                  <text x={x + 14} y={y + 38} fontSize="12" fontWeight="700" fill={isSelected ? "#b4bdd0" : accent}>
+                    STAGE {stage.num}
                   </text>
-                  <text x={x + 10} y={y + 47} fontSize="13" fontWeight="800" fill="#09090b">
-                    {stage.shortTitle.replace(/^\d+\.\s*/, "")}
+                  <text x={x + 14} y={y + 62} fontSize="15" fontWeight="700" fill={isSelected ? "#ffffff" : "#0a0d12"}>
+                    {stage.svgTitle}
                   </text>
-                  <text x={x + 10} y={y + 68} fontSize="10" fontWeight="600" fill="#71717a">
+                  <text x={x + 14} y={y + 84} fontSize="12.5" fontWeight="500" fill={isSelected ? "#b4bdd0" : "#525b6c"}>
                     {stage.actors.map((a) => ACTOR_META[a].label.split(" ")[0]).join(" · ")}
                   </text>
-
-                  {/* Arrow to next stage */}
-                  {idx < STAGES.length - 1 ? (
+                  {idx < 3 ? (
                     <line
-                      x1={x + w}
+                      x1={x + w + 2}
                       y1={y + h / 2}
-                      x2={x + 136}
+                      x2={x + 238}
                       y2={y + h / 2}
-                      stroke="#09090b"
+                      stroke="#0a0d12"
                       strokeWidth="2"
-                      markerEnd="url(#arrow-dark)"
+                      markerEnd="url(#arrow-ink)"
                     />
                   ) : null}
                 </g>
               );
             })}
 
-            {/* Self-travel shortcut arc from Step 4 directly to Step 6 */}
+            {/* Connector from Stage 4 down to Stage 5 */}
             <path
-              d="M 487 110 C 487 150, 763 150, 763 114"
+              d="M 850 122 L 850 148 L 124 148 L 124 174"
               fill="none"
-              stroke="#15803d"
+              stroke="#0a0d12"
               strokeWidth="2"
-              strokeDasharray="5 4"
-              markerEnd="url(#arrow-green)"
+              markerEnd="url(#arrow-ink)"
             />
-            <rect x="558" y="132" width="138" height="22" rx="11" fill="#f0fdf4" stroke="#86efac" strokeWidth="1.2" />
-            <text x="627" y="147" textAnchor="middle" fontSize="10" fontWeight="800" fill="#15803d">
-              Within 3 km: self-travel
+
+            {/* Self-travel shortcut badge on connector */}
+            <rect x="330" y="135" width="320" height="26" rx="13" fill="#dcfce7" />
+            <text x="490" y="152" textAnchor="middle" fontSize="12" fontWeight="700" fill="#13793b">
+              Within 3 km: Self-travel goes straight to Stage 6
             </text>
 
-            {/* Oversight & Safety Net bar across the bottom */}
+            {/* Row 2: Stages 5 to 8 */}
+            {STAGES.slice(4, 8).map((stage, idx) => {
+              const x = 16 + idx * 242;
+              const y = 178;
+              const w = 216;
+              const h = 104;
+              const active = stageActive(stage);
+              const isSelected = stage.num === selectedStageNum;
+              const inScenario = stageMatchesScenario(stage.num);
+              const accent = isSelected ? "#ffffff" : inScenario ? "#be123c" : "#525b6c";
+              return (
+                <g
+                  key={stage.id}
+                  className={`svg-node ${isSelected ? "is-selected" : ""} ${active ? "" : "dimmed"}`}
+                  onClick={() => selectStage(stage)}
+                >
+                  <rect
+                    className="node-box"
+                    x={x}
+                    y={y}
+                    width={w}
+                    height={h}
+                    rx="14"
+                    fill={isSelected ? "#0a0d12" : "#ffffff"}
+                  />
+                  <rect x={x + 14} y={y + 14} width={inScenario ? 26 : 16} height="4" rx="2" fill={isSelected ? "#be123c" : accent} />
+                  <text x={x + 14} y={y + 38} fontSize="12" fontWeight="700" fill={isSelected ? "#b4bdd0" : accent}>
+                    STAGE {stage.num}
+                  </text>
+                  <text x={x + 14} y={y + 62} fontSize="15" fontWeight="700" fill={isSelected ? "#ffffff" : "#0a0d12"}>
+                    {stage.svgTitle}
+                  </text>
+                  <text x={x + 14} y={y + 84} fontSize="12.5" fontWeight="500" fill={isSelected ? "#b4bdd0" : "#525b6c"}>
+                    {stage.actors.map((a) => ACTOR_META[a].label.split(" ")[0]).join(" · ")}
+                  </text>
+                  {idx < 3 ? (
+                    <line
+                      x1={x + w + 2}
+                      y1={y + h / 2}
+                      x2={x + 238}
+                      y2={y + h / 2}
+                      stroke="#0a0d12"
+                      strokeWidth="2"
+                      markerEnd="url(#arrow-ink)"
+                    />
+                  ) : null}
+                </g>
+              );
+            })}
+
+            {/* Bottom Oversight & Proven Circles band */}
             <g className={selectedActor === "all" || selectedActor === "ops" ? "" : "svg-node dimmed"}>
-              <rect
-                x="14"
-                y="186"
-                width="640"
-                height="62"
-                rx="10"
-                fill="#fffbeb"
-                stroke="#b45309"
-                strokeWidth="2"
-                strokeDasharray="6 4"
-              />
-              <text x="30" y="210" fontSize="11" fontWeight="900" fill="#b45309">
-                OPS DESK SAFETY NET (WATCHING EVERY STEP)
+              <rect x="16" y="310" width="612" height="66" rx="14" fill="#fef3c7" />
+              <text x="32" y="336" fontSize="12" fontWeight="700" fill="#b45309">
+                OPS &amp; LEADER SAFETY NET (CONTINUOUS WATCH)
               </text>
-              <text x="30" y="232" fontSize="11.5" fontWeight="600" fill="#27272a">
-                Late approvals · Auto-backup on cancel · Car if no rider in 5 min · Unwell follow-up · Call relays
+              <text x="32" y="358" fontSize="12.5" fontWeight="500" fill="#28303f">
+                5m overdue chase · Tele-recruitment call queue · Car fallback · Call relay · Unwell callback
               </text>
             </g>
 
-            {/* Arrows from key stages down to Ops bar */}
-            <line x1="211" y1="110" x2="211" y2="182" stroke="#b45309" strokeWidth="1.5" strokeDasharray="4 3" markerEnd="url(#arrow-amber)" />
-            <line x1="625" y1="110" x2="625" y2="182" stroke="#b45309" strokeWidth="1.5" strokeDasharray="4 3" markerEnd="url(#arrow-amber)" />
-
-            {/* Self-Serve Communities & Charity Fund box on bottom right */}
             <g className={selectedActor === "all" || selectedActor === "donor" || selectedActor === "family" ? "" : "svg-node dimmed"}>
-              <rect
-                x="674"
-                y="186"
-                width="292"
-                height="62"
-                rx="10"
-                fill="#f4f4f5"
-                stroke="#09090b"
-                strokeWidth="2"
-              />
-              <text x="690" y="210" fontSize="11" fontWeight="900" fill="#09090b">
-                COMMUNITIES &amp; CHARITY FUNDS
+              <rect x="648" y="310" width="316" height="66" rx="14" fill="#ffffff" />
+              <text x="664" y="336" fontSize="12" fontWeight="700" fill="#0a0d12">
+                PROVEN CIRCLES &amp; CHARITY FUND
               </text>
-              <text x="690" y="232" fontSize="11" fontWeight="600" fill="#27272a">
-                Self-serve clubs · Peer invites · Sponsored rides
+              <text x="664" y="358" fontSize="12.5" fontWeight="500" fill="#28303f">
+                Valid Invite Code for Round 0 · Sponsored rides
               </text>
             </g>
           </svg>
         </div>
+
+        <div className="overview-mobile">
+          <div className="mobile-rail-list">
+            {STAGES.map((stage) => {
+              const active = stageActive(stage);
+              const isSelected = stage.num === selectedStageNum;
+              return (
+                <button
+                  key={stage.id}
+                  type="button"
+                  className={`mobile-rail-item ${isSelected ? "is-selected" : ""} ${active ? "" : "dimmed"}`}
+                  onClick={() => selectStage(stage)}
+                >
+                  <span>
+                    <strong className="tabular">{stage.num}. {stageShort(stage)}</strong>
+                    <span className="small" style={{ display: "block" }}>
+                      {stage.actors.map((a) => actorMetaLabel(a)).join(" · ")}
+                    </span>
+                  </span>
+                  <span className={`pill-badge ${isSelected ? "crimson" : ""}`}>
+                    {isSelected ? tx("Selected", "বাছা হয়েছে") : tx("Inspect", "দেখুন")}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
       </section>
 
-      {/* Detailed Stage-by-Stage Spine */}
-      <section className="flow-spine" aria-label="Step by step logical flow">
+      {/* Solid Obsidian Active Stage Detail Panel */}
+      <section className="dark-card active-stage-panel" aria-live="polite" aria-label={tx("Selected stage details", "বাছা ধাপের বিবরণ")}>
+        <div className="spread">
+          <div>
+            <div className="row" style={{ gap: 8, marginBottom: 8 }}>
+              <span className="pill-badge crimson tabular">{tx("Stage", "ধাপ")} {activeStage.num}</span>
+              {activeStage.actors.map((actorId) => (
+                <span key={actorId} className="pill-badge">
+                  <span className={`actor-dot ${ACTOR_META[actorId].dotClass}`} />
+                  {actorMetaLabel(actorId)}
+                </span>
+              ))}
+            </div>
+            <h2>{stageTitle(activeStage)}</h2>
+          </div>
+          <div className="row">
+            <button
+              type="button"
+              className="btn secondary sm"
+              onClick={() => selectStage(activeStage, true)}
+            >
+              {tx("Jump to stage", "ধাপে যান")}
+            </button>
+            <Link href={activeStage.screenHref} className="btn red sm">
+              {stageScreen(activeStage)}
+            </Link>
+          </div>
+        </div>
+
+        <div className="active-stage-grid">
+          <ul className="active-stage-steps">
+            {stageSteps(activeStage).map((step) => (
+              <li key={step}>{step}</li>
+            ))}
+          </ul>
+          <div className="active-stage-side">
+            {activeScenarioNote ? (
+              <div className="active-stage-note">
+                <strong>{scShort(activeScenario)}:</strong> {activeScenarioNote}
+              </div>
+            ) : null}
+            <div>
+              <span className="pill-badge ochre" style={{ marginBottom: 8 }}>
+                {fallbackTrigger(activeStage)}
+              </span>
+              <h3 style={{ marginTop: 4 }}>{fallbackTitle(activeStage)}</h3>
+              <p style={{ marginTop: 4 }}>{fallbackDetail(activeStage)}</p>
+            </div>
+            <p className="small" style={{ marginTop: "auto" }}>
+              <strong>{tx("Outcome", "ফলাফল")}:</strong> {stageOutcome(activeStage)}
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {/* 8-Stage Detailed Spine */}
+      <section className="flow-spine" aria-label={tx("Eight-stage system breakdown", "৮ ধাপের সিস্টেম বিবরণ")}>
         {STAGES.map((stage, idx) => {
-          const active = stageMatches(stage);
+          const active = stageActive(stage);
+          const scenarioNote = scNote(activeScenario, stage.num);
           return (
             <div key={stage.id} id={stage.id} className={`stage-wrap ${active ? "" : "dimmed"}`}>
-              <div className={`stage-row ${stage.fallback ? "" : "no-fallback"}`}>
-                {/* Main Stage Card */}
+              <div className="stage-row">
                 <article className="stage-main">
                   <div className="stage-top">
                     <div className="stage-title-group">
-                      <span className="stage-num">{stage.num}</span>
-                      <h2>{stage.title}</h2>
+                      <span className={`stage-num ${scenarioNote ? "focus" : ""}`}>{stage.num}</span>
+                      <h2>{stageTitle(stage)}</h2>
                     </div>
                     <div className="stage-actors">
                       {stage.actors.map((actorId) => (
                         <span key={actorId} className="actor-pill">
                           <span className={`actor-dot ${ACTOR_META[actorId].dotClass}`} />
-                          {ACTOR_META[actorId].label}
+                          {actorMetaLabel(actorId)}
                         </span>
                       ))}
                     </div>
                   </div>
 
+                  {scenarioNote ? (
+                    <div className="stage-scenario-note">
+                      {scShort(activeScenario)}: {scenarioNote}
+                    </div>
+                  ) : null}
+
                   <ul className="stage-steps">
-                    {stage.steps.map((step) => (
+                    {stageSteps(stage).map((step) => (
                       <li key={step}>{step}</li>
                     ))}
                   </ul>
 
                   {stage.split ? (
                     <div className="stage-split">
-                      {stage.split.map((opt) => (
+                      {stage.split.map((opt, optIndex) => (
                         <div key={opt.title} className={`split-box ${opt.tone ?? ""}`}>
-                          <b>{opt.title}</b>
-                          <p>{opt.detail}</p>
+                          <b>{splitTitle(stage, optIndex, opt.title)}</b>
+                          <p>{splitDetail(stage, optIndex, opt.detail)}</p>
                         </div>
                       ))}
                     </div>
@@ -489,45 +863,41 @@ export default function FlowDiagram() {
 
                   <div className="stage-foot">
                     <span className="small">
-                      <strong>Result:</strong> {stage.outcome}
+                      <strong>{tx("Outcome", "ফলাফল")}:</strong> {stageOutcome(stage)}
                     </span>
                     <Link href={stage.screenHref} className="stage-link">
-                      {stage.screenLabel} &rarr;
+                      {stageScreen(stage)} &rarr;
                     </Link>
                   </div>
                 </article>
 
-                {/* Branch arrow + Fallback Card */}
-                {stage.fallback ? (
-                  <>
-                    <div className="branch-arrow" aria-hidden="true">
-                      <svg width="36" height="24" viewBox="0 0 36 24">
-                        <line x1="2" y1="12" x2="28" y2="12" stroke="#b45309" strokeWidth="2" strokeDasharray="4 3" />
-                        <path d="M 24 6 L 34 12 L 24 18" fill="none" stroke="#b45309" strokeWidth="2" />
-                      </svg>
-                    </div>
-                    <div className="branch-arrow-mobile" aria-hidden="true">
-                      &darr; Safety net branch
-                    </div>
-                    <aside className="stage-fallback">
-                      <span className="fallback-label">{stage.fallback.trigger}</span>
-                      <h3>{stage.fallback.title}</h3>
-                      <p>{stage.fallback.detail}</p>
-                    </aside>
-                  </>
-                ) : null}
+                <div className="branch-arrow" aria-hidden="true">
+                  <svg width="36" height="24" viewBox="0 0 36 24">
+                    <line x1="2" y1="12" x2="28" y2="12" stroke="#b45309" strokeWidth="2" strokeDasharray="4 3" />
+                    <path d="M 24 6 L 34 12 L 24 18" fill="none" stroke="#b45309" strokeWidth="2" />
+                  </svg>
+                </div>
+                <div className="branch-arrow-mobile" aria-hidden="true">
+                  &darr; {tx("Safety net branch", "নিরাপত্তা জালের শাখা")}
+                </div>
+                <aside className="stage-fallback">
+                  <span className="fallback-label">{fallbackTrigger(stage)}</span>
+                  <h3>{fallbackTitle(stage)}</h3>
+                  <p>{fallbackDetail(stage)}</p>
+                </aside>
               </div>
 
-              {/* Downward flow arrow to next stage */}
               {idx < STAGES.length - 1 ? (
                 <div className="stage-connector" aria-hidden="true">
                   <div className="stage-connector-line">
                     <svg width="20" height="22" viewBox="0 0 20 22">
-                      <line x1="10" y1="0" x2="10" y2="15" stroke="#09090b" strokeWidth="2" />
-                      <path d="M 5 12 L 10 20 L 15 12" fill="none" stroke="#09090b" strokeWidth="2" />
+                      <line x1="10" y1="0" x2="10" y2="15" stroke="#0a0d12" strokeWidth="2" />
+                      <path d="M 5 12 L 10 20 L 15 12" fill="none" stroke="#0a0d12" strokeWidth="2" />
                     </svg>
                     {stage.nextCaption ? (
-                      <span className="stage-connector-caption">{stage.nextCaption}</span>
+                      <span className="stage-connector-caption">
+                        {lang === "bn" ? (BN_STAGES[stage.num].nextCaption ?? stage.nextCaption) : stage.nextCaption}
+                      </span>
                     ) : null}
                   </div>
                 </div>
@@ -537,101 +907,51 @@ export default function FlowDiagram() {
         })}
       </section>
 
-      {/* Parallel Oversight & Community Layer */}
-      <section className="oversight-section" aria-label="Oversight and community layer">
-        <div className="label">Running alongside every mission</div>
-        <h2>Oversight &amp; self-serve communities</h2>
-        <div className="oversight-grid">
-          <div className={`oversight-card ${selectedActor === "all" || selectedActor === "ops" ? "" : "dimmed"}`}>
-            <div className="stage-top">
-              <h3>Ops Desk (Human safety net)</h3>
-              <span className="actor-pill">
-                <span className="actor-dot c-ops" />
-                Ops Desk
-              </span>
-            </div>
-            <ul className="stage-steps">
-              <li>Watches one attention queue: late hospital approvals, trips waiting for a rider, stalled trips, unwell donors, and family call relays.</li>
-              <li>Sees live positions of active missions on a single Dhaka map.</li>
-              <li>Handles safety reports: two independent reports automatically block an account pending review.</li>
-              <li>Tracks five plain-English operational reports (response times, completion rate, rider coverage, donor retention, charity balance).</li>
-            </ul>
-            <div className="stage-foot">
-              <span className="small">Always ready when automation needs a human call</span>
-              <Link href="/ops" className="stage-link">
-                Open Ops Desk &rarr;
-              </Link>
-            </div>
-          </div>
+      {/* PostgreSQL Enforcement Matrix */}
+      <section className="matrix-section" aria-label={tx("Database enforcement guarantees", "ডেটাবেজের নিশ্চয়তা")}>
+        <h2>{tx("PostgreSQL Enforcement Matrix (BR001-BR047)", "PostgreSQL নিশ্চয়তার ম্যাট্রিক্স (BR001-BR047)")}</h2>
+        <p className="lead">
+          {tx(
+            "Critical medical, privacy, and financial rules are enforced in PostgreSQL triggers and procedures so no page handler or client app can bypass them.",
+            "গুরুত্বপূর্ণ মেডিকেল, গোপনীয়তা ও আর্থিক নিয়মগুলো PostgreSQL ট্রিগার ও প্রসিডিউরে বাঁধা, তাই কোনো পেজ হ্যান্ডলার বা ক্লায়েন্ট অ্যাপ সেগুলো এড়িয়ে যেতে পারে না।",
+          )}
+        </p>
 
-          <div
-            className={`oversight-card ${
-              selectedActor === "all" || selectedActor === "family" || selectedActor === "donor"
-                ? ""
-                : "dimmed"
-            }`}
-          >
-            <div className="stage-top">
-              <h3>Self-Serve Communities &amp; Campus Charity Funds</h3>
-              <div className="stage-actors">
-                <span className="actor-pill">
-                  <span className="actor-dot c-donor" />
-                  Donor
-                </span>
-                <span className="actor-pill">
-                  <span className="actor-dot c-family" />
-                  Family
-                </span>
-              </div>
-            </div>
-            <ul className="stage-steps">
-              <li>Donors join their university, office, or blood club (such as IUT, Badhan, Sandhani) directly - no extra approval layer or leader needed.</li>
-              <li>Any donor can share their personal referral link from the app to invite friends straight into their community.</li>
-              <li>When a family selects a community on the request form, those members are alerted first in Round 0 before widening to the general public.</li>
-              <li>Campus charity funds sponsor free rides for families who cannot afford the fixed ride fare.</li>
-            </ul>
-            <div className="stage-foot">
-              <span className="small">Pure peer-to-peer community with zero gatekeepers</span>
-              <Link href="/donor" className="stage-link">
-                Open Donor community &rarr;
-              </Link>
-            </div>
-          </div>
+        <div className="matrix-grid">
+          {DB_RULES.map((rule) => {
+            const visible = selectedActor === "all" || rule.actors.includes(selectedActor);
+            return (
+              <article
+                key={rule.codes}
+                className="matrix-card"
+                style={{ opacity: visible ? 1 : 0.35, transition: "opacity 0.2s ease" }}
+              >
+                <span className="matrix-code">{rule.codes}</span>
+                <h3>{lang === "bn" ? BN_DB_RULES[rule.codes].title : rule.title}</h3>
+                <p>{lang === "bn" ? BN_DB_RULES[rule.codes].detail : rule.detail}</p>
+                <Link href={rule.href} className="stage-link">
+                  {lang === "bn" ? BN_DB_RULES[rule.codes].linkLabel : rule.linkLabel} &rarr;
+                </Link>
+              </article>
+            );
+          })}
         </div>
-      </section>
 
-      {/* Privacy & System Guarantees */}
-      <section className="rules-section" aria-label="Core guarantees and privacy rules">
-        <div className="label">Built-in rules</div>
-        <h2>What is guaranteed at every step</h2>
-        <div className="rules-grid">
-          <div className="rule-card">
-            <h3>Blood is always free</h3>
-            <p>
-              Donors are never paid and blood is never sold. The only fee is the fixed published bike fare for escorted
-              rides, which a campus charity fund can cover.
-            </p>
+        <div className="role-links-strip">
+          <div>
+            <strong>{tx("Jump to live role surfaces", "সরাসরি কাজের পেজে যান")}</strong>
+            <span className="small" style={{ display: "block" }}>
+              {tx("Every stage above maps directly to an operational screen.", "উপরের প্রতিটি ধাপ সরাসরি একটি কাজের পেজের সঙ্গে যুক্ত।")}
+            </span>
           </div>
-          <div className="rule-card">
-            <h3>Families never see phone numbers</h3>
-            <p>
-              Families and donors coordinate through masked chat or an Ops call relay, protecting donors from harassment
-              or future spam calls.
-            </p>
-          </div>
-          <div className="rule-card">
-            <h3>Pickup-only rider contact</h3>
-            <p>
-              Only the assigned vetted rider sees the donor&apos;s pickup pin and Call button, and both vanish the moment
-              pickup is confirmed with the 4-digit code.
-            </p>
-          </div>
-          <div className="rule-card">
-            <h3>No medical records stored</h3>
-            <p>
-              Health readiness answers are checked once and discarded. At the hospital counter, staff tap a simple status
-              button without ever typing a diagnosis.
-            </p>
+          <div className="role-links-group">
+            <Link href="/request" className="btn sm red">{tx("Request blood", "রক্তের আবেদন")}</Link>
+            <Link href="/staff" className="btn sm ghost">{tx("Hospital staff", "হাসপাতাল স্টাফ")}</Link>
+            <Link href="/donor" className="btn sm ghost">{tx("Donor", "ডোনার")}</Link>
+            <Link href="/rider" className="btn sm ghost">{tx("Rider", "রাইডার")}</Link>
+            <Link href="/ops" className="btn sm ghost">{tx("Ops desk", "অপস ডেস্ক")}</Link>
+            <Link href="/leader" className="btn sm ghost">{tx("Circle leader", "সার্কেল লিডার")}</Link>
+            <Link href="/posters" className="btn sm ghost">{tx("QR posters", "QR পোস্টার")}</Link>
           </div>
         </div>
       </section>

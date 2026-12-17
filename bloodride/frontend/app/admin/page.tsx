@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import Bilingual from "@/components/bilingual";
 import AdminView from "./admin-view";
 
 export const metadata = { title: "Admin · BloodRide BD" };
@@ -6,9 +7,13 @@ export const metadata = { title: "Admin · BloodRide BD" };
 export default function AdminPage() {
   return (
     <main className="container">
-      <p className="label">BloodRide team</p>
-      <h1>Admin</h1>
-      <p className="lead">Everything live across hospitals, staff logins, and blocked numbers.</p>
+      <Bilingual as="h1" en="Admin" bn="অ্যাডমিন" />
+      <Bilingual
+        as="p"
+        className="lead"
+        en="BloodRide team view across hospitals, staff logins, and blocked numbers."
+        bn="হাসপাতাল, স্টাফ লগইন আর ব্লক করা নম্বর নিয়ে BloodRide টিমের সার্বিক দৃশ্য।"
+      />
       <Suspense fallback={<p className="muted">Loading…</p>}>
         <AdminView />
       </Suspense>

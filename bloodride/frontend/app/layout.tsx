@@ -1,58 +1,45 @@
 import type { Metadata, Viewport } from "next";
-import { Hind_Siliguri, Outfit } from "next/font/google";
-import Link from "next/link";
+import { DM_Sans, Hind_Siliguri, IBM_Plex_Mono, Sora } from "next/font/google";
+import DevSandboxBar from "@/components/dev-sandbox-bar";
 import Pwa from "@/components/pwa";
+import { SiteFooter, SiteHeader } from "@/components/site-chrome";
+import { LanguageProvider } from "@/lib/i18n";
 import "./globals.css";
 
-// Outfit, the bloodridebd.com typeface; Hind Siliguri for Bangla text.
-const outfit = Outfit({ subsets: ["latin"], weight: ["400", "500", "600", "700", "800", "900"], variable: "--font-outfit" });
-const hind = Hind_Siliguri({ subsets: ["latin", "bengali"], weight: ["400", "600", "700"], variable: "--font-hind" });
+// Pure Tonal Sora: Sora headings, DM Sans UI/body, IBM Plex Mono numerals, Hind Siliguri Bengali.
+const sora = Sora({ subsets: ["latin"], weight: ["600", "700"], variable: "--font-sora" });
+const dmSans = DM_Sans({ subsets: ["latin"], weight: ["400", "500", "600", "700"], variable: "--font-dm" });
+const ibmPlexMono = IBM_Plex_Mono({ subsets: ["latin"], weight: ["500", "600", "700"], variable: "--font-mono" });
+// Bangla: every Bengali glyph in the product comes from one family, so conjuncts never mix.
+const hindSiliguri = Hind_Siliguri({
+  subsets: ["bengali", "latin"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-bangla",
+  display: "swap",
+});
 
 export const metadata: Metadata = {
-  title: "BloodRide BD · Find a blood donor near the hospital",
-  description: "Hospital-approved blood requests, sent to eligible donors close by in Dhaka",
+  title: "BloodRide BD - Find a blood donor near the hospital",
+  description: "Hospital-approved blood requests, sent to eligible donors close by in Dhaka with escorted two-way rides.",
 };
 
-export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#ffffff" };
+export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#0a0d12" };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${outfit.variable} ${hind.variable}`}>
+    <html
+      lang="en"
+      className={`${sora.variable} ${dmSans.variable} ${ibmPlexMono.variable} ${hindSiliguri.variable}`}
+    >
       <body>
-        <header className="header">
-          <div className="container">
-            <Link href="/" className="logo"><span className="r">Blood</span>Ride BD</Link>
-            <nav className="nav">
-              <Link href="/flow" className="hide-sm">System flow</Link>
-              <Link href="/faq" className="hide-sm">FAQ</Link>
-              <Link href="/request" className="hide-sm">Request blood</Link>
-              <Link href="/staff" className="hide-sm">Hospital staff</Link>
-              <Link href="/donor" className="btn sm">I am a donor</Link>
-            </nav>
-          </div>
-        </header>
-        {children}
-        <footer className="footer">
-          <div className="container">
-            <span>BloodRide BD · Dhaka · Blood is always free</span>
-            <nav>
-              <Link href="/flow">System flow</Link>
-              <Link href="/request">Request blood</Link>
-              <Link href="/faq">FAQ</Link>
-              <Link href="/staff">Hospital staff</Link>
-            </nav>
-          </div>
-          <div className="container" style={{ marginTop: 10, opacity: 0.7 }}>
-            <span className="small">Team: </span>
-            <nav>
-              <Link href="/ops" className="small">Ops desk</Link>
-              <Link href="/posters" className="small">QR posters</Link>
-              <Link href="/admin" className="small">Admin</Link>
-            </nav>
-          </div>
-        </footer>
-      <Pwa />
-    </body>
+        <LanguageProvider>
+          <SiteHeader />
+          {children}
+          <SiteFooter />
+          <Pwa />
+          <DevSandboxBar />
+        </LanguageProvider>
+      </body>
     </html>
   );
 }

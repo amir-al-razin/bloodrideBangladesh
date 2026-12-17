@@ -1,4 +1,5 @@
-// Small fetch helpers. All calls go to /api/* on this server, which Next.js forwards to FastAPI.
+// Fetch helpers and shared TypeScript contracts for BloodRide BD.
+// All calls go to /api/* on this server, which Next.js forwards to FastAPI.
 
 export class ApiError extends Error {
   constructor(public status: number, public code: string, message: string) {
@@ -6,16 +7,36 @@ export class ApiError extends Error {
   }
 }
 
+const CODE_MESSAGES: Record<string, string> = {
+  code_locked: "Code entry locked after 5 failed attempts. Contact ops.",
+  BR039: "Code entry locked after 5 failed attempts. Contact ops.",
+  phone_in_message: "Phone numbers cannot be shared in masked chat.",
+  BR045: "Phone numbers cannot be shared in masked chat.",
+  BR046: "This action is not allowed in the current state.",
+  insufficient_stock: "Not enough hospital stock units available for this request.",
+  BR047: "Not enough hospital stock units available for this request.",
+};
+
+export function formatApiError(err: unknown): string {
+  if (err instanceof ApiError) {
+    return CODE_MESSAGES[err.code] ?? err.message;
+  }
+  if (err instanceof Error) return err.message;
+  return "Something went wrong, please try again";
+}
+
 async function handle<T>(res: Response): Promise<T> {
   const body = await res.json().catch(() => null);
   if (!res.ok) {
     const d = body?.detail;
-    if (d && typeof d === "object" && !Array.isArray(d) && d.message) {
-      throw new ApiError(res.status, d.error ?? "error", d.message);
+    if (d && typeof d === "object" && !Array.isArray(d)) {
+      const code = String(d.error ?? "error");
+      const msg = String(d.message ?? CODE_MESSAGES[code] ?? "Something went wrong, please try again");
+      throw new ApiError(res.status, code, msg);
     }
     if (Array.isArray(d) && d[0]?.msg) {
       const field = d[0].loc?.slice(-1)[0];
-      throw new ApiError(res.status, "invalid_input", `${field ? field.replace(/_/g, " ") + ": " : ""}${d[0].msg}`);
+      throw new ApiError(res.status, "invalid_input", `${field ? String(field).replace(/_/g, " ") + ": " : ""}${d[0].msg}`);
     }
     throw new ApiError(res.status, "error", "Something went wrong, please try again");
   }
@@ -42,19 +63,161 @@ export async function postForm<T>(path: string, form: FormData): Promise<T> {
   return handle<T>(await fetch(path, { method: "POST", body: form }));
 }
 
+// Same shape in both languages; only the month is spoken. Reading the saved choice here keeps the
+// fifty call sites of `when()` unchanged and keeps Bangla screens free of "17 Dec". On the server
+// (and on the first paint) there is no storage, which is the English paint by design.
+function storedLang(): "en" | "bn" {
+  try {
+    return window.localStorage.getItem("bloodride_lang") === "bn" ||
+      window.localStorage.getItem("br_lang") === "bn"
+      ? "bn"
+      : "en";
+  } catch {
+    return "en";
+  }
+}
+
+const MONTHS_BN = ["জানু", "ফেব্রু", "মার্চ", "এপ্রিল", "মে", "জুন", "জুলাই", "আগস্ট", "সেপ্টে", "অক্টো", "নভে", "ডিসে"];
+
 export function when(iso: string | null | undefined): string {
   if (!iso) return "";
   const d = new Date(iso.replace(" ", "T"));
+  if (isNaN(d.getTime())) return String(iso);
+  const time = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  if (typeof window !== "undefined" && storedLang() === "bn") {
+    return `${d.getDate()} ${MONTHS_BN[d.getMonth()]}, ${time}`;
+  }
   return d.toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+}
+
+export const GROUPS = ["A+", "A-", "B+", "B-", "O+", "O-", "AB+", "AB-"] as const;
+export type BloodGroup = (typeof GROUPS)[number];
+
+export type BloodComponent =
+  | "whole_blood"
+  | "rcc"
+  | "plt_apheresis"
+  | "plt_conc"
+  | "ffp"
+  | "cryo"
+  | "prp";
+
+export const COMPONENTS: { value: BloodComponent; label: string; short: string }[] = [
+  { value: "whole_blood", label: "Whole Blood", short: "Whole Blood" },
+  { value: "rcc", label: "RCC", short: "RCC" },
+  { value: "plt_apheresis", label: "Platelet Apheresis", short: "Plt Apheresis" },
+  { value: "plt_conc", label: "Platelet Conc.", short: "Plt Conc." },
+  { value: "ffp", label: "FFP", short: "FFP" },
+  { value: "cryo", label: "Cryo", short: "Cryo" },
+  { value: "prp", label: "PRP", short: "PRP" },
+];
+
+export function componentLabel(value: string | null | undefined): string {
+  if (!value) return "Whole Blood";
+  return COMPONENTS.find((c) => c.value === value)?.label ?? value.replace(/_/g, " ");
+}
+
+export type RequestMode = "voluntary" | "stock_swap" | "replacement" | "exchange";
+
+export const REQUEST_MODES: { value: RequestMode; label: string; note: string }[] = [
+  { value: "voluntary", label: "Voluntary / Escorted", note: "Alert nearby voluntary donors" },
+  { value: "stock_swap", label: "Hospital Stock + Replacement", note: "Use shelf stock if available, replace within 24h" },
+];
+
+export function requestModeLabel(value: string | null | undefined): string {
+  if (!value || value === "voluntary") return "Voluntary / Escorted";
+  if (value === "stock_swap" || value === "replacement" || value === "exchange") return "Hospital Stock + Replacement";
+  return value.replace(/_/g, " ");
 }
 
 export type Hospital = { hospital_id: number; name: string; address: string };
 
-export type Me = {
-  user_id: number; full_name: string; phone: string;
-  account_type: "guest" | "member" | "staff" | "admin" | "leader";
-  hospital_id: number | null; hospital: string | null; is_donor: boolean;
+export type Community = { community_id: number; name: string; kind: string };
+
+export type StockEntry = {
+  hospital_id?: number;
+  hospital?: string;
+  component: BloodComponent | string;
+  blood_group: BloodGroup | string;
+  units_available: number;
+  updated_at: string;
 };
+
+export type HospitalNearbyResponse = {
+  radius_km: number;
+  groups: Record<string, number>;
+  stock?: StockEntry[];
+};
+
+export type CreateRequestResponse = {
+  request_id: number;
+  tracking_token: string;
+  component: string;
+  request_mode: string;
+  slip_status: string;
+  failed_checks: string[] | null;
+  near_duplicate_of: number | null;
+  doctor_verified: boolean | null;
+  dedup_conflict_of: number | null;
+  ocr_available: boolean;
+};
+
+export type Me = {
+  user_id: number;
+  full_name: string;
+  phone: string;
+  account_type: "guest" | "member" | "staff" | "admin" | "leader";
+  hospital_id: number | null;
+  hospital: string | null;
+  is_donor: boolean;
+  phone_verified?: boolean;
+  must_change_password?: boolean;
+};
+
+export type OtpPurpose = "verify_phone" | "login";
+
+export type OtpRequestResponse = {
+  sent: boolean;
+  cooldown: boolean;
+  retry_after: number;
+  expires_in_seconds: number;
+  resend_in_seconds: number;
+  provider: string;
+  phone: string;
+  purpose: OtpPurpose;
+  environment: string;
+  dev_otp?: string;
+};
+
+export type OtpVerifyResponse = {
+  verified: boolean;
+  phone: string;
+  phone_verified: boolean;
+  signed_in: boolean;
+  user_id?: number;
+  account_type?: Me["account_type"];
+};
+
+export type ChangePasswordResponse = {
+  changed: boolean;
+  must_change_password: boolean;
+  phone_verified: boolean;
+};
+
+export async function requestOtp(phone: string, purpose: OtpPurpose): Promise<OtpRequestResponse> {
+  return post<OtpRequestResponse>("/api/auth/otp/request", { phone, purpose });
+}
+
+export async function verifyOtp(phone: string, code: string, purpose: OtpPurpose): Promise<OtpVerifyResponse> {
+  return post<OtpVerifyResponse>("/api/auth/otp/verify", { phone, code, purpose });
+}
+
+export async function changePassword(currentPassword: string, newPassword: string): Promise<ChangePasswordResponse> {
+  return post<ChangePasswordResponse>("/api/auth/change-password", {
+    current_password: currentPassword,
+    new_password: newPassword,
+  });
+}
 
 /** The signed-in account, or null when signed out. */
 export async function getMe(): Promise<Me | null> {
@@ -66,10 +229,232 @@ export async function getMe(): Promise<Me | null> {
   }
 }
 
-export const GROUPS = ["A+", "A-", "B+", "B-", "O+", "O-", "AB+", "AB-"] as const;
-
 export function daysUntil(isoDate: string | null | undefined): number {
   if (!isoDate) return 0;
   const ms = new Date(isoDate + "T00:00:00").getTime() - new Date(new Date().toDateString()).getTime();
   return Math.max(0, Math.round(ms / 86400000));
 }
+
+// ---------- Staff types
+export type StaffPending = {
+  request_id: number;
+  slip_id: number;
+  reader_result: string;
+  blood_group: string;
+  bags_needed: number;
+  urgency: string;
+  needed_by: string;
+  hospital: string;
+  requester: string;
+  phone: string;
+  created_at: string;
+  escalated_at: string | null;
+  minutes_waiting: number;
+  doctor_name?: string | null;
+  doctor_reg_no?: string | null;
+  issued_on?: string | null;
+  detected_component?: string | null;
+  slip_patient_uhid?: string | null;
+  doctor_verified?: boolean | null;
+  near_duplicate_of?: number | null;
+  dedup_conflict_of?: number | null;
+  component?: string;
+  request_mode?: string;
+  patient_uhid?: string | null;
+  stock_units_available?: number;
+};
+
+export type StaffDecided = {
+  request_id: number;
+  blood_group: string;
+  bags_needed: number;
+  urgency: string;
+  hospital: string;
+  status: string;
+  slip_status: string;
+  approved_at: string | null;
+  alerted: number;
+  accepted: number;
+  rounds?: number;
+  reviewed_by: string | null;
+  rejected_by?: string | null;
+  reviewed_at?: string | null;
+  verifier_role?: string | null;
+  component?: string;
+  request_mode?: string;
+  fulfilled_from_stock_at?: string | null;
+};
+
+export type FulfillStockResponse = {
+  fulfilled: boolean;
+  request_id: number;
+  remaining_units: number;
+  replacement_request_id: number | null;
+};
+
+export type CounterMission = {
+  mission_id: number;
+  request_id: number;
+  donor_first_name: string;
+  blood_group: string;
+  status: string;
+  travel_mode: string;
+  car_booked_at: string | null;
+  pickup_at: string | null;
+  donated_at: string | null;
+  rest_minutes_left: number | null;
+  fare_leg1: number | null;
+  fare_leg2: number | null;
+  hospital: string;
+};
+
+// ---------- Tracking types
+export type TrackDonor = {
+  mission_id: number;
+  donor: string;
+  distance_km: string;
+  mission_status: string;
+  travel_mode: string;
+  fare_payer: string;
+  voucher_approved_at?: string | null;
+  voucher_max_bdt?: number | null;
+  fare_bdt: number;
+  payment_status: string | null;
+  payment_method: string | null;
+  trx_id: string | null;
+  payment_provider: string | null;
+  rider: string | null;
+  rider_plate: string | null;
+  codes_ready: boolean;
+  rider_lat: string | null;
+  rider_lng: string | null;
+  rider_seen_at: string | null;
+  hospital_lat: string;
+  hospital_lng: string;
+  route: { coordinates: [number, number][] } | null;
+  route_minutes: number | null;
+};
+
+export type TrackBoardData = {
+  request_id: number;
+  status: string;
+  blood_group: string;
+  bags_needed: number;
+  urgency: string;
+  needed_by: string;
+  created_at: string;
+  hospital: string;
+  slip_status: string;
+  approved_at: string | null;
+  alerted: number;
+  seen: number;
+  declined: number;
+  accepted: number;
+  backup: number;
+  escalated_at: string | null;
+  approval_minutes: number;
+  rounds: number;
+  max_rounds: number;
+  radius_km: number;
+  wave_minutes: number;
+  last_wave_at: string | null;
+  donors: TrackDonor[];
+  community: string | null;
+  community_verified: boolean;
+  component?: string;
+  request_mode?: string;
+  fulfilled_from_stock_at?: string | null;
+};
+
+// ---------- Ops types
+export type OpsAttentionItem = {
+  kind: string;
+  id: number;
+  what: string;
+  since: string;
+  hospital_id: number | null;
+};
+
+export type OpsCharityFund = {
+  fund_id: number;
+  name: string;
+  balance_bdt: number;
+  community: string | null;
+};
+
+export type OpsCharityLedgerEntry = {
+  entry_id: number;
+  fund: string;
+  entry_type: string;
+  amount_bdt: number;
+  mission_id: number | null;
+  note: string | null;
+  created_at: string;
+};
+
+export type OpsCharityFundsResponse = {
+  funds: OpsCharityFund[];
+  ledger: OpsCharityLedgerEntry[];
+};
+
+export type OpsCohortDonor = {
+  donor_id: number;
+  slot_order: number;
+  first_name: string;
+  blood_group: string;
+  next_eligible_date: string | null;
+  is_available: boolean;
+};
+
+export type OpsCohort = {
+  cohort_id: number;
+  patient_name: string;
+  patient_phone: string;
+  patient_uhid: string | null;
+  hospital_id: number;
+  hospital: string;
+  blood_group: string;
+  component: string;
+  interval_days: number;
+  last_transfusion: string | null;
+  next_due_date: string;
+  active: boolean;
+  donors: OpsCohortDonor[];
+};
+
+export type OpsTeleRecruitCandidate = {
+  donor_id: number;
+  full_name: string;
+  phone: string;
+  blood_group: string;
+  distance_km: number | string;
+  last_donated: string | null;
+};
+
+export type OpsTeleRecruitRequest = {
+  request_id: number;
+  hospital_id: number;
+  hospital: string;
+  blood_group: string;
+  component: string;
+  bags_needed: number;
+  urgency: string;
+  needed_by: string;
+  search_round: number;
+  created_at: string;
+  candidates: OpsTeleRecruitCandidate[];
+};
+
+export type OpsTeleRecruitResponse = {
+  count: number;
+  requests: OpsTeleRecruitRequest[];
+};
+
+// ---------- Leader types
+export type LeaderInviteResponse = {
+  code: string;
+  community_id: number;
+  kind: "member" | "family";
+  uses: number;
+  days: number;
+};

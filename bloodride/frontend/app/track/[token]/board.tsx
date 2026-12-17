@@ -2,57 +2,89 @@
 
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { get, post, when } from "@/lib/api";
+import {
+  get,
+  post,
+  when,
+  type TrackBoardData,
+} from "@/lib/api";
+import { componentLabelLang, enumLabel, requestModeLabelLang, useLang, errorText } from "@/lib/i18n";
 import Thread from "./thread";
 import Map from "./map";
 
-type Donor = { mission_id: number; donor: string; distance_km: string; mission_status: string;
-               travel_mode: string; fare_payer: string; fare_bdt: number;
-               payment_status: string | null; payment_method: string | null; trx_id: string | null;
-               payment_provider: string | null;
-               rider: string | null; rider_plate: string | null; codes_ready: boolean;
-               rider_lat: string | null; rider_lng: string | null; rider_seen_at: string | null;
-               hospital_lat: string; hospital_lng: string;
-               route: { coordinates: [number, number][] } | null; route_minutes: number | null };
-type PendingCheckout = { mission_id: number; gateway_ref: string; amount_bdt: number; method: string;
-                         provider: string; suggested_trx_id?: string; checkout_url?: string };
-type BoardData = {
-  request_id: number; status: string; blood_group: string; bags_needed: number; urgency: string;
-  needed_by: string; created_at: string; hospital: string; slip_status: string; approved_at: string | null;
-  alerted: number; seen: number; declined: number; accepted: number; backup: number;
-  escalated_at: string | null; approval_minutes: number;
-  rounds: number; max_rounds: number; radius_km: number; wave_minutes: number; last_wave_at: string | null;
-  donors: Donor[];
-  community: string | null;
-  community_verified: boolean;
+type PendingCheckout = {
+  mission_id: number;
+  gateway_ref: string;
+  amount_bdt: number;
+  method: string;
+  provider: string;
+  suggested_trx_id?: string;
+  checkout_url?: string;
 };
 
 type Step = { title: string; text: string; state: "done" | "now" | "todo" };
 
-function steps(d: BoardData): Step[] {
+function steps(d: TrackBoardData, tx: (en: string, bn: string) => string): Step[] {
   const approved = d.slip_status === "verified";
+  const fromStock = Boolean(d.fulfilled_from_stock_at);
   const found = d.accepted > 0;
-  const enough = d.status === "filled";
-  const searchText = !approved
-    ? "Starts as soon as the hospital approves."
-    : d.alerted === 0
-      ? `No eligible donor within ${d.radius_km} km yet. Searching wider every ${d.wave_minutes} minutes.`
-      : `${d.alerted} donor${d.alerted === 1 ? "" : "s"} alerted, up to ${d.radius_km} km away. ${d.seen} ha${d.seen === 1 ? "s" : "ve"} seen it.`;
+  const enough = d.status === "filled" || fromStock;
+  const searchText = fromStock
+    ? tx("Hospital shelf stock fulfilled this request immediately.", "হাসপাতালের শেলফ স্টক থেকেই এই আবেদন সঙ্গে সঙ্গে পূরণ হয়েছে।")
+    : !approved
+      ? tx("Starts as soon as the hospital approves.", "হাসপাতাল অনুমোদন করলেই শুরু হবে।")
+      : d.alerted === 0
+        ? tx(
+            `No eligible donor within ${d.radius_km} km yet. Searching wider every ${d.wave_minutes} minutes.`,
+            `${d.radius_km} কিমি ভেতরে এখনো উপযুক্ত ডোনার পাওয়া যায়নি। প্রতি ${d.wave_minutes} মিনিটে আরও দূরে খোঁজা হচ্ছে।`,
+          )
+        : tx(
+            `${d.alerted} donor${d.alerted === 1 ? "" : "s"} alerted, up to ${d.radius_km} km away. ${d.seen} ha${d.seen === 1 ? "s" : "ve"} seen it.`,
+            `${d.radius_km} কিমি পর্যন্ত ${d.alerted} জন ডোনারকে জানানো হয়েছে। ${d.seen} জন দেখেছেন।`,
+          );
   return [
-    { title: "Request sent", text: `${when(d.created_at)} · ${d.hospital}`, state: "done" },
     {
-      title: approved ? "Approved by the hospital" : "Waiting for the hospital to approve",
-      text: approved
-        ? `Approved ${when(d.approved_at)}. The slip is genuine.`
-        : d.escalated_at
-          ? "This is taking longer than usual, so the BloodRide team has been alerted and is contacting the blood bank. You can also ask at the blood-bank desk to approve it on BloodRide."
-          : `The blood bank checks your slip, usually within ${d.approval_minutes} minutes.`,
-      state: approved ? "done" : "now",
+      title: tx("Request sent", "আবেদন পাঠানো হয়েছে"),
+      text: `${when(d.created_at)} - ${d.hospital}`,
+      state: "done",
     },
-    { title: "Finding donors near the hospital", text: searchText, state: !approved ? "todo" : found ? "done" : "now" },
     {
-      title: enough ? "Donor found" : found ? `${d.accepted} of ${d.bags_needed} donors found` : "A donor says yes",
-      text: found ? "Message them below. No phone number is ever shown." : "The message box opens as soon as a donor says yes.",
+      title: approved
+        ? tx("Approved by the hospital", "হাসপাতাল অনুমোদন করেছে")
+        : tx("Waiting for the hospital to approve", "হাসপাতালের অনুমোদনের অপেক্ষায়"),
+      text: approved
+        ? tx(`Approved ${when(d.approved_at)}. The slip is verified.`, `${when(d.approved_at)} অনুমোদিত। স্লিপ যাচাই করা হয়েছে।`)
+        : d.escalated_at
+          ? tx(
+              "Taking longer than usual. The BloodRide Ops team has been alerted and is contacting the blood bank.",
+              "স্বাভাবিকের চেয়ে বেশি সময় লাগছে। BloodRide অপস টিমকে জানানো হয়েছে, তারা ব্লাড ব্যাংকের সঙ্গে কথা বলছেন।",
+            )
+          : tx(
+              `The blood bank checks your slip, usually within ${d.approval_minutes} minutes.`,
+              `ব্লাড ব্যাংক সাধারণত ${d.approval_minutes} মিনিটের মধ্যে স্লিপ দেখে নেন।`,
+            ),
+      state: approved || fromStock ? "done" : "now",
+    },
+    {
+      title: fromStock
+        ? tx("Issued from Hospital Stock", "হাসপাতালের স্টক থেকে দেওয়া হয়েছে")
+        : tx("Finding donors near the hospital", "হাসপাতালের কাছে রক্তদাতা খোঁজা হচ্ছে"),
+      text: searchText,
+      state: fromStock ? "done" : !approved ? "todo" : found ? "done" : "now",
+    },
+    {
+      title: enough
+        ? fromStock
+          ? tx("Shelf units ready", "শেলফের ইউনিট প্রস্তুত")
+          : tx("Donor found", "রক্তদাতা পাওয়া গেছে")
+        : found
+          ? tx(`${d.accepted} of ${d.bags_needed} donors found`, `${d.bags_needed} জনের মধ্যে ${d.accepted} জন পাওয়া গেছে`)
+          : tx("A donor says yes", "একজন রক্তদাতা রাজি হয়েছেন"),
+      text: fromStock
+        ? tx("Collect from the hospital blood bank counter.", "হাসপাতালের ব্লাড ব্যাংক কাউন্টার থেকে নিন।")
+        : found
+          ? tx("Message them below. No phone number is ever shown.", "নিচে বার্তা পাঠান। ফোন নম্বর কখনো দেখানো হয় না।")
+          : tx("The message box opens as soon as a donor says yes.", "কোনো রক্তদাতা রাজি হলেই বার্তার ঘর খুলে যাবে।"),
       state: enough ? "done" : found ? "now" : "todo",
     },
   ];
@@ -60,7 +92,8 @@ function steps(d: BoardData): Step[] {
 
 export default function Board() {
   const { token } = useParams<{ token: string }>();
-  const [data, setData] = useState<BoardData | null>(null);
+  const { lang, tx } = useLang();
+  const [data, setData] = useState<TrackBoardData | null>(null);
   const [live, setLive] = useState(false);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
@@ -68,21 +101,30 @@ export default function Board() {
   const [payBusy, setPayBusy] = useState(false);
   const [payMsg, setPayMsg] = useState("");
 
-  async function startPay(mission_id: number, method: "bkash" | "card" | "charity_fund") {
-    setPayBusy(true); setPayMsg("");
+  async function startPay(mission_id: number, method: "bkash" | "nagad" | "card" | "charity_fund") {
+    setPayBusy(true);
+    setPayMsg("");
     try {
-      const res = await post<PendingCheckout & { status?: string; fund?: string }>(`/api/track/${token}/pay`, { mission_id, method });
+      const res = await post<PendingCheckout & { status?: string; fund?: string }>(
+        `/api/track/${token}/pay`,
+        { mission_id, method },
+      );
       if (res.status === "paid") {
-        setPayMsg(`Covered by ${res.fund ?? "campus charity fund"} (Tk ${res.amount_bdt}).`);
+        setPayMsg(
+          tx(
+            `Covered by ${res.fund ?? "campus charity fund"} (Tk ${res.amount_bdt}).`,
+            `${res.fund ?? "ক্যাম্পাস চ্যারিটি ফান্ড"} থেকে দেওয়া হয়েছে (Tk ${res.amount_bdt})।`,
+          ),
+        );
         setCheckout(null);
-        setData(await get<BoardData>(`/api/track/${token}`));
+        setData(await get<TrackBoardData>(`/api/track/${token}`));
       } else if (res.checkout_url && !res.suggested_trx_id) {
         window.location.assign(res.checkout_url);
       } else {
         setCheckout({ ...res, mission_id });
       }
     } catch (e) {
-      setPayMsg((e as Error).message);
+      setPayMsg(errorText(e, lang));
     } finally {
       setPayBusy(false);
     }
@@ -90,18 +132,23 @@ export default function Board() {
 
   async function confirmSandbox(status: "paid" | "failed") {
     if (!checkout) return;
-    setPayBusy(true); setPayMsg("");
+    setPayBusy(true);
+    setPayMsg("");
     try {
       await post("/api/payments/webhook", {
         gateway_ref: checkout.gateway_ref,
         trx_id: checkout.suggested_trx_id ?? `SBX${Date.now()}`,
         status,
       });
-      setPayMsg(status === "paid" ? `Payment confirmed (Tk ${checkout.amount_bdt}).` : "Payment marked failed. You can try again.");
+      setPayMsg(
+        status === "paid"
+          ? tx(`Payment confirmed (Tk ${checkout.amount_bdt}).`, `পেমেন্ট নিশ্চিত হয়েছে (Tk ${checkout.amount_bdt})।`)
+          : tx("Payment marked failed. You can try again.", "পেমেন্ট ব্যর্থ হিসাবে চিহ্নিত। আবার চেষ্টা করতে পারেন।"),
+      );
       setCheckout(null);
-      setData(await get<BoardData>(`/api/track/${token}`));
+      setData(await get<TrackBoardData>(`/api/track/${token}`));
     } catch (e) {
-      setPayMsg((e as Error).message);
+      setPayMsg(errorText(e, lang));
     } finally {
       setPayBusy(false);
     }
@@ -113,28 +160,33 @@ export default function Board() {
     es.onmessage = (e) => { setData(JSON.parse(e.data)); setLive(true); };
     es.onerror = () => {
       setLive(false);
-      if (!poll) poll = setInterval(() => get<BoardData>(`/api/track/${token}`).then(setData).catch(() => {}), 5000);
+      if (!poll) poll = setInterval(() => get<TrackBoardData>(`/api/track/${token}`).then(setData).catch(() => {}), 5000);
     };
     es.onopen = () => { if (poll) { clearInterval(poll); poll = undefined; } };
-    get<BoardData>(`/api/track/${token}`).then(setData).catch((e) => setError(e.message));
-    // the search widens on a timer on the server; refresh now and then so the wording stays current
-    const tick = setInterval(() => get<BoardData>(`/api/track/${token}`).then(setData).catch(() => {}), 30_000);
+    get<TrackBoardData>(`/api/track/${token}`).then(setData).catch((e) => setError(errorText(e, lang)));
+    const tick = setInterval(() => get<TrackBoardData>(`/api/track/${token}`).then(setData).catch(() => {}), 30_000);
     return () => { es.close(); clearInterval(tick); if (poll) clearInterval(poll); };
-  }, [token]);
+  }, [token, lang]);
 
   if (error) {
     return (
       <main className="container narrow">
-        <h1>Request not found</h1>
+        <h1>{tx("Request not found", "আবেদনটি পাওয়া যায়নি")}</h1>
         <p className="error">{error}</p>
       </main>
     );
   }
-  if (!data) return <main className="container narrow"><p className="muted">Loading your request…</p></main>;
+  if (!data) {
+    return (
+      <main className="container narrow">
+        <p className="muted">{tx("Loading your request...", "আপনার আবেদন লোড হচ্ছে...")}</p>
+      </main>
+    );
+  }
 
   const cancelled = data.status === "cancelled";
   const rejected = data.slip_status === "rejected";
-  const searchOver = data.slip_status === "verified" && data.accepted === 0 && data.rounds >= data.max_rounds;
+  const searchOver = data.slip_status === "verified" && data.accepted === 0 && data.rounds >= data.max_rounds && !data.fulfilled_from_stock_at;
 
   async function copyLink() {
     await navigator.clipboard.writeText(window.location.href);
@@ -143,59 +195,115 @@ export default function Board() {
 
   return (
     <main className="container narrow">
-      <div className="spread">
-        <p className="label" style={{ margin: 0 }}>Your request</p>
-        <span className={`tag ${live ? "green live" : "amber"}`}><span className="dot" />{live ? "Live" : "Reconnecting"}</span>
-      </div>
-
-      <div className="row" style={{ marginTop: 14, alignItems: "center" }}>
-        <div className="group-badge">{data.blood_group}</div>
-        <div>
-          <h1 style={{ fontSize: "clamp(1.8rem, 5vw, 2.6rem)" }}>{data.bags_needed} bag{data.bags_needed > 1 ? "s" : ""} needed</h1>
-          <p className="muted" style={{ fontWeight: 600 }}>{data.hospital} · by {when(data.needed_by)}</p>
+      <section className="dark-card">
+        <div className="spread" style={{ alignItems: "flex-start" }}>
+          <div className="row" style={{ alignItems: "center", gap: 16 }}>
+            <div className="group-badge">{data.blood_group}</div>
+            <div>
+              <h1 style={{ fontSize: "clamp(1.6rem, 4.2vw, 2.2rem)" }}>
+                {lang === "bn" ? (
+                  <>
+                    <span className="tabular">{data.bags_needed}</span> ব্যাগ রক্ত প্রয়োজন
+                  </>
+                ) : (
+                  <>
+                    <span className="tabular">{data.bags_needed}</span> bag{data.bags_needed > 1 ? "s" : ""} needed
+                  </>
+                )}
+              </h1>
+              <p className="muted" style={{ fontWeight: 500, marginTop: 4 }}>
+                {data.hospital} - {tx("by", "সময়")} {when(data.needed_by)}
+              </p>
+            </div>
+          </div>
+          <span className={`pill-badge ${live ? "emerald" : "ochre"}`}>
+            <span className="dot" />{live ? tx("Live", "লাইভ") : tx("Reconnecting", "আবার যুক্ত হচ্ছে")}
+          </span>
         </div>
-      </div>
+
+        <div className="row" style={{ gap: 8, marginTop: 16 }}>
+          <span className="pill-badge">{componentLabelLang(data.component, lang)}</span>
+          <span className="pill-badge">{requestModeLabelLang(data.request_mode, lang)}</span>
+          {data.community && (
+            <span className={`pill-badge ${data.community_verified ? "emerald" : ""}`}>
+              {data.community}{data.community_verified ? " (Round 0)" : ""}
+            </span>
+          )}
+        </div>
+      </section>
+
+      {data.fulfilled_from_stock_at && (
+        <div className="banner emerald" style={{ marginTop: 16 }}>
+          <span>
+            <b>{tx("Fulfilled from Hospital Stock", "হাসপাতালের স্টক থেকে পূরণ হয়েছে")}</b>
+            <span className="small" style={{ display: "block" }}>
+              {tx(
+                `Issued at ${when(data.fulfilled_from_stock_at)}. Please coordinate pickup at the blood bank desk.`,
+                `${when(data.fulfilled_from_stock_at)} ইস্যু করা হয়েছে। ব্লাড ব্যাংক ডেস্ক থেকে সংগ্রহ করুন।`,
+              )}
+            </span>
+          </span>
+          <span className="pill-badge emerald">{tx("Shelf stock", "শেলফ স্টক")}</span>
+        </div>
+      )}
 
       {rejected || cancelled ? (
-        <div className="notice" style={{ marginTop: 24 }}>
-          <b>The hospital did not approve this request.</b> If this is a mistake, ask the blood bank desk for a new slip and send the request again.
+        <div className="notice" style={{ marginTop: 20 }}>
+          <b>{tx("The hospital did not approve this request.", "হাসপাতাল এই আবেদনটি অনুমোদন করেনি।")}</b>{" "}
+          {tx(
+            "If this is a mistake, ask the blood bank desk for a new slip and send the request again.",
+            "ভুল হয়ে থাকলে ব্লাড ব্যাংক ডেস্ক থেকে নতুন স্লিপ নিয়ে আবার আবেদন পাঠান।",
+          )}
         </div>
       ) : (
         <>
-          <ol className="timeline card" style={{ marginTop: 24, padding: "24px 24px 4px" }} aria-live="polite">
-            {steps(data).map((s, i) => (
+          <ol className="timeline card" style={{ marginTop: 20, padding: "24px 24px 4px" }} aria-live="polite">
+            {steps(data, tx).map((s, i) => (
               <li key={s.title} className={s.state}>
-                <span className="mark">{s.state === "done" ? "✓" : i + 1}</span>
+                <span className="mark tabular">{s.state === "done" ? "✓" : i + 1}</span>
                 <b>{s.title}</b>
                 <span className="small">{s.text}</span>
               </li>
             ))}
           </ol>
 
-          {data.slip_status === "verified" && (
+          {data.slip_status === "verified" && !data.fulfilled_from_stock_at && (
             <div className="stats" style={{ marginTop: 20 }}>
-              <div><b>{data.alerted}</b><span>Alerted</span></div>
-              <div><b>{data.seen}</b><span>Seen</span></div>
-              <div><b>{data.declined}</b><span>Can’t</span></div>
-              <div className={data.accepted ? "hit" : ""}><b>{data.accepted}</b><span>Yes</span></div>
+              <div><b>{data.alerted}</b><span>{tx("Alerted", "অ্যালার্ট")}</span></div>
+              <div><b>{data.seen}</b><span>{tx("Seen", "দেখেছেন")}</span></div>
+              <div><b>{data.declined}</b><span>{tx("Can’t", "পারছেন না")}</span></div>
+              <div className={data.accepted ? "hit" : ""}><b>{data.accepted}</b><span>{tx("Yes", "রাজি")}</span></div>
             </div>
           )}
-          {data.backup > 0 && <p className="small" style={{ marginTop: 8 }}>{data.backup} more on the backup list, in case a donor can’t make it.</p>}
+          {data.backup > 0 && (
+            <p className="small tabular" style={{ marginTop: 8 }}>
+              {tx(
+                `${data.backup} more on the backup list, in case a donor can’t make it.`,
+                `কোনো রক্তদাতা না আসতে পারলে ব্যাকআপ তালিকায় আরও ${data.backup} জন রয়েছেন।`,
+              )}
+            </p>
+          )}
 
           {data.donors.length > 0 && (
-            <section className="card accent" style={{ marginTop: 20 }}>
-              <p className="label">Your donor{data.donors.length > 1 ? "s" : ""}</p>
-              <ul className="list">
-                {data.donors.map((d, i) => (
-                  <li key={i}>
+            <section className="dark-card" style={{ marginTop: 20 }}>
+              <h2 style={{ marginBottom: 14 }}>
+                {data.donors.length > 1 ? tx("Your donors", "আপনার রক্তদাতারা") : tx("Your donor", "আপনার রক্তদাতা")}
+              </h2>
+              <ul className="divider-list">
+                {data.donors.map((d) => (
+                  <li key={d.mission_id} className="spread">
                     <span>
                       <b style={{ fontSize: "1.1rem" }}>{d.donor}</b>
-                      <span className="small" style={{ display: "block" }}>
-                        {d.distance_km} km from the hospital
-                        {d.rider ? ` · rider ${d.rider} (${d.rider_plate}) is bringing them` : " · waiting for a rider"}
+                      <span className="small tabular" style={{ display: "block" }}>
+                        {tx(`${d.distance_km} km from the hospital`, `হাসপাতাল থেকে ${d.distance_km} কিমি`)}
+                        {d.rider
+                          ? tx(` - rider ${d.rider} (${d.rider_plate}) is bringing them`, ` - রাইডার ${d.rider} (${d.rider_plate}) নিয়ে আসছেন`)
+                          : d.travel_mode === "self"
+                            ? tx(" - travelling independently", " - নিজেই আসছেন")
+                            : tx(" - waiting for a rider", " - রাইডারের অপেক্ষায়")}
                       </span>
                     </span>
-                    <span className="small">No number is ever shown. Use the message box below.</span>
+                    <span className="pill-badge">{enumLabel("mission", d.mission_status, lang)}</span>
                   </li>
                 ))}
               </ul>
@@ -204,43 +312,70 @@ export default function Board() {
 
           {data.donors.some((d) => d.travel_mode === "escorted" || d.rider) && (
             <section className="card stack" style={{ marginTop: 20 }}>
-              <p className="label">Ride fare</p>
-              <p className="small">Blood is always free. The family pays only the fixed rider escort fare, or a campus charity fund covers it.</p>
-              {data.donors.filter((d) => d.travel_mode === "escorted" || d.rider).map((d) => (
-                <div key={d.mission_id} className="stack" style={{ paddingTop: 8, borderTop: "1px solid var(--gray)" }}>
-                  <div className="spread">
-                    <span>
-                      <b>Tk {d.fare_bdt}</b>
-                      <span className="small" style={{ display: "block" }}>
-                        Escort for {d.donor}
-                        {d.trx_id ? ` · Ref ${d.trx_id}` : ""}
-                      </span>
-                    </span>
-                    {d.payment_status === "paid" || d.fare_payer === "charity_fund" ? (
-                      <span className="tag green">
-                        {d.fare_payer === "charity_fund" ? "Covered by charity fund" : `Paid (${d.payment_method ?? "online"})`}
-                      </span>
-                    ) : (
-                      <span className="tag amber">Unpaid</span>
-                    )}
-                  </div>
-                  {d.payment_status !== "paid" && d.fare_payer !== "charity_fund" && (
-                    <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-                      <button className="btn red sm" disabled={payBusy} onClick={() => startPay(d.mission_id, "bkash")}>Pay with bKash</button>
-                      <button className="btn ghost sm" disabled={payBusy} onClick={() => startPay(d.mission_id, "card")}>Pay with Card</button>
-                      <button className="btn ghost sm" disabled={payBusy} onClick={() => startPay(d.mission_id, "charity_fund")}>Use campus charity fund</button>
-                    </div>
+              <div>
+                <h2>{tx("Ride fare", "রাইডের ভাড়া")}</h2>
+                <p className="small" style={{ marginTop: 4 }}>
+                  {tx(
+                    "Blood is always free. The family pays only the fixed rider escort fare, or a campus charity fund covers it.",
+                    "রক্ত সবসময় বিনামূল্যে। পরিবার শুধু নির্দিষ্ট রাইডার ভাড়া দেয়, অথবা ক্যাম্পাস চ্যারিটি ফান্ড সেটি বহন করে।",
                   )}
-                </div>
-              ))}
+                </p>
+              </div>
+              <ul className="divider-list">
+                {data.donors.filter((d) => d.travel_mode === "escorted" || d.rider).map((d) => (
+                  <li key={d.mission_id} className="stack">
+                    <div className="spread">
+                      <span>
+                        <b className="tabular">Tk {d.fare_bdt}</b>
+                        <span className="small" style={{ display: "block" }}>
+                          {tx(`Escort for ${d.donor}`, `${d.donor}-এর জন্য রাইড`)}
+                          {d.trx_id ? ` - Ref ${d.trx_id}` : ""}
+                        </span>
+                      </span>
+                      {d.payment_status === "paid" || d.fare_payer === "charity_fund" ? (
+                        <span className="pill-badge emerald">
+                          {d.fare_payer === "charity_fund"
+                            ? tx("Covered by charity fund", "চ্যারিটি ফান্ড বহন করেছে")
+                            : tx(`Paid (${d.payment_method ?? "online"})`, `পরিশোধিত (${d.payment_method ?? "অনলাইন"})`)}
+                        </span>
+                      ) : (
+                        <span className="pill-badge ochre">{tx("Unpaid", "বকেয়া")}</span>
+                      )}
+                    </div>
+                    {d.payment_status !== "paid" && d.fare_payer !== "charity_fund" && (
+                      <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+                        <button type="button" className="btn red sm" disabled={payBusy} onClick={() => startPay(d.mission_id, "bkash")}>
+                          {tx("Pay with bKash", "বিকাশে পেমেন্ট")}
+                        </button>
+                        <button type="button" className="btn ghost sm" disabled={payBusy} onClick={() => startPay(d.mission_id, "nagad")}>
+                          {tx("Pay with Nagad", "নগদে পেমেন্ট")}
+                        </button>
+                        <button type="button" className="btn ghost sm" disabled={payBusy} onClick={() => startPay(d.mission_id, "card")}>
+                          {tx("Pay with Card", "কার্ডে পেমেন্ট")}
+                        </button>
+                        <button type="button" className="btn ghost sm" disabled={payBusy} onClick={() => startPay(d.mission_id, "charity_fund")}>
+                          {tx("Campus Charity Fund", "ক্যাম্পাস চ্যারিটি ফান্ড")}
+                        </button>
+                      </div>
+                    )}
+                  </li>
+                ))}
+              </ul>
               {checkout && (
-                <div className="card soft stack">
-                  <b>Simulated {checkout.method.toUpperCase()} checkout · Tk {checkout.amount_bdt}</b>
-                  <span className="small">Ref: {checkout.gateway_ref} · Provider: {checkout.provider} (set live keys in .env to switch to real money)</span>
+                <div className="stack" style={{ paddingTop: 14, borderTop: "var(--hairline)", gap: 8 }}>
+                  <b className="tabular">
+                    {tx(
+                      `Simulated ${checkout.method.toUpperCase()} checkout - Tk ${checkout.amount_bdt}`,
+                      `সিমুলেটেড ${checkout.method.toUpperCase()} চেকআউট - Tk ${checkout.amount_bdt}`,
+                    )}
+                  </b>
+                  <span className="small tabular">
+                    {tx("Ref", "রেফ")}: {checkout.gateway_ref} - {tx("Provider", "প্রোভাইডার")}: {checkout.provider}
+                  </span>
                   <div className="row" style={{ gap: 8 }}>
-                    <button className="btn sm" disabled={payBusy} onClick={() => confirmSandbox("paid")}>Confirm payment</button>
-                    <button className="btn ghost sm" disabled={payBusy} onClick={() => confirmSandbox("failed")}>Simulate failure</button>
-                    <button className="btn ghost sm" disabled={payBusy} onClick={() => setCheckout(null)}>Cancel</button>
+                    <button type="button" className="btn sm" disabled={payBusy} onClick={() => confirmSandbox("paid")}>{tx("Confirm payment", "পেমেন্ট নিশ্চিত করুন")}</button>
+                    <button type="button" className="btn ghost sm" disabled={payBusy} onClick={() => confirmSandbox("failed")}>{tx("Simulate failure", "ব্যর্থতা সিমুলেট করুন")}</button>
+                    <button type="button" className="btn ghost sm" disabled={payBusy} onClick={() => setCheckout(null)}>{tx("Cancel", "বাতিল")}</button>
                   </div>
                 </div>
               )}
@@ -252,44 +387,82 @@ export default function Board() {
             const withRider = data.donors.find((d) => d.rider);
             if (!withRider) return null;
             return (
-              <>
-                <p className="small" style={{ marginTop: 14 }}>
-                  {withRider.rider_lat
-                    ? `Your rider was seen at ${new Date(String(withRider.rider_seen_at)).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}.`
-                    : "Your rider is on the way. The dot appears when their phone reports a position."}
-                </p>
-                {withRider.route_minutes ? (
-                  <p className="small" style={{ marginTop: 6, fontWeight: 600 }}>
-                    About {withRider.route_minutes} {withRider.route_minutes === 1 ? "minute" : "minutes"} by road. The line is
-                    the route your rider will take.
-                  </p>
-                ) : null}
+              <section className="stack" style={{ marginTop: 20 }}>
+                <div className="spread">
+                  <div>
+                    <h2>{tx("Live rider route", "রাইডারের লাইভ রুট")}</h2>
+                    <p className="small" style={{ marginTop: 4 }}>
+                      {withRider.rider_lat
+                        ? tx(
+                            `Your rider was seen at ${new Date(String(withRider.rider_seen_at)).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}.`,
+                            `আপনার রাইডারকে ${new Date(String(withRider.rider_seen_at)).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}-এ দেখা গেছে।`,
+                          )
+                        : tx(
+                            "Your rider is on the way. The dot appears when their phone reports a position.",
+                            "আপনার রাইডার পথে আছেন। ফোন থেকে লোকেশন এলে সবুজ বিন্দুটি দেখা যাবে।",
+                          )}
+                    </p>
+                  </div>
+                  {withRider.route_minutes ? (
+                    <span className="pill-badge tabular">
+                      {tx(
+                        `About ${withRider.route_minutes} ${withRider.route_minutes === 1 ? "minute" : "minutes"} by road`,
+                        `সড়কপথে প্রায় ${withRider.route_minutes} মিনিট`,
+                      )}
+                    </span>
+                  ) : null}
+                </div>
                 <Map
                   riderLat={withRider.rider_lat != null ? Number(withRider.rider_lat) : null}
                   riderLng={withRider.rider_lng != null ? Number(withRider.rider_lng) : null}
                   hospitalLat={Number(withRider.hospital_lat)}
                   hospitalLng={Number(withRider.hospital_lng)}
+                  hospitalName={data.hospital}
+                  bloodGroup={data.blood_group}
+                  routeMinutes={withRider.route_minutes}
                   route={withRider.route}
-                  label="Your rider"
+                  label={tx("Your rider", "আপনার রাইডার")}
                 />
-              </>
+                {!withRider.route && (
+                  <p className="small">
+                    {tx(
+                      "Route line is hidden near the donor’s home for privacy.",
+                      "গোপনীয়তার জন্য ডোনারের বাসার কাছাকাছি রুট লাইন দেখানো হয় না।",
+                    )}
+                  </p>
+                )}
+              </section>
             );
           })()}
 
           {searchOver && (
             <div className="notice warn" style={{ marginTop: 20 }}>
-              <b>No donor has said yes yet.</b> Alerts stay open, and anyone who accepts will appear here. Meanwhile, ask the hospital’s blood bank desk, and contact volunteer groups such as Sandhani or Badhan.
+              <b>{tx("No donor has said yes yet.", "এখনো কোনো রক্তদাতা রাজি হননি।")}</b>{" "}
+              {tx(
+                "Alerts stay open, and anyone who accepts will appear here. Meanwhile, ask the hospital’s blood bank desk, and contact volunteer groups such as Sandhani or Badhan.",
+                "অ্যালার্ট খোলা আছে, কেউ রাজি হলে এখানেই দেখা যাবে। এর মধ্যে হাসপাতালের ব্লাড ব্যাংক ডেস্কে খোঁজ নিন, আর সন্ধানী বা বাঁধনের মতো স্বেচ্ছাসেবী সংগঠনের সঙ্গে যোগাযোগ করুন।",
+              )}
             </div>
           )}
 
-          {data.donors.length > 0 && <Thread token={token} />}
+          {data.donors.length > 0 && (
+            <Thread
+              token={token}
+              closed={cancelled || rejected}
+              donors={data.donors.map((d) => ({ mission_id: d.mission_id, donor: d.donor }))}
+            />
+          )}
         </>
       )}
 
-      <div className="card soft" style={{ marginTop: 20 }}>
+      <div className="card" style={{ marginTop: 20 }}>
         <div className="spread">
-          <span className="small" style={{ maxWidth: 380 }}>Keep this private link. Anyone with it can see this request’s progress.</span>
-          <button className="btn ghost sm" onClick={copyLink}>{copied ? "Link copied" : "Copy link"}</button>
+          <span className="small" style={{ maxWidth: 380 }}>
+            {tx("Keep this private link. Anyone with it can see this request’s progress.", "এই ব্যক্তিগত লিংকটি গোপন রাখুন। যার হাতে এটা থাকবে, সে এই আবেদনের অগ্রগতি দেখতে পাবে।")}
+          </span>
+          <button type="button" className="btn ghost sm" onClick={copyLink}>
+            {copied ? tx("Link copied", "লিংক কপি হয়েছে") : tx("Copy link", "লিংক কপি করুন")}
+          </button>
         </div>
       </div>
     </main>
