@@ -41,18 +41,18 @@ They sign up once (about 2 minutes), and nothing is ever asked twice.
 
 | # | What happens | Donor's effort | Built? |
 |---|---|---|---|
-| 1 | **Once:** the donor signs up (blood group, area, last donation), answers the health questions, joins communities | 2 min, once | Sign-up yes; health and communities no |
+| 1 | **Once:** the donor signs up (blood group, area, last donation), answers the health questions, joins communities | 2 min, once | Yes |
 | 2 | The family scans the QR poster at the hospital, sends the request with a photo of the doctor's slip. No account needed | None | Yes |
 | 3 | Hospital staff approve or reject. If late (5 / 15 / 60 min by urgency), our team is alerted and chases the blood bank. Never auto-approved | None | Yes |
-| 4 | The system picks donors: right group, allowed to donate, not alerted too often, not in quiet hours. Their community first, then nearby within 5, 10, 20, 35 km | None | Distance yes; community and limits no |
-| 5 | Alert: "AB− needed at Dhaka Medical, 3 km. Approved by the blood bank. From your IUT community." | **Tap Yes** | Yes (browser); app no |
-| 6 | Two quick checks ("Feeling well today? Any medicine this week?") so there's no wasted trip | 2 taps | No |
-| 7 | A rider is matched and picks the donor up. The blood bank is told who's coming | **Ride** | No |
-| 8 | At the counter: show the code, form already filled, no queue | Show phone | No |
+| 4 | The system picks donors: right group, allowed to donate, not alerted too often, not in quiet hours. Their community first, then nearby within 5, 10, 20, 35 km | None | Yes |
+| 5 | Alert: "AB− needed at Dhaka Medical, 3 km. Approved by the blood bank. From your IUT community." | **Tap Yes** | Yes (browser + Android) |
+| 6 | Two quick checks ("Feeling well today? Any medicine this week?") so there's no wasted trip | 2 taps | Yes |
+| 7 | A rider is matched and picks the donor up. The blood bank is told who's coming | **Ride** | Yes |
+| 8 | At the counter: show the code, form already filled, no queue | Show phone | Yes |
 | 9 | The bank's check-up (weight, pressure, haemoglobin), then donation and testing | **Give blood** | Outside the app |
-| 10 | Staff tap the result: **Donated**, **Not today** or **Can't accept** (no reason typed) | None | No |
-| 11 | Rest, snacks, ride home. The 90-day rest starts. Certificate, letter and thank-you arrive in the app | None | 90-day rule yes |
-| 12 | Next day: "How are you feeling?" If unwell, our team calls | 1 tap | No |
+| 10 | Staff tap the result: **Donated**, **Not today** or **Can't accept** (no reason typed) | None | Yes |
+| 11 | Rest, snacks, ride home. The 90-day rest starts. Certificate, letter and thank-you arrive in the app | None | Yes |
+| 12 | Next day: "How are you feeling?" If unwell, our team calls | 1 tap | Yes |
 
 ## Communities (trusted, known people)
 
@@ -170,7 +170,10 @@ Every line below works in a browser and is covered by a test or by `scripts/phas
 - The five reports, and index evidence in `docs/evidence/`
 - Donor page is installable from the browser, alerts open full screen
 - A native Android donor app and a native Android rider app, two installs from one codebase
-- 63 tests, and an end-to-end walk from request to certificate
+- 132 tests across 16 database migrations, and an end-to-end walk from request to certificate
+- Phone OTP verification (sandbox, SSL Wireless, BulkSMSBD), password rotation, `429` rate limiting, security headers, and 5 MB upload validation
+- Minimal 1-hospital / 1-donor / 1-rider pilot mode (`seed_pilot.sh`, `pilot_up.sh`, `PILOT_RUNBOOK.md`)
+- Production Docker + Caddy TLS + Tesseract 5.5.0 stack (`scram-sha-256` Postgres, HTTPS-by-default Android release config)
 
 ## Where things are
 

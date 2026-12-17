@@ -65,13 +65,17 @@ must_not "donor inbox" "$($C -b "$JAR/donor" "$API/api/me/alerts")" phone   # no
 need "donor inbox" "$($C -b "$JAR/donor" "$API/api/me/alerts")" \
      request_id blood_group response sent_at request_status hospital distance_km
 [ -n "$REQ" ] && need "one alert (donor app)" "$($C -b "$JAR/donor" "$API/api/alerts/$REQ")" \
-     mission_status arrival_code rest_minutes_left rider_card hospital_lat hospital_lng rider_lat rider_lng
+     mission_status arrival_code pickup_code dropoff_code component request_mode rest_minutes_left rider_card hospital_lat hospital_lng rider_lat rider_lng
 [ -n "$REQ" ] && must_not "one alert (donor app)" "$($C -b "$JAR/donor" "$API/api/alerts/$REQ")" requester_phone
 
 # ---- rider app
 login rider "$RIDER" sprint2-login
 need "rider home" "$($C -b "$JAR/rider" "$API/api/rider/me")" full_name plate_no on_duty rider_type
-need "rider trips" "$($C -b "$JAR/rider" "$API/api/rider/trips")" active open
+TRIPS_JSON=$($C -b "$JAR/rider" "$API/api/rider/trips")
+need "rider trips" "$TRIPS_JSON" active open
+must_not "rider trips (no pickup_code)" "$TRIPS_JSON" pickup_code
+must_not "rider trips (no dropoff_code)" "$TRIPS_JSON" dropoff_code
+must_not "rider trips (no arrival_code)" "$TRIPS_JSON" arrival_code
 
 # ---- hospital side
 login staff 01500000001 bloodride123

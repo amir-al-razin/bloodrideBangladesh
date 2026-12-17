@@ -9,15 +9,22 @@
 # Each line prints PASS or FAIL, and the exit code is non-zero if anything failed.
 set -uo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-PACKAGE=""; FULL=0
+PACKAGE=""; FULL=0; ALLOW_SKIPS=0
 for arg in "$@"; do
   case "$arg" in
     --full) FULL=1 ;;
+    --allow-skips) ALLOW_SKIPS=1 ;;
     [0-9]*) PACKAGE=$arg ;;
   esac
 done
 FAILED=0
+SKIPPED=0
 RESULTS=""
+
+PYTHON=$(command -v python3 || command -v python || true)
+if [ -n "$PYTHON" ] && ! "$PYTHON" -c "import sys" >/dev/null 2>&1; then
+  PYTHON=$(command -v python || true)
+fi
 
 step() {  # step <label> <command...>
   local label=$1; shift
@@ -33,7 +40,8 @@ $(tail -6 /tmp/preflight.log | sed 's/^/        /')"
 }
 
 skip() { RESULTS="$RESULTS
-  SKIP  $1"; }
+  SKIP  $1"
+  SKIPPED=$((SKIPPED + 1)); }
 
 api_up() { curl -sS --max-time 2 -o /dev/null "http://localhost:8000/api/health" 2>/dev/null; }
 web_up() { curl -sS --max-time 2 -o /dev/null "http://localhost:3000" 2>/dev/null; }
@@ -41,11 +49,11 @@ web_up() { curl -sS --max-time 2 -o /dev/null "http://localhost:3000" 2>/dev/nul
 echo "preflight for $ROOT"
 
 step "migrations have the right shape and the baseline is untouched" \
-     python3 "$ROOT/scripts/check_migrations.py" --files
+     "$PYTHON" "$ROOT/scripts/check_migrations.py" --files
 [ -n "$PACKAGE" ] && step "this diff stays inside package $PACKAGE" \
-     python3 "$ROOT/scripts/check_ownership.py" --package "$PACKAGE" --files-from-git main
+     "$PYTHON" "$ROOT/scripts/check_ownership.py" --package "$PACKAGE" --files-from-git main
 
-step "the 75 rules still hold on a throwaway database" bash "$ROOT/scripts/test.sh" -q
+step "all database and API rules hold on a throwaway database" bash "$ROOT/scripts/test.sh" -q
 
 if [ "$FULL" = "1" ]; then
   if api_up; then
@@ -64,6 +72,10 @@ fi
 
 echo "$RESULTS"
 echo
+if [ "$FAILED" -eq 0 ] && [ "$SKIPPED" -gt 0 ] && [ "$ALLOW_SKIPS" = "0" ]; then
+  echo "PREFLIGHT INCOMPLETE ($SKIPPED skipped). Start the stack first."
+  exit 1
+fi
 if [ "$FAILED" -eq 0 ]; then
   echo "PREFLIGHT PASSED. Paste the last line of this output into the pull request."
   exit 0

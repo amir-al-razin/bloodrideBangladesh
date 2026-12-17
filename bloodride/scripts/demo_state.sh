@@ -81,12 +81,13 @@ ride_to_counter() {  # ride_to_counter <mission_id>: take it, checklist, pickup,
   phone=$(free_rider)
   [ -n "$phone" ] || { echo "  every seeded rider is busy; finish a trip first" >&2; exit 1; }
   login "r$mid" "$phone" "$PASS"
-  local taken
-  taken=$(curl -fsS -b "$JAR/r$mid" -X POST "$API/api/rider/trips/$mid/accept")
+  curl -fsS -b "$JAR/r$mid" -X POST "$API/api/rider/trips/$mid/accept" > /dev/null
   curl -fsS -b "$JAR/r$mid" -X POST "$API/api/rider/trips/$mid/checklist" -H 'Content-Type: application/json' \
     -d '{"helmet":true,"phone_charged":true}' > /dev/null
+  local pcode
+  pcode=$($DB -c "SELECT pickup_code FROM mission WHERE mission_id = $mid")
   curl -fsS -b "$JAR/r$mid" -X POST "$API/api/rider/trips/$mid/pickup" -H 'Content-Type: application/json' \
-    -d "{\"code\":\"$(echo "$taken" | j "['pickup_code']")\"}" > /dev/null
+    -d "{\"code\":\"$pcode\"}" > /dev/null
   curl -fsS -b "$JAR/staff" -X POST "$API/api/staff/missions/$mid/arrival" -H 'Content-Type: application/json' \
     -d "{\"code\":\"$($DB -c "SELECT arrival_code FROM mission WHERE mission_id = $mid")\"}" > /dev/null
   echo "$JAR/r$mid"                      # the caller gets this rider's cookie jar back

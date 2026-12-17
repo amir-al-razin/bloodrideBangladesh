@@ -1,0 +1,59 @@
+# BloodRide in one Caddyfile: TLS, one origin, and no buffered event streams.
+#
+#   SITE_ADDRESS=:80                  local or a bare IP (plain HTTP, for a laptop or a lab machine)
+#   SITE_ADDRESS=bloodride.example.org  a real domain: Caddy gets a certificate by itself
+#
+# Why one origin: the browser talks to this proxy only. /api goes to FastAPI, everything else to
+# Next.js, so there is no CORS in the browser and the session cookie is first-party.
+#
+# Why the SSE block: reverse proxies buffer by default. A buffered Server-Sent Events stream looks
+# like a frozen tracking page, so flush_interval -1 turns buffering off for exactly those two paths.
+
+{
+	admin off
+	# ACME account address. Harmless for :80, required before a real domain goes live.
+	email {$ACME_EMAIL:ops@bloodride.example.org}
+}
+
+{$SITE_ADDRESS::80} {
+	encode zstd gzip
+
+	# a slip photo is at most 5 MB; 6 MB leaves room for the multipart envelope and nothing else
+	request_body {
+		max_size 6MB
+	}
+
+	# 1. live updates: the family tracking board (/events) and the rider's trip stream must arrive
+	#    instantly. The /stream spellings are kept too, so the rule still holds if a path is renamed.
+	@sse path /api/track/*/events /api/rider/trips/*/events /api/track/*/stream /api/rider/trips/stream
+	handle @sse {
+		reverse_proxy api:8000 {
+			flush_interval -1
+		}
+	}
+
+	# 2. the API
+	handle /api/* {
+		reverse_proxy api:8000
+	}
+
+	# 3. the website (Next.js forwards /api too, but the proxy answers first)
+	handle {
+		reverse_proxy web:3000
+	}
+
+	# The API sets these as well; repeating the important ones here means a page served by Next.js
+	# cannot lose them. HSTS is added by Caddy automatically on an HTTPS site.
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy strict-origin-when-cross-origin
+		Permissions-Policy "geolocation=(self), camera=(self), microphone=()"
+		-Server
+	}
+
+	log {
+		output stdout
+		format console
+	}
+}

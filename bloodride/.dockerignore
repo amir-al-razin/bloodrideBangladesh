@@ -1,11 +1,13 @@
-# keep the build context small: the database volume, the app builds and the virtualenv do not belong
-**/node_modules
-**/.next
-**/.venv
-**/__pycache__
-**/build
-**/uploads
-bloodride/mobile
-course
-docs/evidence
+# Keep build contexts small and secret-free.
 .git
+**/__pycache__
+**/.pytest_cache
+backend/.venv
+backend/.env
+backend/uploads
+backend/.vapid
+frontend/node_modules
+frontend/.next
+mobile
+docs
+*.md

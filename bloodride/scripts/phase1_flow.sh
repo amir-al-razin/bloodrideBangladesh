@@ -116,14 +116,17 @@ curl -fsS -c "$JAR/rider" -X POST "$API/api/auth/login" -H 'Content-Type: applic
   -d "{\"phone\":\"$RIDER\",\"password\":\"sprint2-login\"}" > /dev/null
 MISSION=$($DB -c "SELECT mission_id FROM mission WHERE request_id = $RID LIMIT 1")
 TAKEN=$(curl -fsS -b "$JAR/rider" -X POST "$API/api/rider/trips/$MISSION/accept")
-PICKUP=$(echo "$TAKEN" | json "['pickup_code']")
-ok "rider $RIDER accepted, fare Tk $(echo "$TAKEN" | json "['fare_bdt']"), pickup code $PICKUP"
+echo "$TAKEN" | grep -q '"pickup_code"' && die "pickup_code must not be in rider accept response"
+PICKUP=$(curl -fsS -b "$JAR/donor" "$API/api/alerts/$RID" | json "['pickup_code']")
+ok "rider $RIDER accepted, fare Tk $(echo "$TAKEN" | json "['fare_bdt']"), pickup code $PICKUP (from donor)"
+curl -fsS -b "$JAR/rider" -X POST "$API/api/rider/trips/$MISSION/checklist" \
+  -H 'Content-Type: application/json' -d '{"helmet":true,"phone_charged":true}' > /dev/null
 WRONG=$(curl -sS -o /dev/null -w '%{http_code}' -b "$JAR/rider" -X POST "$API/api/rider/trips/$MISSION/pickup" \
   -H 'Content-Type: application/json' -d '{"code":"0000"}')
 [ "$WRONG" = "409" ] && ok "a wrong pickup code was refused (HTTP $WRONG)" || die "a wrong code was accepted"
 curl -fsS -b "$JAR/rider" -X POST "$API/api/rider/trips/$MISSION/pickup" \
-  -H 'Content-Type: application/json' -d "{\"code\":\"$PICKUP\"}" | json "['status']" | grep -qx at_hospital \
-  && ok "the right code moved the mission to at_hospital"
+  -H 'Content-Type: application/json' -d "{\"code\":\"$PICKUP\"}" | json "['status']" | grep -qx picked_up \
+  && ok "the right code moved the mission to picked_up"
 
 step "8. masked contact: the family writes, the donor reads, no number anywhere"
 curl -fsS -X POST "$API/api/track/$TOKEN/messages" -H 'Content-Type: application/json' \
@@ -152,6 +155,8 @@ BAD=$(curl -sS -o /dev/null -w '%{http_code}' -b "$JAR/staff" -X POST "$API/api/
 curl -fsS -b "$JAR/staff" -X POST "$API/api/staff/missions/$MISSION/arrival" \
   -H 'Content-Type: application/json' -d "{\"code\":\"$ARRIVAL\"}" | json "['status']" | grep -qx at_hospital \
   && ok "arrival confirmed, the mission is at the counter"
+$DB -c "SELECT count(*) FROM payout_entry WHERE mission_id = $MISSION AND leg_no = 1" | grep -qv '^0$' \
+  && ok "leg-1 payout_entry recorded" || die "leg-1 payout_entry missing after arrival"
 
 step "11. the lab takes the bag: staff press Donated"
 DONATED=$(curl -fsS -b "$JAR/staff" -X POST "$API/api/staff/missions/$MISSION/outcome" \
@@ -171,6 +176,8 @@ DROP=$($DB -c "SELECT dropoff_code FROM mission WHERE mission_id = $MISSION")
 curl -fsS -b "$JAR/rider" -X POST "$API/api/rider/trips/$MISSION/drop-off" \
   -H 'Content-Type: application/json' -d "{\"code\":\"$DROP\"}" | json "['status']" | grep -qx completed \
   && ok "trip completed"
+$DB -c "SELECT count(*) FROM payout_entry WHERE mission_id = $MISSION AND leg_no = 2" | grep -qv '^0$' \
+  && ok "leg-2 payout_entry recorded" || die "leg-2 payout_entry missing after drop-off"
 
 step "14. the next-day check-in, and the certificate"
 curl -fsS -b "$JAR/donor" -X POST "$API/api/me/check-in/$DONATION" -H 'Content-Type: application/json' \
@@ -192,5 +199,9 @@ d=json.load(sys.stdin)
 for k,v in d.items(): print(f'  {k}: {len(v)} row(s)')
 assert all(isinstance(v, list) for v in d.values())"
 ok "reports answer"
+
+step "16. United Medical College Hospital blood bank stock smoke check"
+UMCH_STOCK=$($DB -c "SELECT count(*) FROM blood_bank_stock s JOIN hospital h USING (hospital_id) WHERE h.name ILIKE '%United Medical College%'")
+[ "${UMCH_STOCK:-0}" -ge 1 ] && ok "UMCH blood_bank_stock present ($UMCH_STOCK rows)" || die "UMCH blood_bank_stock missing"
 
 printf '\n\033[1mThe whole journey ran.\033[0m request %s, mission %s, donation %s\n' "$RID" "$MISSION" "$DONATION"

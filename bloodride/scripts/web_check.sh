@@ -52,10 +52,17 @@ check() {  # check <label> <session> <path> <marker>
 }
 
 # --- the data the checks need ---------------------------------------------------------------
-TOKEN=$($PSQL "SELECT tracking_token FROM blood_request WHERE status = 'filled' ORDER BY request_id DESC LIMIT 1")
-REQUEST=$($PSQL "SELECT request_id FROM blood_request WHERE status = 'filled' ORDER BY request_id DESC LIMIT 1")
-# only a donation that came out of a mission has a certificate (the seeded history does not): run phase1_flow.sh first
+TOKEN=$($PSQL "SELECT tracking_token FROM blood_request WHERE status = 'filled' AND fulfilled_from_stock_at IS NULL ORDER BY request_id DESC LIMIT 1")
 DONATION=$($PSQL "SELECT max(donation_id) FROM v_certificate")
+if [ -z "$TOKEN" ] || [ -z "$DONATION" ]; then
+  echo "  (no filled request or certificate yet; running phase1_flow.sh to seed one)"
+  bash "$ROOT/scripts/phase1_flow.sh" >/dev/null
+  TOKEN=$($PSQL "SELECT tracking_token FROM blood_request WHERE status = 'filled' AND fulfilled_from_stock_at IS NULL ORDER BY request_id DESC LIMIT 1")
+  DONATION=$($PSQL "SELECT max(donation_id) FROM v_certificate")
+fi
+[ -n "$TOKEN" ] || { echo "FAIL: still no filled tracking_token after phase1_flow.sh" >&2; exit 1; }
+[ -n "$DONATION" ] || { echo "FAIL: still no donation_id in v_certificate after phase1_flow.sh" >&2; exit 1; }
+REQUEST=$($PSQL "SELECT request_id FROM blood_request WHERE status = 'filled' AND fulfilled_from_stock_at IS NULL ORDER BY request_id DESC LIMIT 1")
 DONOR_PHONE=$($PSQL "SELECT u.phone FROM donor_alert a JOIN app_user u ON u.user_id = a.donor_id
                       WHERE a.request_id = $REQUEST AND a.response = 'accepted' LIMIT 1")
 # a trip in hand, so the map has something real to draw. One query for the pair: two queries with the
@@ -72,6 +79,7 @@ LIVE_RIDER=${PAIR#*|}
 
 echo "== website: every page, as the person who uses it"
 check "home"                web-home   "/"                        "What do you need"
+check "system flow"         web-home   "/flow"                    "How BloodRide BD works"
 check "request form"        web-home   "/request"                 "Doctor’s slip"
 check "questions"           web-home   "/faq"                     "Is my phone number shown to anyone"
 check "qr posters"          web-home   "/posters"                 "poster"

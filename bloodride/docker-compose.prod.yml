@@ -1,0 +1,117 @@
+# Production stack: PostgreSQL with a real password, the API with live Tesseract OCR, the website,
+# and Caddy in front for TLS and one origin.
+#
+#   cp bloodride/.env.example bloodride/.env.prod      # fill in the real values
+#   docker compose --env-file bloodride/.env.prod -f bloodride/docker-compose.prod.yml up -d --build
+#
+# This file does not replace docker-compose.yml (the local demo) and start.sh. It is the deployment.
+# Differences that matter:
+#   * no POSTGRES_HOST_AUTH_METHOD=trust: the API authenticates with a password over scram-sha-256
+#   * ENVIRONMENT=production: the API refuses to boot with a default SESSION_SECRET or OTP debugging
+#   * Tesseract (eng + ben) is inside the API image, so slips are read for real
+#   * no published database or API port: only the proxy (80/443) is reachable from outside
+
+name: bloodride-prod
+
+services:
+  db:
+    image: postgis/postgis:16-3.4
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-bloodride}
+      POSTGRES_USER: ${POSTGRES_USER:-bloodride}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env.prod}
+      # real password authentication, not trust. initdb args only matter on the first start.
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256 --auth-local=scram-sha-256"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-bloodride} -d ${POSTGRES_DB:-bloodride}"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
+  api:
+    restart: unless-stopped
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    environment:
+      ENVIRONMENT: production
+      DATABASE_URL: postgresql://${POSTGRES_USER:-bloodride}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-bloodride}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-bloodride}
+      # same origin as the proxy: the session cookie is first-party
+      FRONTEND_URL: ${PUBLIC_URL:-http://localhost}
+      CORS_ORIGINS: ${CORS_ORIGINS:-${PUBLIC_URL:-http://localhost}}
+      SESSION_SECRET: ${SESSION_SECRET:?set a random 32+ character SESSION_SECRET}
+      # true is the safe default (HTTPS). Set COOKIE_SECURE=false only for SITE_ADDRESS=:80
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      TRUST_PROXY_HEADERS: "true"
+      # SMS: sandbox by default; ssl_wireless or bulksmsbd for real texts
+      SMS_PROVIDER: ${SMS_PROVIDER:-sandbox}
+      SMS_DEBUG_RETURN_OTP: "false"
+      SSLWIRELESS_API_TOKEN: ${SSLWIRELESS_API_TOKEN:-}
+      SSLWIRELESS_SID: ${SSLWIRELESS_SID:-}
+      BULKSMSBD_API_KEY: ${BULKSMSBD_API_KEY:-}
+      BULKSMSBD_SENDER_ID: ${BULKSMSBD_SENDER_ID:-}
+      OTP_TTL_SECONDS: ${OTP_TTL_SECONDS:-300}
+      OTP_RESEND_SECONDS: ${OTP_RESEND_SECONDS:-60}
+      # push: sandbox (structured log) or fcm (Firebase HTTP v1)
+      PUSH_PROVIDER: ${PUSH_PROVIDER:-sandbox}
+      FCM_PROJECT_ID: ${FCM_PROJECT_ID:-}
+      FCM_SERVICE_ACCOUNT_JSON: ${FCM_SERVICE_ACCOUNT_JSON:-}
+      # payments: sandbox, sslcommerz or bkash
+      PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-sandbox}
+      MIGRATE_SEED: "0"
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-mailto:ops@bloodride.example.org}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-}
+      LINK_SECRET: ${LINK_SECRET:-}
+    volumes:
+      - uploads:/app/backend/uploads
+      - vapid:/app/backend/.vapid
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    restart: unless-stopped
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+      args:
+        API_ORIGIN: http://api:8000
+    environment:
+      NODE_ENV: production
+      API_ORIGIN: http://api:8000
+    depends_on:
+      api:
+        condition: service_started
+
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-:80}
+      ACME_EMAIL: ${ACME_EMAIL:-ops@bloodride.example.org}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      api:
+        condition: service_started
+      web:
+        condition: service_started
+
+volumes:
+  pgdata:
+  uploads:
+  vapid:
+  caddy_data:
+  caddy_config:
