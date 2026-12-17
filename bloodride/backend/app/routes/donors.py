@@ -2,27 +2,18 @@
 elsewhere", who saw my number, alerts, and the alert channels. Owner: the donor builder.
 Everything under /api/me works on the account in the session cookie.
 """
-import base64
-import binascii
-import json
 from datetime import date, datetime
-from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from .. import db, notify
-from ..auth import any_user, donor_user
+from ..auth import donor_user
 
 _DHAKA_TZ = ZoneInfo("Asia/Dhaka")
 
 router = APIRouter(prefix="/api")
-
-
-class PushSubscription(BaseModel):
-    endpoint: str
-    keys: dict
 
 
 class Settings(BaseModel):
@@ -52,19 +43,13 @@ class Location(BaseModel):
     lng: float
 
 
-def _json(data):
-    return json.loads(json.dumps(data, default=str))         # dates and numerics as text
+_json = db.json_safe
 
 
 async def _donor_exists(conn, donor_id: int) -> None:
     cur = await conn.execute("SELECT 1 FROM donor WHERE user_id = %s", (donor_id,))
     if not await cur.fetchone():
         raise HTTPException(404, {"error": "donor_not_found", "message": "Unknown donor"})
-
-
-@router.get("/push/public-key")
-async def push_public_key():
-    return {"public_key": notify.vapid_public_key()}
 
 
 @router.get("/health/questions")
@@ -105,9 +90,7 @@ async def donor_profile(donor_id: int):
                       d.quiet_hours, d.max_km, d.alerts_per_week,
                       hv.verdict AS health_verdict, hv.wait_until AS can_donate_from,
                       (SELECT count(*) FROM referral WHERE inviter_id = d.user_id) AS invites_joined,
-                      EXISTS (SELECT 1 FROM notification_channel n WHERE n.user_id = d.user_id
-                              AND n.channel_type = 'web_push' AND n.is_active)
-                      OR EXISTS (SELECT 1 FROM device_push_token t WHERE t.user_id = d.user_id
+                      EXISTS (SELECT 1 FROM device_push_token t WHERE t.user_id = d.user_id
                               AND t.platform = 'webpush' AND t.is_active) AS web_push,
                       EXISTS (SELECT 1 FROM notification_channel n WHERE n.user_id = d.user_id
                               AND n.channel_type = 'telegram' AND n.is_active) AS telegram
@@ -219,8 +202,7 @@ async def update_settings(body: Settings, user: dict = Depends(donor_user)):
 @router.post("/me/location")
 async def update_location(body: Location, user: dict = Depends(donor_user)):
     """Move the home-area pin (used for the distance search)."""
-    if not (20.5 <= body.lat <= 26.7 and 88.0 <= body.lng <= 92.7):
-        raise HTTPException(422, {"error": "bad_location", "message": "That location is outside Bangladesh"})
+    db.validate_bd_coords(body.lat, body.lng)
     async with db.tx() as conn:
         await conn.execute("UPDATE donor SET home_location = ST_SetSRID(ST_MakePoint(%s, %s), 4326)::geography"
                            " WHERE user_id = %s", (body.lng, body.lat, user["user_id"]))
@@ -230,8 +212,7 @@ async def update_location(body: Location, user: dict = Depends(donor_user)):
 @router.post("/me/current-location")
 async def update_current_location(body: Location, user: dict = Depends(donor_user)):
     """Fresh location asked when the site opens: rounded to ~200 m in DB and valid for 6 hours."""
-    if not (20.5 <= body.lat <= 26.7 and 88.0 <= body.lng <= 92.7):
-        raise HTTPException(422, {"error": "bad_location", "message": "That location is outside Bangladesh"})
+    db.validate_bd_coords(body.lat, body.lng)
     async with db.tx() as conn:
         cur = await conn.execute(
             "CALL update_donor_current_location(%s::int, %s::double precision, %s::double precision, NULL, NULL)",
@@ -297,38 +278,6 @@ async def answer_health(body: HealthAnswers, user: dict = Depends(donor_user)):
                                  (user["user_id"], body.yes))
         row = await cur.fetchone()
     return {"verdict": row["p_verdict"]}
-
-
-def _b64url_decode(raw: str) -> bytes:
-    padding = "=" * (-len(raw) % 4)
-    return base64.urlsafe_b64decode(raw + padding)
-
-
-def _validate_webpush_subscription(sub: PushSubscription) -> None:
-    parsed = urlparse((sub.endpoint or "").strip())
-    if parsed.scheme != "https" or not parsed.netloc or len(sub.endpoint) > 2048:
-        raise HTTPException(422, {"error": "bad_subscription", "message": "Push endpoint must be an https URL"})
-    keys = sub.keys or {}
-    try:
-        p256dh = _b64url_decode(str(keys.get("p256dh") or ""))
-        auth = _b64url_decode(str(keys.get("auth") or ""))
-    except (binascii.Error, ValueError) as exc:
-        raise HTTPException(422, {"error": "bad_subscription", "message": "Invalid web push keys"}) from exc
-    if len(p256dh) != 65 or p256dh[0] != 0x04 or len(auth) != 16:
-        raise HTTPException(422, {"error": "bad_subscription", "message": "Invalid web push key lengths"})
-
-
-@router.post("/me/webpush", status_code=201)
-async def save_push_subscription(sub: PushSubscription, user: dict = Depends(any_user)):
-    """Donors get alerts here; staff get 'new request to approve' here."""
-    _validate_webpush_subscription(sub)
-    donor_id = user["user_id"]
-    async with db.tx() as conn:
-        await conn.execute(
-            """INSERT INTO notification_channel (user_id, channel_type, address)
-               VALUES (%s, 'web_push', %s) ON CONFLICT DO NOTHING""",
-            (donor_id, json.dumps(sub.model_dump(), sort_keys=True)))
-    return {"saved": True}
 
 
 @router.get("/me/telegram")

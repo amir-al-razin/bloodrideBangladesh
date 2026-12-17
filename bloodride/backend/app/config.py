@@ -17,11 +17,14 @@ BASE_DIR = Path(__file__).resolve().parent.parent          # backend/
 load_dotenv(BASE_DIR / ".env")
 
 
-def _flag(name: str, default: bool = False) -> bool:
-    raw = os.getenv(name)
-    if raw is None or not raw.strip():
+def _parse_bool(raw: str | None, default: bool = False) -> bool:
+    if raw is None or not str(raw).strip():
         return default
-    return raw.strip().lower() in ("1", "true", "yes", "on")
+    return str(raw).strip().lower() in ("1", "true", "yes", "on")
+
+
+def _flag(name: str, default: bool = False) -> bool:
+    return _parse_bool(os.getenv(name), default)
 
 
 ENVIRONMENT = os.getenv("ENVIRONMENT", "development").strip().lower()
@@ -165,15 +168,11 @@ WEAK_SESSION_SECRETS = {
 }
 
 
-def _truthy(raw: str | None) -> bool:
-    return (raw or "").strip().lower() in ("1", "true", "yes", "on")
-
-
 # Hosts that are this machine or this compose network. Anything else is a third party.
 _LOCAL_ROUTING_HOSTS = {"localhost", "osrm", "host.docker.internal", "127.0.0.1", "::1", "0.0.0.0"}
 
 
-def _is_external_host(hostname: str | None) -> bool:
+def is_external_host(hostname: str | None) -> bool:
     """True when a hostname is neither this machine nor a private address."""
     if not hostname:
         return True
@@ -218,7 +217,7 @@ def production_config_problems(env: dict | None = None) -> list[str]:
         # "change-this-too-and-make-it-long-enough" is still the tutorial value with padding
         problems.append("SESSION_SECRET is a known default value")
 
-    if _truthy(values.get("SMS_DEBUG_RETURN_OTP")):
+    if _parse_bool(values.get("SMS_DEBUG_RETURN_OTP")):
         problems.append("SMS_DEBUG_RETURN_OTP must be false when ENVIRONMENT=production")
 
     # Telegram link codes are signed with this. A short or default value makes them forgeable.
@@ -258,9 +257,9 @@ def production_config_problems(env: dict | None = None) -> list[str]:
 
     frontend = (values.get("FRONTEND_URL") or "").strip().rstrip("/")
     cookie_secure = values.get("COOKIE_SECURE")
-    secure_on = (_truthy(cookie_secure) if cookie_secure is not None and str(cookie_secure).strip()
+    secure_on = (_parse_bool(cookie_secure) if cookie_secure is not None and str(cookie_secure).strip()
                  else frontend.startswith("https://"))
-    if secure_on and frontend.startswith("http://") and not _truthy(values.get("ALLOW_INSECURE_COOKIE")):
+    if secure_on and frontend.startswith("http://") and not _parse_bool(values.get("ALLOW_INSECURE_COOKIE")):
         problems.append("COOKIE_SECURE=true with an http:// FRONTEND_URL: the browser drops the cookie "
                         "(set ALLOW_INSECURE_COOKIE=1 only for a deliberate plain-HTTP test)")
 
@@ -274,7 +273,7 @@ def production_config_problems(env: dict | None = None) -> list[str]:
         osrm_host = urlparse(osrm_url).hostname
     except ValueError:
         osrm_host = None
-    if _is_external_host(osrm_host) and not _truthy(values.get("OSRM_ALLOW_EXTERNAL")):
+    if is_external_host(osrm_host) and not _parse_bool(values.get("OSRM_ALLOW_EXTERNAL")):
         problems.append("OSRM_URL points at an external host: set OSRM_ALLOW_EXTERNAL=1 to allow it, "
                         "or run a local OSRM")
 

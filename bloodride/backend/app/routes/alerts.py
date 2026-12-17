@@ -108,7 +108,7 @@ async def accept(request_id: int, body: dict | None = None, user: dict = Depends
             if needs_ride and (body or {}).get("pickup_consent"):
                 plat = (body or {}).get("lat")
                 plng = (body or {}).get("lng")
-                if plat is not None and plng is not None and 20.5 <= float(plat) <= 26.7 and 88.0 <= float(plng) <= 92.7:
+                if plat is not None and plng is not None and db.BD_LAT_MIN <= float(plat) <= db.BD_LAT_MAX and db.BD_LNG_MIN <= float(plng) <= db.BD_LNG_MAX:
                     await conn.execute(
                         "CALL share_pickup_location(%s::int, %s::int, %s::double precision, %s::double precision)",
                         (res["p_mission_id"], donor_id, float(plat), float(plng)))
@@ -175,8 +175,7 @@ async def share_location(request_id: int, body: dict, user: dict = Depends(donor
         lat, lng = float(body["lat"]), float(body["lng"])
     except (KeyError, TypeError, ValueError) as exc:
         raise HTTPException(422, {"error": "bad_location", "message": "Latitude and longitude are required"}) from exc
-    if not (20.5 <= lat <= 26.7 and 88.0 <= lng <= 92.7):
-        raise HTTPException(422, {"error": "bad_location", "message": "Location must be inside Bangladesh"})
+    db.validate_bd_coords(lat, lng)
     async with db.tx() as conn:
         cur = await conn.execute(
             "SELECT mission_id FROM mission WHERE request_id = %s AND donor_id = %s AND status IN ('reserved', 'en_route')",

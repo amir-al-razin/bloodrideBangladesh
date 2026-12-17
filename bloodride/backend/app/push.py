@@ -15,17 +15,19 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import binascii
 import json
 import logging
 import time
 from pathlib import Path
+from urllib.parse import urlparse
 
 import httpx
 from fastapi import HTTPException
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding
 
-from . import config, db
+from . import config, db, vapid
 
 log = logging.getLogger("bloodride.push")
 
@@ -128,7 +130,33 @@ async def drain() -> None:
 
 
 def _json(data):
-    return json.loads(json.dumps(data, default=str))
+    return db.json_safe(data)
+
+
+def _b64url_decode(raw: str) -> bytes:
+    padding_str = "=" * (-len(raw) % 4)
+    return base64.urlsafe_b64decode(raw + padding_str)
+
+
+def validate_webpush_subscription(endpoint: str, p256dh: str | None, auth: str | None) -> tuple[str, str, str]:
+    """Validate an RFC 8291 Web Push subscription (https endpoint, 65-byte 0x04 p256dh, 16-byte auth)."""
+    cleaned_endpoint = (endpoint or "").strip()
+    parsed = urlparse(cleaned_endpoint)
+    if parsed.scheme != "https" or not parsed.netloc or len(cleaned_endpoint) > 2048:
+        raise HTTPException(422, {"error": "bad_subscription", "message": "Push endpoint must be an https URL"})
+    p256dh_str = str(p256dh or "").strip()
+    auth_str = str(auth or "").strip()
+    if not p256dh_str or not auth_str:
+        raise HTTPException(422, {"error": "missing_push_keys",
+                                  "message": "The browser subscription needs p256dh and auth keys"})
+    try:
+        p256dh_bytes = _b64url_decode(p256dh_str)
+        auth_bytes = _b64url_decode(auth_str)
+    except (binascii.Error, ValueError) as exc:
+        raise HTTPException(422, {"error": "bad_subscription", "message": "Invalid web push keys"}) from exc
+    if len(p256dh_bytes) != 65 or p256dh_bytes[0] != 0x04 or len(auth_bytes) != 16:
+        raise HTTPException(422, {"error": "bad_subscription", "message": "Invalid web push key lengths"})
+    return cleaned_endpoint, p256dh_str, auth_str
 
 
 # ---------------------------------------------------------------- token registry
@@ -291,9 +319,8 @@ async def _webpush_send(device: dict, title: str, body: str, url: str,
                         data: dict | None = None) -> bool:
     """pywebpush does the encryption and the VAPID signature. It is blocking, so it runs in a
     thread: a slow push service must not hold the event loop."""
-    from . import notify
     payload = {"title": title, "body": body, "url": url, "data": data or {}}
-    sent, status = await asyncio.to_thread(notify._send_push_status, _subscription(device), payload)
+    sent, status = await asyncio.to_thread(vapid.send_status, _subscription(device), payload)
     if not sent and status in (403, 404, 410):
         log.info("[push:webpush] stale subscription (%s), deactivating", status)
         await _deactivate(device["token"])
@@ -403,3 +430,103 @@ async def rider_dispatch(mission_id: int) -> dict:
     except Exception as exc:
         log.warning("[push] rider dispatch %s failed: %s", mission_id, exc)
         return {"provider": provider(), "error": "push_failed"}
+
+
+async def staff_new_request(request_id: int) -> int:
+    """A new request is waiting: notify the staff of that hospital via device_push_token."""
+    try:
+        async with db.pool.connection() as conn:
+            cur = await conn.execute(
+                """SELECT r.blood_group, r.bags_needed, r.urgency, h.name AS hospital, st.user_id
+                     FROM blood_request r
+                     JOIN hospital h USING (hospital_id)
+                     JOIN hospital_staff st ON st.hospital_id = r.hospital_id
+                    WHERE r.request_id = %s""", (request_id,))
+            rows = await cur.fetchall()
+        sent = 0
+        for row in rows:
+            res = await send_to_user(
+                row["user_id"],
+                f"Approve: {row['blood_group']} x{row['bags_needed']} ({row['urgency']})",
+                f"New blood request at {row['hospital']}. Check the slip and approve.",
+                f"{config.PUBLIC_BASE_URL}/staff",
+                data={"request_id": request_id, "type": "staff_new_request"},
+            )
+            sent += int(res.get("sent", 0))
+        log.info("[staff] request %s waiting for approval, %s staff notified", request_id, sent)
+        return sent
+    except Exception as exc:                        # a push never breaks a request
+        log.warning("[staff] request %s notification failed: %s", request_id, exc)
+        return 0
+
+
+async def approval_overdue(request_id: int) -> int:
+    """The hospital hasn't approved in time: remind its staff and alert every BloodRide admin."""
+    try:
+        async with db.pool.connection() as conn:
+            cur = await conn.execute(
+                """SELECT u.user_id, u.account_type, r.blood_group, r.bags_needed, r.urgency, h.name AS hospital
+                     FROM blood_request r
+                     JOIN hospital h USING (hospital_id)
+                     JOIN app_user u ON u.account_type = 'admin'
+                          OR u.user_id IN (SELECT user_id FROM hospital_staff WHERE hospital_id = r.hospital_id)
+                    WHERE r.request_id = %s""", (request_id,))
+            rows = await cur.fetchall()
+        sent = 0
+        for row in rows:
+            if row["account_type"] == "admin":
+                title = f"Overdue: {row['hospital']} hasn't approved {row['blood_group']}"
+                body = "Call the blood bank, confirm the slip, and approve it from the staff page."
+            else:
+                title = f"Still waiting: {row['blood_group']} x{row['bags_needed']} ({row['urgency']})"
+                body = "A family is waiting for your approval. The BloodRide team has been told."
+            res = await send_to_user(
+                row["user_id"],
+                title,
+                body,
+                f"{config.PUBLIC_BASE_URL}/staff",
+                data={"request_id": request_id, "type": "approval_overdue"},
+            )
+            sent += int(res.get("sent", 0))
+        log.info("[escalation] request %s: %s reminders sent", request_id, sent)
+        return sent
+    except Exception as exc:
+        log.warning("[escalation] request %s overdue push failed: %s", request_id, exc)
+        return 0
+
+
+async def standby_ping(request_id: int) -> int:
+    """Zero-PII standby ping when an incoming slip passes automated checks (staff still must approve).
+    Does NOT create donor_alert rows; only tells nearby active donors to keep alerts enabled."""
+    try:
+        async with db.pool.connection() as conn:
+            cur = await conn.execute(
+                """SELECT DISTINCT d.user_id, r.blood_group, r.component, h.name AS hospital
+                     FROM blood_request r
+                     JOIN hospital h USING (hospital_id)
+                     JOIN donor d ON d.blood_group = r.blood_group AND d.is_available
+                      AND (d.next_eligible_date IS NULL OR d.next_eligible_date <= current_date)
+                      AND ST_DWithin(d.home_location, h.location, 8000)
+                     JOIN health_verdict hv ON hv.donor_id = d.user_id AND hv.verdict = 'can_donate'
+                     JOIN device_push_token t ON t.user_id = d.user_id AND t.is_active
+                    WHERE r.request_id = %s
+                    LIMIT 10""",
+                (request_id,),
+            )
+            rows = await cur.fetchall()
+        sent = 0
+        for row in rows:
+            res = await send_to_user(
+                row["user_id"],
+                f"Standby: {row['blood_group']} ({row['component']}) near {row['hospital']}",
+                "A request is awaiting blood-bank sign-off nearby. Keep alerts on if you can help.",
+                f"{config.PUBLIC_BASE_URL}/donor",
+                flavors=("donor",),
+                data={"request_id": request_id, "type": "standby_ping"},
+            )
+            sent += int(res.get("sent", 0))
+        log.info("[standby] request %s: %s zero-PII standby pings sent", request_id, sent)
+        return sent
+    except Exception as exc:
+        log.warning("[standby] request %s ping failed: %s", request_id, exc)
+        return 0

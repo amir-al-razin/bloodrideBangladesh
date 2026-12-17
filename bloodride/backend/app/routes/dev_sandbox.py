@@ -31,9 +31,9 @@ from .. import config, db, escalation, events, push
 from ..auth import current_user
 from ..config import SESSION_COOKIE
 from .auth import _set_session_cookie          # the same cookie the password login sets
-from .requests import drain_background
 
-REPO_ROOT = Path(__file__).resolve().parents[4]     # backend/app/routes -> repository root
+_resolved = Path(__file__).resolve()
+REPO_ROOT = _resolved.parents[4] if len(_resolved.parents) > 4 else _resolved.parents[-1]
 
 # A database with this few donors is a pilot database (1/1/1 UMCH); a demo database has 3,000+.
 # Module level so a test can move the line instead of building a second database.
@@ -74,8 +74,7 @@ router = APIRouter(prefix="/api/dev", dependencies=[Depends(_require_dev_mode)])
 
 
 # ---------------------------------------------------------------- helpers
-def _json(data):
-    return json.loads(json.dumps(data, default=str))
+_json = db.json_safe
 
 
 def _safe_redirect(raw: str | None, fallback: str) -> str:
@@ -364,7 +363,7 @@ async def escalation_tick():
     rules as the loop, so clicking twice in a row changes nothing the second time. The fan-out is
     drained before answering: a demo needs the SMS and the push it just caused, not next tick's."""
     counts = await escalation.run_escalation_tick()
-    await drain_background()
+    await push.drain()
     return counts
 
 

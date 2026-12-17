@@ -4,7 +4,6 @@ One screen for everything that needs a human right now: approvals nobody decided
 rider, trips that stopped moving, donors who said they felt unwell, blocked numbers. Plus the five
 reports the course asks for, each answering a question a doctor or an operator would actually ask.
 """
-import json
 from datetime import date
 
 import psycopg
@@ -33,8 +32,6 @@ _ACK_KINDS = {
 
 
 class CohortBody(BaseModel):
-    action: str | None = None
-    cohort_id: int | None = None
     patient_name: str | None = None
     patient_phone: str | None = None
     patient_uhid: str | None = None
@@ -44,6 +41,29 @@ class CohortBody(BaseModel):
     interval_days: int = Field(default=21)
     next_due_date: date | None = None
     donor_ids: list[int] = Field(default_factory=list)
+
+
+class ContactBody(BaseModel):
+    role: str = ""
+    name: str = ""
+    phone: str = ""
+
+
+class ContributeBody(BaseModel):
+    amount_bdt: int = 0
+    note: str | None = None
+
+
+class SponsorMissionBody(BaseModel):
+    fund_id: int = 0
+
+
+class VerifyRequestBody(BaseModel):
+    approve: bool = True
+
+
+class VoucherBody(BaseModel):
+    max_bdt: int | None = None
 
 
 class AckBody(BaseModel):
@@ -59,8 +79,7 @@ class SponsorFareBody(BaseModel):
     mission_id: int | None = None
 
 
-def _json(data):
-    return json.loads(json.dumps(data, default=str))
+_json = db.json_safe
 
 
 @router.post("/escalation-tick")
@@ -206,11 +225,11 @@ async def contacts(user: dict = Depends(admin_user)):
 
 
 @router.post("/contacts")
-async def add_contact(body: dict, user: dict = Depends(admin_user)):
+async def add_contact(body: ContactBody, user: dict = Depends(admin_user)):
     """Add an on-call phone number to the ops desk list."""
-    role = (body.get("role") or "").strip()
-    name = (body.get("name") or "").strip()
-    phone = (body.get("phone") or "").strip()
+    role = body.role.strip()
+    name = body.name.strip()
+    phone = body.phone.strip()
     if not role or not name or not phone:
         raise HTTPException(422, {"error": "incomplete", "message": "Role, name and number are all needed"})
     async with db.tx() as conn:
@@ -353,13 +372,10 @@ async def charity_funds(user: dict = Depends(admin_user)):
 
 
 @router.post("/funds/{fund_id}/contribute")
-async def contribute_fund(fund_id: int, body: dict, user: dict = Depends(admin_user)):
+async def contribute_fund(fund_id: int, body: ContributeBody, user: dict = Depends(admin_user)):
     """Record a contribution into a campus blood club charity fund."""
-    try:
-        amount = int(body.get("amount_bdt", 0))
-    except (TypeError, ValueError) as exc:
-        raise HTTPException(422, {"error": "bad_amount", "message": "Enter a whole Taka amount"}) from exc
-    note = (body.get("note") or "").strip() or None
+    amount = body.amount_bdt
+    note = (body.note or "").strip() or None
     async with db.tx() as conn:
         try:
             cur = await conn.execute(
@@ -376,12 +392,9 @@ async def contribute_fund(fund_id: int, body: dict, user: dict = Depends(admin_u
 
 
 @router.post("/missions/{mission_id}/sponsor")
-async def sponsor_mission(mission_id: int, body: dict, user: dict = Depends(admin_user)):
+async def sponsor_mission(mission_id: int, body: SponsorMissionBody, user: dict = Depends(admin_user)):
     """Cover a mission's rider fare from a campus charity fund."""
-    try:
-        fund_id = int(body.get("fund_id", 0))
-    except (TypeError, ValueError) as exc:
-        raise HTTPException(422, {"error": "bad_fund", "message": "Choose a charity fund"}) from exc
+    fund_id = body.fund_id
     async with db.tx() as conn:
         try:
             cur = await conn.execute(
@@ -395,9 +408,6 @@ async def sponsor_mission(mission_id: int, body: dict, user: dict = Depends(admi
             if exc.sqlstate == "BR042":
                 raise HTTPException(409, {"error": "already_sponsored",
                                           "message": "This mission fare is already covered"}) from exc
-            if exc.sqlstate == "BR053":
-                raise HTTPException(409, {"error": "fare_help_not_requested",
-                                          "message": "The family did not request fare help for this request"}) from exc
             if exc.sqlstate in ("BR021", "BR003"):
                 raise HTTPException(404, {"error": "not_found", "message": "Mission or fund not found"}) from exc
             raise
@@ -428,8 +438,10 @@ async def sponsor_request_fare(
         if not mrow:
             raise HTTPException(404, {"error": "mission_not_found", "message": "No active mission for this request"})
         if fund_id is None:
+            min_fare = await db.min_charity_fare_bdt(conn)
             fcur = await conn.execute(
-                "SELECT fund_id FROM charity_fund WHERE balance_bdt >= 80 ORDER BY balance_bdt DESC LIMIT 1"
+                "SELECT fund_id FROM charity_fund WHERE balance_bdt >= %s ORDER BY balance_bdt DESC LIMIT 1",
+                (min_fare,),
             )
             frow = await fcur.fetchone()
             if not frow:
@@ -448,9 +460,6 @@ async def sponsor_request_fare(
             if exc.sqlstate == "BR042":
                 raise HTTPException(409, {"error": "already_sponsored",
                                           "message": "This mission fare is already covered"}) from exc
-            if exc.sqlstate == "BR053":
-                raise HTTPException(409, {"error": "fare_help_not_requested",
-                                          "message": "The family did not request fare help for this request"}) from exc
             if exc.sqlstate in ("BR021", "BR003"):
                 raise HTTPException(404, {"error": "not_found", "message": "Mission or fund not found"}) from exc
             raise
@@ -476,9 +485,9 @@ async def block(user_id: int, user: dict = Depends(admin_user)):
 
 
 @router.post("/requests/{request_id}/verify")
-async def ops_verify_request(request_id: int, body: dict | None = None, user: dict = Depends(admin_user)):
+async def ops_verify_request(request_id: int, body: VerifyRequestBody | None = None, user: dict = Depends(admin_user)):
     """Ops duty officer approves or rejects an overdue/escalated slip (records verifier_role = 'ops_duty')."""
-    approve = bool((body or {}).get("approve", True))
+    approve = body.approve if body else True
     async with db.tx() as conn:
         cur = await conn.execute("SELECT slip_id FROM blood_request WHERE request_id = %s", (request_id,))
         row = await cur.fetchone()
@@ -494,15 +503,9 @@ async def ops_verify_request(request_id: int, body: dict | None = None, user: di
 
 
 @router.post("/missions/{mission_id}/voucher")
-async def approve_voucher(mission_id: int, body: dict | None = None, user: dict = Depends(admin_user)):
+async def approve_voucher(mission_id: int, body: VoucherBody | None = None, user: dict = Depends(admin_user)):
     """Approve a CNG/car self-reimbursement voucher capped at round-trip quote_fare."""
-    raw_max = (body or {}).get("max_bdt")
-    max_bdt = None
-    if raw_max is not None:
-        try:
-            max_bdt = int(raw_max)
-        except (TypeError, ValueError) as exc:
-            raise HTTPException(422, {"error": "bad_amount", "message": "max_bdt must be a whole number"}) from exc
+    max_bdt = body.max_bdt if body else None
     async with db.tx() as conn:
         try:
             cur = await conn.execute(
@@ -555,26 +558,8 @@ async def list_cohorts(user: dict = Depends(admin_user)):
 
 
 @router.post("/cohorts", status_code=201)
-async def create_or_schedule_cohort(body: CohortBody, user: dict = Depends(admin_user)):
-    """Create a thalassemia cohort (with up to 4 paired donors), or trigger scheduling for one."""
-    if body.action == "schedule" and body.cohort_id:
-        cohort_id = body.cohort_id
-        async with db.tx() as conn:
-            try:
-                cur = await conn.execute(
-                    "CALL schedule_cohort_transfusion(%s::int, %s::int, 'cohort.png', NULL, NULL, NULL)",
-                    (cohort_id, user["user_id"]),
-                )
-                res = await cur.fetchone()
-            except psycopg.Error as exc:
-                if exc.sqlstate in ("BR003", "BR021"):
-                    raise HTTPException(404, {"error": "not_found", "message": "Cohort not found"}) from exc
-                if exc.sqlstate == "BR031":
-                    raise HTTPException(409, {"error": "cannot_schedule", "message": "Cohort cannot be scheduled right now"}) from exc
-                raise
-        return {"scheduled": True, "cohort_id": cohort_id,
-                "request_id": res["p_request_id"], "donor_id": res["p_donor_id"]}
-
+async def create_cohort(body: CohortBody, user: dict = Depends(admin_user)):
+    """Create a thalassemia cohort (with up to 4 paired donors)."""
     name = (body.patient_name or "").strip()
     if len(name) < 2:
         raise HTTPException(422, {"error": "bad_name", "message": "patient_name is required"})

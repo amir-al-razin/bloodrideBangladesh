@@ -1,7 +1,5 @@
 """The BloodRide team's admin page: everything live across hospitals, hospitals and their staff logins,
 and blocked phone numbers."""
-import json
-
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
@@ -11,16 +9,14 @@ from .auth import clean_phone
 
 router = APIRouter(prefix="/api/admin", dependencies=[Depends(admin_user)])
 
-
-def _json(data):
-    return json.loads(json.dumps(data, default=str))
+_json = db.json_safe
 
 
 class Hospital(BaseModel):
     name: str = Field(min_length=3, max_length=120)
     address: str = Field(default="", max_length=200)
-    lat: float = Field(ge=20.5, le=26.7)
-    lng: float = Field(ge=88.0, le=92.7)
+    lat: float = Field(ge=db.BD_LAT_MIN, le=db.BD_LAT_MAX)
+    lng: float = Field(ge=db.BD_LNG_MIN, le=db.BD_LNG_MAX)
 
 
 class Staff(BaseModel):

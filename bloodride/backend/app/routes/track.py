@@ -4,14 +4,11 @@ The trigger trg_notify_live_board sends NOTIFY live_board '<request_id>' wheneve
 the request changes. LiveBoardBroadcaster maintains a single LISTEN connection and fans out
 events to open SSE streams without opening one DB connection per viewer.
 """
-import asyncio
 import hashlib
-import json
 import math
 
 import psycopg
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import StreamingResponse
 
 from .. import db, events, payments
 from ..config import ALERT_RADII_KM, APPROVAL_MINUTES, FRONTEND_URL, WAVE_MINUTES
@@ -106,7 +103,7 @@ async def snapshot(conn, token: str) -> dict | None:
     board["wave_minutes"] = WAVE_MINUTES
     board["approval_minutes"] = APPROVAL_MINUTES.get(board["urgency"], 15)
     # No phone number and no "show numbers" state: masked contact only (docs/DECISIONS.md, 1 Dec).
-    return json.loads(json.dumps(board, default=str))         # timestamps and numerics as text
+    return db.json_safe(board)         # timestamps and numerics as text
 
 
 @router.get("/{token}")
@@ -128,7 +125,7 @@ async def messages(token: str):
                  JOIN blood_request r USING (request_id)
                 WHERE r.tracking_token = %s
                 ORDER BY m.created_at""", (token,))
-        return json.loads(json.dumps(await cur.fetchall(), default=str))
+        return db.json_safe(await cur.fetchall())
 
 
 @router.post("/{token}/messages", status_code=201)
@@ -166,30 +163,13 @@ async def track_events(token: str, request: Request):
     if not first:
         raise HTTPException(404, {"error": "not_found", "message": "No request with this link"})
     request_id = str(first["request_id"])
-    q = events.broadcaster.subscribe(request_id)
 
-    async def stream():
-        try:
-            yield f"data: {json.dumps(first)}\n\n"
-            while not await request.is_disconnected():
-                try:
-                    await asyncio.wait_for(q.get(), timeout=15.0)
-                    while not q.empty():
-                        q.get_nowait()
-                    async with db.pool.connection() as conn:
-                        board = await snapshot(conn, token)
-                    if board:
-                        yield f"data: {json.dumps(board)}\n\n"
-                except asyncio.TimeoutError:
-                    yield ": heartbeat\n\n"
-        except asyncio.CancelledError:
-            pass
-        finally:
-            events.broadcaster.unsubscribe(request_id, q)
+    async def load_next() -> tuple[dict | None, bool]:
+        async with db.pool.connection() as conn:
+            board = await snapshot(conn, token)
+        return board, False
 
-    return StreamingResponse(stream(), media_type="text/event-stream",
-                             # no-transform: proxies (Next.js gzip) must not compress, or they hold the stream back
-                             headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"})
+    return events.sse_stream(request, request_id, first, load_next)
 
 
 @router.post("/{token}/call-me", status_code=201)
@@ -291,8 +271,10 @@ async def start_payment(token: str, body: dict):
             if not row["needs_fare_help"]:
                 raise HTTPException(409, {"error": "fare_help_not_requested",
                                           "message": "Ask for fare help first before using the charity fund"})
+            min_fare = await db.min_charity_fare_bdt(conn)
             fcur = await conn.execute(
-                "SELECT fund_id, name FROM charity_fund WHERE balance_bdt >= 80 ORDER BY balance_bdt DESC LIMIT 1")
+                "SELECT fund_id, name FROM charity_fund WHERE balance_bdt >= %s ORDER BY balance_bdt DESC LIMIT 1",
+                (min_fare,))
             fund = await fcur.fetchone()
             if not fund:
                 raise HTTPException(409, {"error": "no_charity_fund", "message": "No campus charity fund has balance right now"})

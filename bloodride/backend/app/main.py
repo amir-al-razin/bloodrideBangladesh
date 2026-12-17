@@ -9,7 +9,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from . import config, db, escalation, events, notify, payments, push, ratelimit, search, slip_check, sms
+from . import config, db, escalation, events, notify, payments, push, ratelimit, slip_check, sms, vapid
 from .config import CORS_ORIGINS
 from .routes import (admin, alerts, auth, dev_sandbox, devices, donors, leader, ops, requests,
                      rider, staff, track)
@@ -38,12 +38,12 @@ async def lifespan(app: FastAPI):
     if problems:
         raise RuntimeError("refusing to start in production: " + "; ".join(problems))
     await db.pool.open(wait=True)
-    # One background worker owns widening, expiry, stall alerts and abandoned rider claims. The
-    # escalation tick takes a PostgreSQL advisory lock, so two Uvicorn workers still run it once.
-    # With ESCALATION_ENABLED=false the old 30-second search loop is kept for an operator who needs
-    # the previous behaviour; never both, or a round would be sent twice.
-    worker = escalation.loop() if config.ESCALATION_ENABLED else search.loop()
-    tasks = [asyncio.create_task(notify.telegram_poller()), asyncio.create_task(worker)]
+    # One background worker owns widening, expiry, overdue approvals, stall alerts and abandoned
+    # rider claims. The escalation tick takes a PostgreSQL advisory lock, so two Uvicorn workers
+    # still run it once. Setting ESCALATION_ENABLED=false simply disables the background loop.
+    tasks = [asyncio.create_task(notify.telegram_poller())]
+    if config.ESCALATION_ENABLED:
+        tasks.append(asyncio.create_task(escalation.loop()))
     yield
     for t in tasks:
         t.cancel()
@@ -190,5 +190,5 @@ async def health():
     return {"ok": True, **row, "ocr": slip_check.ocr_available(), "telegram": notify.telegram_enabled(),
             "sms_provider": sms.provider(), "push_provider": push.provider(),
             "sms_configured": sms.configured(), "push_configured": push.configured(),
-            "vapid_fingerprint": notify.vapid_fingerprint(),
+            "vapid_fingerprint": vapid.fingerprint(),
             "environment": config.ENVIRONMENT}

@@ -1,4 +1,5 @@
 """Connection pool and the mapping from database errors to HTTP errors."""
+import json
 from contextlib import asynccontextmanager
 
 import psycopg
@@ -27,6 +28,31 @@ pool = AsyncConnectionPool(
     check=AsyncConnectionPool.check_connection,
 )
 
+GROUPS = {"A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"}
+BD_LAT_MIN, BD_LAT_MAX = 20.5, 26.7
+BD_LNG_MIN, BD_LNG_MAX = 88.0, 92.7
+
+
+def json_safe(data):
+    """Convert dates, decimals, and UUIDs to JSON-safe primitives."""
+    return json.loads(json.dumps(data, default=str))
+
+
+def validate_bd_coords(lat: float, lng: float) -> tuple[float, float]:
+    """Validate that coordinates fall inside Bangladesh's bounding box."""
+    lat_f, lng_f = float(lat), float(lng)
+    if not (BD_LAT_MIN <= lat_f <= BD_LAT_MAX and BD_LNG_MIN <= lng_f <= BD_LNG_MAX):
+        raise HTTPException(422, {"error": "bad_location", "message": "Location must be inside Bangladesh"})
+    return lat_f, lng_f
+
+
+async def min_charity_fare_bdt(conn) -> int:
+    """Current minimum fare from fare_rate, falling back to 80 BDT only if the table is empty."""
+    cur = await conn.execute("SELECT min_fare_bdt FROM fare_rate ORDER BY effective_from DESC LIMIT 1")
+    row = await cur.fetchone()
+    return int(row["min_fare_bdt"]) if row and row["min_fare_bdt"] is not None else 80
+
+
 # SQLSTATE codes raised by our triggers and procedures (db/triggers.sql, db/routines.sql)
 NAMED_ERRORS = {
     "BR001": (409, "This donor cannot donate yet (inside the 90-day wait or unavailable)"),
@@ -41,8 +67,27 @@ NAMED_ERRORS = {
     "BR013": (401, "Wrong phone number or password"),
     "BR014": (409, "This phone number already has an account"),
     "BR015": (403, "This phone number is blocked from sending requests. Please contact the hospital."),
+    "BR020": (409, "Health check must be cleared before accepting"),
+    "BR021": (404, "Mission not found"),
+    "BR022": (409, "Another rider already has this mission"),
+    "BR023": (409, "Rider is not on duty"),
+    "BR024": (409, "Rider already has an active trip"),
+    "BR025": (403, "You are not part of this request"),
+    "BR030": (409, "The donor must finish resting before drop-off"),
+    "BR031": (409, "This action is not allowed in the current stage"),
+    "BR032": (409, "That code does not match"),
+    "BR033": (409, "Complete the safety checklist first"),
+    "BR034": (403, "That record does not belong to you"),
+    "BR035": (403, "You do not have permission for this action"),
+    "BR036": (409, "This relay task is already closed"),
+    "BR037": (403, "You are not part of this request"),
+    "BR038": (409, "Rider has no open trip to track"),
     "BR039": (423, "Code entry is locked after too many wrong attempts. Contact ops."),
     "BR040": (409, "Ledger entries are append-only and cannot be modified or deleted"),
+    "BR041": (409, "That charity fund does not have enough balance"),
+    "BR042": (409, "This ride is already covered"),
+    "BR043": (422, "Amount or value is out of range"),
+    "BR044": (409, "This ride is already paid"),
     "BR045": (422, "Phone numbers cannot be shared in masked chat"),
     "BR046": (409, "Move closer to the pickup or drop-off point before confirming"),
     "BR047": (409, "Not enough blood bank stock for this component and blood group"),
@@ -86,3 +131,64 @@ async def tx():
                 yield conn
         except psycopg.Error as err:
             raise http_error(err) from err
+
+
+async def submit_pin_step(
+    proc_sql: str,
+    params: tuple,
+    mission_id: int,
+    *,
+    mismatch_message: str,
+    stage_message: str,
+    too_far_message: str = "Move closer before confirming",
+    not_yours_status: int = 404,
+) -> dict:
+    """Execute a PIN-verified procedure and apply shared BR032 attempt-lockout handling."""
+    err_code = None
+    try:
+        async with tx() as conn:
+            cur = await conn.execute(proc_sql, params)
+            return await cur.fetchone()
+    except HTTPException as exc:
+        err_code = getattr(exc.__cause__, "sqlstate", None)
+        if err_code not in ("BR021", "BR030", "BR031", "BR032", "BR033", "BR034", "BR035", "BR039", "BR046"):
+            raise
+    except psycopg.Error as exc:
+        err_code = exc.sqlstate
+
+    if err_code == "BR032":
+        async with tx() as lock_conn:
+            lcur = await lock_conn.execute(
+                "CALL record_failed_code_attempt(%s::int, NULL, NULL)", (mission_id,))
+            lrow = await lcur.fetchone()
+        attempts = lrow["p_attempts"] if lrow else None
+        if lrow and lrow["p_locked"]:
+            raise HTTPException(423, {
+                "error": "code_locked",
+                "message": "Code entry locked after 5 failed attempts. Contact ops.",
+                "attempts": attempts,
+            })
+        raise HTTPException(409, {
+            "error": "code_mismatch",
+            "message": mismatch_message,
+            "attempts": attempts,
+        })
+    if err_code == "BR039":
+        raise HTTPException(423, {
+            "error": "code_locked",
+            "message": "Code entry locked after too many wrong attempts. Contact ops.",
+        })
+    if err_code == "BR046":
+        raise HTTPException(409, {"error": "rider_too_far", "message": too_far_message})
+    if err_code == "BR033":
+        raise HTTPException(409, {"error": "checklist_missing", "message": "Tick the spare helmet and the phone first"})
+    if err_code == "BR030":
+        raise HTTPException(409, {"error": "rest_not_over", "message": "The donor must finish resting before drop-off"})
+    if err_code == "BR021":
+        raise HTTPException(404, {"error": "mission_not_found", "message": "Mission not found"})
+    if err_code == "BR034":
+        raise HTTPException(not_yours_status, {"error": "not_found" if not_yours_status == 404 else "not_your_mission",
+                                                "message": "That trip is not yours"})
+    if err_code == "BR035":
+        raise HTTPException(403, {"error": "not_your_hospital", "message": "Only staff of this hospital can do this"})
+    raise HTTPException(409, {"error": "wrong_stage", "message": stage_message})

@@ -75,7 +75,7 @@ async def recent(user: dict = Depends(staff_user)):
                    AND s.reviewed_at > now() - interval '48 hours'
                    AND {where}
                  ORDER BY s.reviewed_at DESC""", args)
-        return json.loads(json.dumps(await cur.fetchall(), default=str))
+        return db.json_safe(await cur.fetchall())
 
 
 async def _slip_of(conn, request_id: int, user: dict) -> dict:
@@ -271,39 +271,21 @@ async def counter(user: dict = Depends(staff_user)):
                  WHERE (v.status IN ('en_route', 'at_hospital', 'resting', 'returning')
                         OR (v.status = 'reserved' AND v.travel_mode = 'self')) AND {where}
                  ORDER BY v.last_move DESC""", args)
-        return json.loads(json.dumps(await cur.fetchall(), default=str))
+        return db.json_safe(await cur.fetchall())
 
 
 @router.post("/missions/{mission_id}/arrival")
 async def arrival(mission_id: int, body: dict, user: dict = Depends(staff_user)):
     """The counter types the code on the donor's phone. That is the only way a mission becomes at_hospital."""
-    err_exc = None
-    try:
-        async with db.tx() as conn:
-            cur = await conn.execute("CALL arrival_at_counter(%s::int, %s::int, %s, NULL)",
-                                     (mission_id, user["user_id"], (body.get("code") or "").strip()))
-            row = await cur.fetchone()
-        return {"status": row["p_status"]}
-    except HTTPException as exc:
-        err_exc = exc.__cause__
-        if not isinstance(err_exc, psycopg.Error):
-            raise
-    except psycopg.Error as exc:
-        err_exc = exc
-
-    if err_exc.sqlstate == "BR032":
-        async with db.tx() as lock_conn:
-            lcur = await lock_conn.execute(
-                "CALL record_failed_code_attempt(%s::int, NULL, NULL)", (mission_id,))
-            lrow = await lcur.fetchone()
-        if lrow and lrow["p_locked"]:
-            raise HTTPException(423, {"error": "code_locked",
-                                      "message": "Code entry locked after 5 failed attempts. Contact ops.",
-                                      "attempts": lrow["p_attempts"]}) from err_exc
-        raise HTTPException(409, {"error": "code_mismatch",
-                                  "message": "That code does not match the donor's phone",
-                                  "attempts": lrow["p_attempts"] if lrow else None}) from err_exc
-    raise _counter_error(err_exc) from err_exc
+    row = await db.submit_pin_step(
+        "CALL arrival_at_counter(%s::int, %s::int, %s, NULL)",
+        (mission_id, user["user_id"], (body.get("code") or "").strip()),
+        mission_id,
+        mismatch_message="That code does not match the donor's phone",
+        stage_message="This mission is not ready for counter arrival",
+        not_yours_status=403,
+    )
+    return {"status": row["p_status"]}
 
 
 @router.post("/missions/{mission_id}/outcome")

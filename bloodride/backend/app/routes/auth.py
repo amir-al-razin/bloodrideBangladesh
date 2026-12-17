@@ -11,7 +11,7 @@ from ..auth import any_user
 from ..config import SESSION_COOKIE
 
 router = APIRouter(prefix="/api/auth")
-GROUPS = {"A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"}
+GROUPS = db.GROUPS
 # Shared passwords from the seed and the sprint scripts. Never acceptable as a real password.
 DEMO_PASSWORDS = {"bloodride123", "sprint2-login"}
 OTP_PURPOSES = ("verify_phone", "login")
@@ -34,8 +34,8 @@ class Signup(BaseModel):
     phone: str
     password: str = Field(min_length=8, max_length=100)
     blood_group: str
-    lat: float = Field(ge=20.5, le=26.7)          # inside Bangladesh
-    lng: float = Field(ge=88.0, le=92.7)
+    lat: float = Field(ge=db.BD_LAT_MIN, le=db.BD_LAT_MAX)          # inside Bangladesh
+    lng: float = Field(ge=db.BD_LNG_MIN, le=db.BD_LNG_MAX)
     community_id: int | None = None
     invite_code: str | None = None                 # joins a circle, and records who vouched
     health_yes: list[str] = []                     # the question keys the donor said yes to

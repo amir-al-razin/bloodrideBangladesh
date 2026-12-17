@@ -143,13 +143,12 @@ def test_escalation_widens_alerts_sms_and_push_once(monkeypatch):
 
         async def scenario():
             tick = await escalation.run_escalation_tick()
-            await request_routes.drain_background()
             await push.drain()
             return tick
 
         tick = _run(_with_app(lambda client: scenario()))
-        assert set(tick) == {"widened", "newly_alerted", "expired", "stalled_notified",
-                             "abandoned_trips_released"}
+        assert set(tick) == {"widened", "newly_alerted", "expired", "overdue_approvals",
+                             "stalled_notified", "abandoned_trips_released"}
         assert tick["widened"] == 1
         assert tick["newly_alerted"] > 0
 
@@ -182,7 +181,7 @@ def test_escalation_widens_alerts_sms_and_push_once(monkeypatch):
         before = _counts_for(request_id)
         push.reset_sandbox_outbox()
         again = _run(_with_app(lambda client: scenario()))
-        assert again == {"widened": 0, "newly_alerted": 0, "expired": 0,
+        assert again == {"widened": 0, "newly_alerted": 0, "expired": 0, "overdue_approvals": 0,
                          "stalled_notified": 0, "abandoned_trips_released": 0}
         assert _counts_for(request_id) == before
         assert not [e for e in push.sandbox_outbox(50) if e["url"].endswith(f"/alert/{request_id}")]
@@ -270,8 +269,8 @@ def test_abandoned_rider_claim_is_released_and_reoffered(monkeypatch):
 # ---------------------------------------------------------------- 4. VAPID key and subscription
 def test_vapid_key_is_a_valid_uncompressed_p256_point():
     key = config.VAPID_PUBLIC_KEY or None
-    from app import notify
-    key = notify.vapid_public_key()
+    from app import vapid
+    key = vapid.public_key()
     assert key, "a key must exist even with no VAPID_* environment"
     assert key[0] == "B", "an uncompressed P-256 point starts with 0x04, which is 'B' in base64url"
     assert 86 <= len(key) <= 88, "65 bytes is 87 base64url characters"
@@ -285,6 +284,8 @@ def test_push_vapid_endpoint_and_webpush_registration(monkeypatch):
     phone = _phone()
     _create_user(phone)
     endpoint = f"https://push.example.test/{uuid.uuid4().hex}"
+    valid_p256dh = base64.urlsafe_b64encode(b"\x04" + b"\x01" * 64).decode().rstrip("=")
+    valid_auth = base64.urlsafe_b64encode(b"\x02" * 16).decode().rstrip("=")
     try:
         async def scenario(client):
             ratelimit.reset_rate_limits()
@@ -298,7 +299,7 @@ def test_push_vapid_endpoint_and_webpush_registration(monkeypatch):
             await client.post("/api/auth/login", json={"phone": phone, "password": PASSWORD})
             created = await client.post("/api/push/subscribe", json={
                 "endpoint": endpoint,
-                "keys": {"p256dh": "test-p256dh-key", "auth": "test-auth-secret"},
+                "keys": {"p256dh": valid_p256dh, "auth": valid_auth},
             })
             assert created.status_code == 201, created.text
             assert created.json()["platform"] == "webpush"
@@ -333,7 +334,7 @@ def test_push_vapid_endpoint_and_webpush_registration(monkeypatch):
                 """SELECT platform, p256dh, auth, is_active FROM device_push_token
                     WHERE token = %s""", (endpoint,)).fetchone()
         assert row["platform"] == "webpush"
-        assert row["p256dh"] == "test-p256dh-key" and row["auth"] == "test-auth-secret"
+        assert row["p256dh"] == valid_p256dh and row["auth"] == valid_auth
         assert row["is_active"] is False
     finally:
         _delete_user(phone)

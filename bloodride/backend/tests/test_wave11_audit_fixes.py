@@ -468,19 +468,19 @@ def test_webpush_validation_and_checkin_note_stripped(client):
 
     _session_cookie(client, donor_id)
     bad_http = client.post(
-        "/api/me/webpush",
+        "/api/push/subscribe",
         json={"endpoint": "http://insecure.example/push", "keys": {"p256dh": valid_p256dh, "auth": valid_auth}},
     )
     assert bad_http.status_code == 422
 
     bad_key = client.post(
-        "/api/me/webpush",
+        "/api/push/subscribe",
         json={"endpoint": "https://push.example/1", "keys": {"p256dh": "short", "auth": valid_auth}},
     )
     assert bad_key.status_code == 422
 
     ok = client.post(
-        "/api/me/webpush",
+        "/api/push/subscribe",
         json={"endpoint": "https://push.example/1", "keys": {"p256dh": valid_p256dh, "auth": valid_auth}},
     )
     assert ok.status_code == 201

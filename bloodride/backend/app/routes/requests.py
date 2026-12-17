@@ -4,7 +4,6 @@ POST /api/requests saves the slip and the request (guest account if needed), rea
 (OCR + auto_check_slip, a hint for staff) and tells the hospital's staff. Donors are alerted only
 after a staff member approves it (routes/staff.py), then search.py widens the search on a timer.
 """
-import asyncio
 import hashlib
 import logging
 import os
@@ -22,7 +21,7 @@ from .auth import clean_phone
 router = APIRouter(prefix="/api")
 logger = logging.getLogger("bloodride.requests")
 DHAKA = timezone(timedelta(hours=6))                       # Bangladesh has no daylight saving
-GROUPS = {"A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"}
+GROUPS = db.GROUPS
 COMPONENTS = {"whole_blood", "rcc", "ffp", "cryo", "plt_conc", "plt_apheresis", "prp"}
 REQUEST_MODES = {"voluntary", "stock_swap", "replacement", "exchange"}
 
@@ -108,7 +107,7 @@ async def start_circle_round(request_id: int) -> dict:
                 return {"circle": "unverified", "alerted": 0}
             raise
     if alerted:
-        background(fanout_round(request_id, 0))
+        push.schedule(fanout_round(request_id, 0))
     return {"circle": "alerted", "alerted": alerted}
 
 
@@ -140,32 +139,14 @@ async def fanout_round(request_id: int, round_no: int) -> None:
         logger.warning("request %s round %s: push/sms fan-out failed: %s", request_id, round_no, exc)
 
 
-async def drain_background() -> None:
-    """Wait for the round fan-out. Tests call this; a request path never does."""
-    for task in list(_sending):
-        try:
-            await task
-        except Exception:                          # noqa: BLE001 - already logged
-            pass
-
-
 async def start_alert_round(request_id: int) -> dict:
     """Send the next alert round, each one wider (ALERT_RADII_KM). Used on approval and by the
     escalation worker."""
     async with db.tx() as conn:
         res = await send_round_on(conn, request_id)
     if res["alerted"]:
-        background(fanout_round(request_id, res["round"]))
+        push.schedule(fanout_round(request_id, res["round"]))
     return res
-
-
-def background(coro) -> None:
-    task = asyncio.create_task(coro)
-    _sending.add(task)                         # keep a reference until it finishes
-    task.add_done_callback(_sending.discard)
-
-
-_sending: set[asyncio.Task] = set()
 
 
 @router.post("/requests", status_code=201)
@@ -284,9 +265,9 @@ async def create_request(
         logger.warning("request %s: automated slip check failed, falling back to needs_review: %s",
                        request_id, exc)
 
-    background(notify.staff_new_request(request_id))
+    push.schedule(push.staff_new_request(request_id))
     if check and check["check_status"] == "auto_verified":
-        background(notify.standby_ping(request_id))
+        push.schedule(push.standby_ping(request_id))
     return {"request_id": request_id, "tracking_token": token,
             "component": component_clean, "request_mode": mode_clean,
             "slip_status": check["check_status"], "failed_checks": check["failed_checks"],

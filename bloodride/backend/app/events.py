@@ -4,12 +4,15 @@ Replaces one-DB-connection-per-SSE-client with one shared listener connection an
 per-subscriber asyncio.Queue instances (capped at MAX_CLIENTS).
 """
 import asyncio
+import json
 import logging
 import os
 from collections import defaultdict
+from collections.abc import Awaitable, Callable
 
 import psycopg
-from fastapi import HTTPException
+from fastapi import HTTPException, Request
+from fastapi.responses import StreamingResponse
 from psycopg.rows import dict_row
 
 from .config import DATABASE_URL
@@ -112,3 +115,40 @@ class LiveBoardBroadcaster:
 
 
 broadcaster = LiveBoardBroadcaster()
+
+
+def sse_stream(
+    request: Request,
+    request_id: str,
+    initial_payload: dict,
+    load_next: Callable[[], Awaitable[tuple[dict | None, bool]]],
+) -> StreamingResponse:
+    """Shared SSE StreamingResponse using the single LiveBoardBroadcaster."""
+    q = broadcaster.subscribe(str(request_id))
+
+    async def stream():
+        try:
+            yield f"data: {json.dumps(initial_payload, default=str)}\n\n"
+            while not await request.is_disconnected():
+                try:
+                    await asyncio.wait_for(q.get(), timeout=15.0)
+                    while not q.empty():
+                        q.get_nowait()
+                    payload, should_stop = await load_next()
+                    if payload is not None:
+                        yield f"data: {json.dumps(payload, default=str)}\n\n"
+                    if should_stop:
+                        break
+                except asyncio.TimeoutError:
+                    yield ": heartbeat\n\n"
+        except asyncio.CancelledError:
+            pass
+        finally:
+            broadcaster.unsubscribe(str(request_id), q)
+
+    return StreamingResponse(
+        stream(),
+        media_type="text/event-stream",
+        # no-transform: proxies (Next.js gzip) must not compress, or they hold the stream back
+        headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
+    )

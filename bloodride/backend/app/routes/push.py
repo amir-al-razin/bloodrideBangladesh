@@ -11,7 +11,7 @@ it, and signing in again upserts the same endpoint.
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from .. import db, notify, push
+from .. import db, push, vapid
 from ..auth import any_user
 
 router = APIRouter(prefix="/api/push")
@@ -22,33 +22,19 @@ class WebPushSubscription(BaseModel):
     keys: dict = Field(default_factory=dict)
 
 
-def _keys(sub: WebPushSubscription) -> tuple[str, str]:
-    p256dh = str(sub.keys.get("p256dh") or "").strip()
-    auth = str(sub.keys.get("auth") or "").strip()
-    if not p256dh or not auth:
-        raise HTTPException(422, {"error": "missing_push_keys",
-                                  "message": "The browser subscription needs p256dh and auth keys"})
-    return p256dh, auth
-
-
 @router.get("/vapid-public-key")
 async def vapid_public_key():
     """What pushManager.subscribe needs. No session required: the key is public by design."""
-    key = notify.vapid_public_key()
+    key = vapid.public_key()
     return {"enabled": bool(key), "public_key": key, "provider": push.provider()}
-
-
-@router.get("/public-key")
-async def public_key_compat():
-    """Kept for clients built before the endpoint was renamed."""
-    return await vapid_public_key()
 
 
 @router.post("/subscribe", status_code=201)
 async def subscribe(sub: WebPushSubscription, user: dict = Depends(any_user)):
     """Store this browser's subscription. The endpoint is the unique token."""
-    p256dh, auth = _keys(sub)
-    row = await push.register_token(user["user_id"], sub.endpoint, "webpush", "donor", p256dh, auth)
+    endpoint, p256dh, auth = push.validate_webpush_subscription(
+        sub.endpoint, sub.keys.get("p256dh"), sub.keys.get("auth"))
+    row = await push.register_token(user["user_id"], endpoint, "webpush", "donor", p256dh, auth)
     return {"subscribed": True, "platform": "webpush", "token_id": row["token_id"]}
 
 
@@ -73,11 +59,5 @@ async def status(user: dict = Depends(any_user)):
                 WHERE user_id = %s AND platform = 'webpush' AND is_active""",
             (user["user_id"],))
         row = await cur.fetchone()
-        cur = await conn.execute(
-            """SELECT count(*)::int AS channels FROM notification_channel
-                WHERE user_id = %s AND channel_type = 'web_push' AND is_active""",
-            (user["user_id"],))
-        legacy = await cur.fetchone()
-    key = notify.vapid_public_key()
-    return {"enabled": bool(key), "browsers": row["browsers"] + legacy["channels"],
-            "provider": push.provider()}
+    key = vapid.public_key()
+    return {"enabled": bool(key), "browsers": row["browsers"], "provider": push.provider()}

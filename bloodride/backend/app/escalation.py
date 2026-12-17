@@ -24,17 +24,18 @@ import logging
 import psycopg
 
 from . import db, events, notify, push
-from .config import (ALERT_RADII_KM, ESCALATION_INTERVAL_SECONDS, ESCALATION_STALL_MINUTES,
-                     ESCALATION_WIDEN_MINUTES, RIDER_GPS_STALE_MINUTES,
+from .config import (ALERT_RADII_KM, APPROVAL_MINUTES, ESCALATION_INTERVAL_SECONDS,
+                     ESCALATION_STALL_MINUTES, ESCALATION_WIDEN_MINUTES, RIDER_GPS_STALE_MINUTES,
                      RIDER_PICKUP_TIMEOUT_MINUTES)
-from .routes.requests import background, fanout_round, send_round_on
+from .routes.requests import fanout_round, send_round_on
 
 log = logging.getLogger("bloodride.escalation")
 
 # One key for the whole worker. Arbitrary but stable, so every process agrees.
 LOCK_KEY = 1112862721
 
-COUNTS = ("widened", "newly_alerted", "expired", "stalled_notified", "abandoned_trips_released")
+COUNTS = ("widened", "newly_alerted", "expired", "overdue_approvals", "stalled_notified",
+          "abandoned_trips_released")
 
 
 def _empty() -> dict:
@@ -48,6 +49,7 @@ async def run_escalation_tick() -> dict:
     reoffer: list[tuple[int, int]] = []           # (mission_id, request_id) to put back on the board
     stalled: list[int] = []
     expired: list[int] = []
+    overdue: list[int] = []
 
     async with db.pool.connection() as conn:
         async with conn.transaction():
@@ -84,7 +86,15 @@ async def run_escalation_tick() -> dict:
             expired = [row["request_id"] for row in await cur.fetchall()]
             counts["expired"] = len(expired)
 
-            # ---------------------------------------------------------------- C. stalled
+            # ---------------------------------------------------------------- C. overdue approvals
+            cur = await conn.execute(
+                "SELECT request_id FROM escalate_overdue_approvals(%s, %s, %s)",
+                (APPROVAL_MINUTES["emergency"], APPROVAL_MINUTES["urgent"],
+                 APPROVAL_MINUTES["scheduled"]))
+            overdue = [row["request_id"] for row in await cur.fetchall()]
+            counts["overdue_approvals"] = len(overdue)
+
+            # ---------------------------------------------------------------- D. stalled
             cur = await conn.execute("SELECT request_id FROM escalation_stalled_requests(%s)",
                                      (ESCALATION_STALL_MINUTES,))
             stalled = [row["request_id"] for row in await cur.fetchall()]
@@ -99,9 +109,12 @@ async def run_escalation_tick() -> dict:
 
     # Everything below is after the commit: a notification can never hold the lock or a row lock.
     for request_id, round_no in alert_rounds:
-        background(fanout_round(request_id, round_no))
+        push.schedule(fanout_round(request_id, round_no))
     for request_id in expired:
         log.info("request %s: expired unfilled past needed_by", request_id)
+    for request_id in overdue:
+        log.info("request %s: not approved in time, BloodRide team alerted", request_id)
+        await push.approval_overdue(request_id)
     for request_id in stalled:
         await notify.stall_notice(request_id)
     for mission_id, request_id in reoffer:

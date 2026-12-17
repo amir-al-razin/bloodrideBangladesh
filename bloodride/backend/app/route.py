@@ -3,14 +3,13 @@
 Called once when a rider accepts. If the routing server is unreachable the trip is still valid: the map
 then draws nothing and the ETA falls back to the straight-line estimate, which is honest and already there.
 """
-import ipaddress
 import json
 import logging
 import math
 import urllib.request
 from urllib.parse import urlparse
 
-from .config import OSRM_URL
+from .config import OSRM_URL, is_external_host
 
 log = logging.getLogger("bloodride.route")
 OSRM = OSRM_URL
@@ -26,9 +25,6 @@ def haversine_metres(lat1: float, lng1: float, lat2: float, lng2: float) -> floa
     return 2.0 * r * math.asin(math.sqrt(min(1.0, a)))
 
 
-_LOCAL_HOSTS = {"localhost", "osrm", "host.docker.internal", "127.0.0.1", "::1", "0.0.0.0"}
-
-
 def osrm_hostname() -> str | None:
     """The routing server's host, parsed rather than substring-matched: a URL is not a needle."""
     try:
@@ -39,16 +35,10 @@ def osrm_hostname() -> str | None:
 
 def is_external_osrm() -> bool:
     """True when the routing server is not this machine or this compose network."""
-    host = (osrm_hostname() or "").strip().strip("[]").lower()
+    host = osrm_hostname()
     if not host:
         return False
-    if host in _LOCAL_HOSTS:
-        return False
-    try:
-        address = ipaddress.ip_address(host)
-    except ValueError:
-        return True                       # a DNS name that is not in the local list
-    return not (address.is_private or address.is_loopback)
+    return is_external_host(host)
 
 
 def coarse_origin(lat: float, lng: float, decimals: int = 2) -> tuple[float, float]:
@@ -66,28 +56,6 @@ def privacy_origin(lat: float, lng: float) -> tuple[float, float]:
     if is_external_osrm():
         return coarse_origin(lat, lng)
     return float(lat), float(lng)
-
-
-def offset_donor_origin(
-    from_lat: float,
-    from_lng: float,
-    to_lat: float,
-    to_lng: float,
-    min_offset_m: float = 260.0,
-) -> tuple[float, float]:
-    """The old 260 m offset toward the hospital. Kept because callers outside this module use it,
-    but NOT used for third-party routing any more: it is reversible by subtraction, so it hid
-    nothing (AUDIT 10A P1-6). Use privacy_origin() for anything that leaves the process."""
-    dist_m = haversine_metres(from_lat, from_lng, to_lat, to_lng)
-    if dist_m > min_offset_m:
-        frac = min_offset_m / dist_m
-        return (
-            from_lat + (to_lat - from_lat) * frac,
-            from_lng + (to_lng - from_lng) * frac,
-        )
-    # If donor is already within min_offset_m of hospital, shift along a fixed bearing away from home
-    dlat = min_offset_m / 111_320.0
-    return from_lat + dlat, from_lng
 
 
 def road_route(from_lat: float, from_lng: float, to_lat: float, to_lng: float) -> tuple[dict | None, int | None]:

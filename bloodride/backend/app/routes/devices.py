@@ -31,11 +31,13 @@ class DeviceToken(BaseModel):
 async def register(body: DeviceToken, user: dict = Depends(any_user)):
     """Register or refresh this device. Upsert on the token, so a reinstall is one row.
     A browser sends platform=webpush with the endpoint as the token and its two keys."""
-    if body.platform == "webpush" and not (body.p256dh and body.auth):
-        raise HTTPException(422, {"error": "missing_push_keys",
-                                  "message": "A webpush token needs p256dh and auth keys"})
-    row = await push.register_token(user["user_id"], body.token, body.platform, body.app_flavor,
-                                    body.p256dh, body.auth)
+    token = body.token
+    p256dh = body.p256dh
+    auth = body.auth
+    if body.platform == "webpush":
+        token, p256dh, auth = push.validate_webpush_subscription(body.token, body.p256dh, body.auth)
+    row = await push.register_token(user["user_id"], token, body.platform, body.app_flavor,
+                                    p256dh, auth)
     return {"registered": True, **row}
 
 

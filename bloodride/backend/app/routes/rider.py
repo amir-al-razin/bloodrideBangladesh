@@ -9,11 +9,8 @@ GET /api/rider/trips/{id}, POST /api/rider/trips/{id}/pickup, POST /api/rider/tr
 POST /api/rider/trips/{id}/drop-off, GET /api/rider/payouts.
 """
 import asyncio
-import json
-
 import psycopg
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from .. import db, events, push
@@ -22,9 +19,7 @@ from ..route import privacy_origin, road_route
 
 router = APIRouter(prefix="/api/rider")
 
-
-def _json(data):
-    return json.loads(json.dumps(data, default=str))
+_json = db.json_safe
 
 
 async def rider_user(user: dict = Depends(any_user)) -> dict:
@@ -93,7 +88,7 @@ async def trips(lat: float | None = None, lng: float | None = None, user: dict =
     me_ = user["user_id"]
     rider_pt = (
         "ST_SetSRID(ST_MakePoint(%s, %s), 4326)::geography"
-        if (lat is not None and lng is not None and 20.5 <= lat <= 26.7 and 88.0 <= lng <= 92.7)
+        if (lat is not None and lng is not None and db.BD_LAT_MIN <= lat <= db.BD_LAT_MAX and db.BD_LNG_MIN <= lng <= db.BD_LNG_MAX)
         else "NULL::geography"
     )
     open_args = (lng, lat, lng, lat, me_) if rider_pt != "NULL::geography" else (me_,)
@@ -264,52 +259,18 @@ async def checklist(mission_id: int, body: Checklist, user: dict = Depends(rider
     return {"ready": row["p_ok"]}
 
 
-async def _record_code_failure(mission_id: int) -> tuple[int, bool]:
-    async with db.tx() as conn:
-        cur = await conn.execute("CALL record_failed_code_attempt(%s::int, NULL, NULL)", (mission_id,))
-        row = await cur.fetchone()
-    return row["p_attempts"], bool(row["p_locked"])
-
-
 @router.post("/trips/{mission_id}/pickup")
 async def pickup(mission_id: int, body: Code, user: dict = Depends(rider_user)):
     """The donor reads four digits out loud. The trip stays en_route: getting on the bike is not arriving."""
-    err_code = None
-    try:
-        async with db.tx() as conn:
-            cur = await conn.execute("CALL confirm_pickup(%s::int, %s::int, %s, NULL)",
-                                     (mission_id, user["user_id"], body.code.strip()))
-            row = await cur.fetchone()
-        return {"status": "picked_up", "pickup_at": _json(row["p_pickup_at"])}
-    except HTTPException as exc:
-        err = exc.__cause__
-        err_code = getattr(err, "sqlstate", None)
-        if err_code not in ("BR032", "BR033", "BR034", "BR039", "BR046", "BR031"):
-            raise
-    except psycopg.Error as exc:
-        err_code = exc.sqlstate
-
-    if err_code == "BR032":
-        attempts, locked = await _record_code_failure(mission_id)
-        if locked:
-            raise HTTPException(423, {"error": "code_locked",
-                                      "message": "Code entry locked after 5 failed attempts. Contact ops.",
-                                      "attempts": attempts})
-        raise HTTPException(409, {"error": "code_mismatch",
-                                  "message": "That code does not match. Ask the donor to read it again",
-                                  "attempts": attempts})
-    if err_code == "BR039":
-        raise HTTPException(423, {"error": "code_locked",
-                                  "message": "Code entry locked after too many wrong attempts. Contact ops."})
-    if err_code == "BR046":
-        raise HTTPException(409, {"error": "rider_too_far",
-                                  "message": "Move within 300 m of the pickup point before confirming pickup"})
-    if err_code == "BR033":
-        raise HTTPException(409, {"error": "checklist_missing",
-                                  "message": "Tick the spare helmet and the phone first"})
-    if err_code == "BR034":
-        raise HTTPException(404, {"error": "not_found", "message": "That trip is not yours"})
-    raise HTTPException(409, {"error": "wrong_stage", "message": "This trip is not ready for pickup"})
+    row = await db.submit_pin_step(
+        "CALL confirm_pickup(%s::int, %s::int, %s, NULL)",
+        (mission_id, user["user_id"], body.code.strip()),
+        mission_id,
+        mismatch_message="That code does not match. Ask the donor to read it again",
+        stage_message="This trip is not ready for pickup",
+        too_far_message="Move within 300 m of the pickup point before confirming pickup",
+    )
+    return {"status": "picked_up", "pickup_at": _json(row["p_pickup_at"])}
 
 
 @router.post("/trips/{mission_id}/return")
@@ -336,43 +297,15 @@ async def unlock_return(mission_id: int, user: dict = Depends(rider_user)):
 @router.post("/trips/{mission_id}/drop-off")
 async def drop_off(mission_id: int, body: Code, user: dict = Depends(rider_user)):
     """The last four digits, and the trip is closed for good (writes immutable Leg 2 payout)."""
-    err_code = None
-    try:
-        async with db.tx() as conn:
-            cur = await conn.execute("CALL confirm_dropoff(%s::int, %s::int, %s, NULL)",
-                                     (mission_id, user["user_id"], body.code.strip()))
-            row = await cur.fetchone()
-        return {"status": row["p_status"]}
-    except HTTPException as exc:
-        err = exc.__cause__
-        err_code = getattr(err, "sqlstate", None)
-        if err_code not in ("BR030", "BR031", "BR032", "BR034", "BR039", "BR046"):
-            raise
-    except psycopg.Error as exc:
-        err_code = exc.sqlstate
-
-    if err_code == "BR032":
-        attempts, locked = await _record_code_failure(mission_id)
-        if locked:
-            raise HTTPException(423, {"error": "code_locked",
-                                      "message": "Code entry locked after 5 failed attempts. Contact ops.",
-                                      "attempts": attempts})
-        raise HTTPException(409, {"error": "code_mismatch",
-                                  "message": "That code does not match. Ask the donor to read it again",
-                                  "attempts": attempts})
-    if err_code == "BR039":
-        raise HTTPException(423, {"error": "code_locked",
-                                  "message": "Code entry locked after too many wrong attempts. Contact ops."})
-    if err_code == "BR046":
-        raise HTTPException(409, {"error": "rider_too_far",
-                                  "message": "Move within 350 m of the drop-off point before confirming drop-off"})
-    if err_code == "BR030":
-        raise HTTPException(409, {"error": "rest_not_over",
-                                  "message": "The donor must finish resting before drop-off"})
-    if err_code == "BR034":
-        raise HTTPException(404, {"error": "not_found", "message": "That trip is not yours"})
-    raise HTTPException(409, {"error": "wrong_stage",
-                              "message": "The return leg is not unlocked yet"})
+    row = await db.submit_pin_step(
+        "CALL confirm_dropoff(%s::int, %s::int, %s, NULL)",
+        (mission_id, user["user_id"], body.code.strip()),
+        mission_id,
+        mismatch_message="That code does not match. Ask the donor to read it again",
+        stage_message="The return leg is not unlocked yet",
+        too_far_message="Move within 350 m of the drop-off point before confirming drop-off",
+    )
+    return {"status": row["p_status"]}
 
 
 class Location(BaseModel):
@@ -384,8 +317,7 @@ class Location(BaseModel):
 async def where_i_am(body: Location, user: dict = Depends(rider_user)):
     """The phone reports its position while a trip is open. Off a trip, the call is refused, so a
     rider is never tracked while they are simply going about their day."""
-    if not (20.5 <= body.lat <= 26.7 and 88.0 <= body.lng <= 92.7):
-        raise HTTPException(422, {"error": "bad_position", "message": "That position is outside Bangladesh"})
+    db.validate_bd_coords(body.lat, body.lng)
     async with db.tx() as conn:
         try:
             cur = await conn.execute("CALL set_rider_location(%s::int, %s, %s, NULL)",
@@ -422,50 +354,33 @@ async def trip_events(mission_id: int, request: Request, user: dict = Depends(ri
         raise HTTPException(404, {"error": "not_found", "message": "That trip is not yours"})
     request_id = str(row["request_id"])
 
-    def frame(mission: dict) -> str:
-        return "data: " + json.dumps({
+    def _payload(mission: dict) -> dict:
+        return {
             "mission_id": mission_id,
             "status": mission["status"],
             "rider_id": mission["rider_id"],
             "pickup_at": _json(mission["pickup_at"]),
-        }) + "\n\n"
+        }
 
     initial = {"status": row["status"], "rider_id": row["rider_id"], "pickup_at": row["pickup_at"]}
     last = (initial["status"], initial["rider_id"], initial["pickup_at"])
-    q = events.broadcaster.subscribe(request_id)
 
-    async def stream():
-        try:
-            yield frame(initial)
-            while not await request.is_disconnected():
-                try:
-                    await asyncio.wait_for(q.get(), timeout=15.0)
-                    while not q.empty():
-                        q.get_nowait()
-                    async with db.pool.connection() as conn2:
-                        cur2 = await conn2.execute(
-                            "SELECT status, rider_id, pickup_at FROM mission WHERE mission_id = %s",
-                            (mission_id,))
-                        r2 = await cur2.fetchone()
-                    if not r2:
-                        continue
-                    # A released claim (rider_id back to NULL) or a confirmed pickup changes what
-                    # the cockpit must show, even when the status string does not (AUDIT 10B P2-4).
-                    now_key = (r2["status"], r2["rider_id"], r2["pickup_at"])
-                    if now_key != last:
-                        last = now_key
-                        yield frame(r2)
-                        if r2["status"] in ("completed", "cancelled", "failed_screening"):
-                            break
-                except asyncio.TimeoutError:
-                    yield ": heartbeat\n\n"
-        except asyncio.CancelledError:
-            pass
-        finally:
-            events.broadcaster.unsubscribe(request_id, q)
+    async def load_next() -> tuple[dict | None, bool]:
+        nonlocal last
+        async with db.pool.connection() as conn2:
+            cur2 = await conn2.execute(
+                "SELECT status, rider_id, pickup_at FROM mission WHERE mission_id = %s",
+                (mission_id,))
+            r2 = await cur2.fetchone()
+        if not r2:
+            return None, False
+        # A released claim (rider_id back to NULL) or a confirmed pickup changes what
+        # the cockpit must show, even when the status string does not (AUDIT 10B P2-4).
+        now_key = (r2["status"], r2["rider_id"], r2["pickup_at"])
+        if now_key == last:
+            return None, False
+        last = now_key
+        should_stop = r2["status"] in ("completed", "cancelled", "failed_screening")
+        return _payload(r2), should_stop
 
-    return StreamingResponse(
-        stream(),
-        media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
-    )
+    return events.sse_stream(request, request_id, _payload(initial), load_next)

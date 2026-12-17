@@ -44,7 +44,7 @@ def test_add_list_and_remove_ops_contact():
     async def scenario():
         nonlocal created_id
         added = await ops.add_contact(
-            {"role": role, "name": "Ops Contact", "phone": "01711112222"}, user=_FAKE_ADMIN
+            ops.ContactBody(role=role, name="Ops Contact", phone="01711112222"), user=_FAKE_ADMIN
         )
         assert added["added"] is True
         created_id = added["contact_id"]
@@ -74,7 +74,7 @@ def test_add_list_and_remove_ops_contact():
 def test_add_ops_contact_rejects_incomplete_fields():
     async def scenario():
         with pytest.raises(HTTPException) as exc:
-            await ops.add_contact({"role": "   ", "name": "Ops", "phone": "017"}, user=_FAKE_ADMIN)
+            await ops.add_contact(ops.ContactBody(role="   ", name="Ops", phone="017"), user=_FAKE_ADMIN)
         assert exc.value.status_code == 422
 
     _run(_with_pool(scenario))

@@ -24,7 +24,7 @@ from psycopg_pool import AsyncConnectionPool
 
 import conftest
 from app import db, events, main
-from app.route import haversine_metres, offset_donor_origin
+from app.route import coarse_origin, haversine_metres, privacy_origin
 from app.routes import alerts, donors, leader, ops, requests as req_routes, rider, staff, track
 from test_counter import a_mission_ready, at_the_counter, staff_of
 from test_db_rules import db_today, demo_donor, new_request, slip_of
@@ -480,8 +480,10 @@ def test_hospital_scoped_expire_and_gps_rider_candidates(conn):
 def test_osrm_origin_offset_and_route_cloaking():
     d_lat, d_lng = 23.7300, 90.3900
     h_lat, h_lng = 23.7550, 90.4100
-    o_lat, o_lng = offset_donor_origin(d_lat, d_lng, h_lat, h_lng)
-    assert haversine_metres(d_lat, d_lng, o_lat, o_lng) >= 250.0
+    c_lat, c_lng = coarse_origin(d_lat, d_lng)
+    assert (c_lat, c_lng) == (23.73, 90.39)
+    p_lat, p_lng = privacy_origin(23.7345, 90.3945)
+    assert abs(p_lat - 23.7345) <= 0.01 and abs(p_lng - 90.3945) <= 0.01
 
     route = {
         "type": "LineString",
@@ -541,7 +543,7 @@ def test_http_routes_lockout_chat_block_ops_verify_and_request_guards():
             assert cv is False
 
         admin_u = {"user_id": admin_id, "account_type": "admin", "full_name": "Admin"}
-        vres = await ops.ops_verify_request(rid, {"approve": True}, user=admin_u)
+        vres = await ops.ops_verify_request(rid, ops.VerifyRequestBody(approve=True), user=admin_u)
         assert vres["verifier_role"] == "ops_duty"
 
         async with db.pool.connection() as conn:
@@ -609,7 +611,7 @@ def test_http_routes_lockout_chat_block_ops_verify_and_request_guards():
         assert exc_lock.value.status_code == 423
 
         # 4. Ops voucher approval via HTTP route
-        vout = await ops.approve_voucher(m_id, {"max_bdt": 10000}, user=admin_u)
+        vout = await ops.approve_voucher(m_id, ops.VoucherBody(max_bdt=10000), user=admin_u)
         assert vout["approved"] is True and vout["voucher_max_bdt"] > 0
 
         # 5. Track snapshot masks donor first name
