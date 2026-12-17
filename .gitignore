@@ -1,0 +1,26 @@
+# Repository-wide ignore rules. The application-level list lives in bloodride/.gitignore;
+# this file covers the things that must never enter git from the repository root.
+
+# Real patient paperwork: a hospital requisition slip carries a patient's name, age and diagnosis.
+# The file stays on the operator's disk for the pilot, it is simply never committed.
+blood-requisition-slip-*.jpeg
+blood-requisition-slip-*.jpg
+blood-requisition-slip-*.png
+blood-requisition-slip-*.pdf
+
+# Secrets: environment files (the committed templates are *.example) and Firebase service accounts
+.env
+.env.local
+.env.prod
+.env.development
+bloodride/.env
+bloodride/.env.local
+bloodride/.env.prod
+bloodride/backend/.env
+bloodride/backend/.env.local
+bloodride/backend/.env.prod
+bloodride/frontend/.env
+bloodride/frontend/.env.local
+bloodride/frontend/.env.prod
+google-services.json
+firebase-service-account*.json

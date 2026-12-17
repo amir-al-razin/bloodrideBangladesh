@@ -21,3 +21,19 @@ mobile/app/build/
 mobile/build/
 mobile/.gradle/
 mobile/local.properties
+
+# production environment files (the templates are committed, the filled-in copies are not)
+.env
+.env.local
+.env.prod
+!env.example
+!*.env.example
+
+# secrets that must never be committed from the app folders
+google-services.json
+firebase-service-account*.json
+
+# pilot paperwork: a requisition slip is a real patient's document
+blood-requisition-slip-*.jpeg
+blood-requisition-slip-*.jpg
+blood-requisition-slip-*.png
