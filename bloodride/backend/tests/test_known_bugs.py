@@ -124,7 +124,6 @@ def strings_in(payload):
 #   docs/DECISIONS.md, 2026-12-05: "The donor gives the rider a pickup code, the donor shows the
 #   blood bank counter an arrival code." Today the rider's own screen prints all three.
 # ======================================================================================================
-@open_bug(15, "the rider's API response carries the pickup, drop-off and arrival codes")
 def test_the_rider_is_never_sent_the_codes_the_donor_has_to_say(conn):
     mission, rider_id, codes, rid, donor = a_mission_ready(conn)
     me = {"user_id": rider_id}
@@ -136,7 +135,6 @@ def test_the_rider_is_never_sent_the_codes_the_donor_has_to_say(conn):
     assert not held, f"the rider is sent the {', '.join(held)} code, so the donor proves nothing: {held}"
 
 
-@open_bug(15, "the donor's API response has no pickup or drop-off code to read out")
 def test_the_donor_is_given_the_pickup_and_drop_off_codes_to_say(conn):
     mission, rider_id, codes, rid, donor = a_mission_ready(conn)
     seen = set(strings_in(call(conn, alerts.alert_details(rid, user={"user_id": donor}))))
@@ -149,7 +147,6 @@ def test_the_donor_is_given_the_pickup_and_drop_off_codes_to_say(conn):
 # Bug 17: a circle is only a trusted circle if membership was proven.
 #   docs/PLAN_PHASE1.md S1-2: "A donor cannot join by typing a name; a test proves it."
 # ======================================================================================================
-@open_bug(17, "sign-up records membership as proven with no invite code and no email check")
 def test_signing_up_with_a_circle_id_and_no_proof_is_not_membership(conn):
     circle = a_community(conn)                       # join_policy 'invite': a code is the proof
     phone = "0165" + str(uuid.uuid4().int)[:7]
@@ -160,7 +157,6 @@ def test_signing_up_with_a_circle_id_and_no_proof_is_not_membership(conn):
     assert row is None, f"a brand-new donor is a member, proven_by={row['proven_by']!r}, with no code and no email"
 
 
-@open_bug(17, "POST /api/me/settings makes any donor a member of any circle, proven_by 'leader'")
 def test_a_donor_cannot_join_a_circle_by_sending_its_id(conn):
     donor = a_donor(conn)
     circle = a_community(conn)
@@ -175,7 +171,6 @@ def test_a_donor_cannot_join_a_circle_by_sending_its_id(conn):
 #   docs/DECISIONS.md, 2026-12-05: "Family and donor see each other's first name only."
 #   docs/DECISIONS.md, 2026-12-01: a donor's home is the second most sensitive thing we hold.
 # ======================================================================================================
-@open_bug(18, "GET /api/track/<token> sends the donor's full name, and the page prints it")
 def test_the_family_page_names_the_donor_by_first_name_only(conn):
     mission, rider_id, codes, rid, donor = a_mission_ready(conn)
     conn.execute("UPDATE app_user SET full_name = 'Karim Hossain' WHERE user_id = %s", (donor,))
@@ -186,7 +181,6 @@ def test_the_family_page_names_the_donor_by_first_name_only(conn):
     assert names == ["Karim"], f"the family page is sent {names}"
 
 
-@open_bug(19, "the route line the family receives starts at the donor's front door")
 def test_the_family_payload_holds_no_point_near_the_donors_home(conn):
     mission, rider_id, codes, rid, donor = a_mission_ready(conn)
     home = conn.execute("""SELECT ST_Y(home_location::geometry) AS lat, ST_X(home_location::geometry) AS lng
@@ -213,7 +207,6 @@ def test_the_family_payload_holds_no_point_near_the_donors_home(conn):
 #   AGENTS.md: "Cannot accept stops future alerts." PROJECT.md: a permanent condition "can't donate,
 #   permanently".
 # ======================================================================================================
-@open_bug(20, "Cannot accept only switches alerts off, and the donor switches them back on")
 def test_cannot_accept_keeps_the_donor_out_after_they_switch_alerts_back_on(conn):
     mission, rider_id, codes, rid, donor = at_the_counter(conn)
     conn.execute("CALL record_outcome(%s, %s, 'cannot_accept', NULL, NULL)", (mission, staff_of(conn)))
@@ -223,7 +216,6 @@ def test_cannot_accept_keeps_the_donor_out_after_they_switch_alerts_back_on(conn
     assert donor not in ring, "the blood bank refused this donor, and one tap in Settings put them back in the search"
 
 
-@open_bug(20, "set_health_verdict overwrites a permanent 'cannot' when the donor answers again")
 def test_answering_the_questionnaire_again_cannot_lift_a_permanent_no(conn):
     donor = a_donor(conn, verdict=None)
     key = conn.execute("""SELECT q_key FROM health_question

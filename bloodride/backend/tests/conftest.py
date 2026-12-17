@@ -10,6 +10,7 @@ import pytest
 from psycopg.rows import dict_row
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from app import ratelimit          # noqa: E402
 from app.config import DATABASE_URL  # noqa: E402
 
 DB = os.getenv("TEST_DATABASE_URL", DATABASE_URL)
@@ -27,6 +28,19 @@ def db_today(conn):
 
 def connect(autocommit=True):
     return psycopg.connect(DB, autocommit=autocommit, row_factory=dict_row)
+
+
+@pytest.fixture(autouse=True)
+def reset_rate_limits():
+    """Every test starts with empty rate-limit windows.
+
+    The limiter is real (the tests that assert 429 rely on that), so without this a suite that makes
+    many requests from 127.0.0.1 would start failing for a reason that has nothing to do with the
+    code under test. The autouse fixture makes each test independent instead of order-dependent.
+    """
+    ratelimit.reset_rate_limits()
+    yield
+    ratelimit.reset_rate_limits()
 
 
 @pytest.fixture
