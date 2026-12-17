@@ -350,11 +350,22 @@ class LabelsTest {
         val ageEn = healthQuestionText("too_young_or_light", "fallback", AppLang.EN)
         val ageBn = healthQuestionText("too_young_or_light", "fallback", AppLang.BN)
         assertTrue(ageEn.contains("18") && ageEn.contains("60"))
+        assertTrue(!ageEn.contains("45"))
+        assertTrue(!ageBn.contains("45") && !ageBn.contains("৪৫"))
         assertTrue(hasBengali(ageBn))
 
         val feverEn = healthQuestionText("recent_fever", "fallback", AppLang.EN)
         val feverBn = healthQuestionText("recent_fever", "fallback", AppLang.BN)
         assertTrue(feverEn.contains("14") && feverEn.contains("antibiotics"))
         assertTrue(hasBengali(feverBn))
+    }
+
+    @Test
+    fun wave13ErrorKeysMatchAuthoritativeDatabaseMeanings() {
+        assertEquals(K.ErrPhoneNotVerified, errorKey("BR048"))
+        assertEquals(K.ErrOtpLocked, errorKey("otp_locked"))
+        assertEquals(K.ErrInvalidPaymentStatus, errorKey("BR052"))
+        assertEquals(K.ErrFareHelpNotRequested, errorKey("BR053"))
+        assertEquals(K.ErrTokenOwned, errorKey("token_owned"))
     }
 }

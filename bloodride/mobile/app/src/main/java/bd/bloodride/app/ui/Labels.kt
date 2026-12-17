@@ -180,7 +180,9 @@ enum class K {
     ErrNoDonor, ErrCircleUnverified, ErrHealthNotCleared, ErrNoMission, ErrMissionTaken,
     ErrNotOnDuty, ErrRiderBusy, ErrNotOnRequest, ErrNotYours, ErrRelayClosed, ErrNotOnTrip,
     ErrReadOnly, ErrNoFunds, ErrAlreadySponsored, ErrBadAmount, ErrAlreadyPaid,
-    ErrPhoneInMessage, ErrNoStock, ErrOtpLocked, ErrChanged, ErrWrongPassword, ErrWeakPassword,
+    ErrPhoneInMessage, ErrNoStock, ErrOtpLocked, ErrPhoneNotVerified, ErrChanged,
+    ErrInvalidPaymentStatus, ErrFareHelpNotRequested, ErrTokenOwned,
+    ErrWrongPassword, ErrWeakPassword,
     ErrSmsNotConfigured, ErrCannotCancel, ErrBadLocation, ErrSignedOut, ErrGone, ErrBadInput
 }
 
@@ -1344,9 +1346,25 @@ private val STRINGS: Map<K, CopyLine> = mapOf(
         "Too many wrong codes. Wait a few minutes before asking for another SMS." to
             "অনেকবার ভুল কোড হয়েছে। আরেকটি এসএমএস চাওয়ার আগে কয়েক মিনিট অপেক্ষা করুন।"
         ),
+    K.ErrPhoneNotVerified to (
+        "Verify this phone number with a one-time code before signing in." to
+            "সাইন ইন করার আগে একটি ওটিপি কোড দিয়ে এই ফোন নম্বরটি যাচাই করুন।"
+        ),
     K.ErrChanged to (
         "Something changed on the server. Refresh and try again." to
             "সার্ভারে কিছু বদলেছে। রিফ্রেশ করে আবার চেষ্টা করুন।"
+        ),
+    K.ErrInvalidPaymentStatus to (
+        "That payment status change is not allowed." to
+            "পেমেন্টের অবস্থার এই পরিবর্তনটি অনুমোদিত নয়।"
+        ),
+    K.ErrFareHelpNotRequested to (
+        "The family did not ask a charity fund to cover this ride." to
+            "এই রাইডের ভাড়া সহায়তার জন্য পরিবার চ্যারিটি ফান্ডের অনুরোধ করেনি।"
+        ),
+    K.ErrTokenOwned to (
+        "This device's notification token is already registered to another account. Sign out there first." to
+            "এই ডিভাইসের নোটিফিকেশন টোকেনটি ইতিমধ্যেই অন্য একটি অ্যাকাউন্টে নিবন্ধিত আছে। আগে সেখান থেকে সাইন আউট করুন।"
         ),
     K.ErrWrongPassword to (
         "The current password did not match. Nothing was changed." to
@@ -1384,14 +1402,14 @@ private val STRINGS: Map<K, CopyLine> = mapOf(
 // =====================================================================================
 // A health question in the donor's language. The questions live in the database and arrive in
 // English, so the same key always reads the same way here: 0018 deduplicated the questionnaire to
-// `too_young_or_light` (age under 18 or over 60, or under 45 kg) and `recent_fever` (fever, cold,
+// `too_young_or_light` (age under 18 or over 60) and `recent_fever` (fever, cold,
 // dengue, typhoid or antibiotics in the last 14 days). A key a later migration adds falls back to
 // the server's own sentence rather than to a gap.
 // =====================================================================================
 private val HEALTH_QUESTIONS: Map<String, CopyLine> = mapOf(
     "too_young_or_light" to (
-        "Are you under 18 or over 60, or under 45 kg?" to
-            "আপনার বয়স কি ১৮ বছরের কম বা ৬০ বছরের বেশি, অথবা ওজন ৪৫ কেজির কম?"
+        "Are you under 18 or over 60?" to
+            "আপনার বয়স কি ১৮ বছরের কম বা ৬০ বছরের বেশি?"
         ),
     "recent_fever" to (
         "Fever, cold, dengue, typhoid, or antibiotics in the last 14 days?" to
@@ -1529,8 +1547,12 @@ fun errorKey(code: String): K? = when (code) {
     "BR045", "phone_in_message", "bad_payment_status" -> K.ErrPhoneInMessage
     "BR046", "rider_too_far" -> K.ErrTooFar
     "BR047", "insufficient_stock" -> K.ErrNoStock
-    "BR048", "otp_locked" -> K.ErrOtpLocked
-    "BR049", "BR052", "BR053" -> K.ErrChanged
+    "BR048", "phone_not_verified" -> K.ErrPhoneNotVerified
+    "otp_locked" -> K.ErrOtpLocked
+    "BR049" -> K.ErrChanged
+    "BR052", "invalid_payment_status" -> K.ErrInvalidPaymentStatus
+    "BR053", "fare_help_not_requested" -> K.ErrFareHelpNotRequested
+    "token_owned" -> K.ErrTokenOwned
     "BR050", "wrong_password", "current_password_mismatch" -> K.ErrWrongPassword
     "BR051", "weak_password" -> K.ErrWeakPassword
 
