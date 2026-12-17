@@ -91,14 +91,14 @@ const SCENARIOS: ScenarioMeta[] = [
       "When shelf stock is unavailable or platelets (Plt Apheresis) are needed fresh, all 8 stages run end-to-end: human slip check, widening rings, escorted pickup, counter handover, DB-enforced 20-minute rest, and return drop-off.",
     badges: [
       { text: "8-stage full escort", tone: "cobalt" },
-      { text: "250m pickup geofence", tone: "crimson" },
+      { text: "300m pickup / 350m drop-off geofence", tone: "crimson" },
       { text: "20m DB rest lock (BR030)", tone: "emerald" },
     ],
     highlightedStages: [1, 2, 3, 4, 5, 6, 7, 8],
     stageNotes: {
       2: "Blood bank staff confirm no shelf stock and trigger live donor matching immediately.",
       4: "Donor passes Dhaka 4-cause deferral screen, chooses escorted bike or safe CNG/car voucher, and backup donors queue automatically.",
-      5: "Rider sees area/distance first, gets pre-pickup Call donor button after accept, verifies donor-only 4-digit pickup_code within 250 m.",
+      5: "Rider sees area/distance first, gets pre-pickup Call donor button after accept, verifies donor-only 4-digit pickup_code within 300 m.",
       6: "Counter arrival_code triggers Leg-1 payout_entry; staff record verdict-only outcome without typing any diagnosis.",
       7: "Family tracks cloaked 600 m offset route with first-name-only board and phone-filtered masked chat during the 20m recovery.",
       8: "Drop-off code unlocks Leg-2 payout_entry, generates A4 certificate + attendance letter, and queues next-day care check.",
@@ -277,7 +277,7 @@ const STAGES: Stage[] = [
     steps: [
       "On-duty vetted riders browse open trips showing area and distance only (no donor name, street address, or phone before accepting).",
       "After accepting, the rider completes the spare helmet + charged phone checklist and unlocks a pre-pickup-only Call donor button (strictly while en_route before pickup_at).",
-      "At pickup, the rider enters the donor-only 4-digit pickup_code verified inside a 250 m GPS geofence (with a 5-try lockout); donor phone and pickup pin vanish immediately once confirmed.",
+      "At pickup, the rider enters the donor-only 4-digit pickup_code verified inside a 300 m GPS geofence (with a 5-try lockout); donor phone and pickup pin vanish immediately once confirmed.",
       "Family settles the fixed published ride fare (bKash, Nagad, or card) or a Campus Charity Fund sponsors it - blood is always free.",
     ],
     fallback: {
@@ -419,7 +419,7 @@ const DB_RULES: DbRuleGroup[] = [
     codes: "BR030 · BR032 · BR033 · BR047",
     title: "20m DB rest & geofenced 4-digit codes",
     detail:
-      "Refuses early return leg with BR030 until 20-minute rest completes, enforces 250 m geofence + 5-try lockout on donor-held pickup/arrival/dropoff codes.",
+      "Refuses early return leg with BR030 until 20-minute rest completes, enforces 300 m pickup / 350 m drop-off geofence + 5-try lockout on donor-held pickup/arrival/dropoff codes.",
     href: "/ops",
     linkLabel: "Ops desk",
     actors: ["ops", "rider", "staff"],

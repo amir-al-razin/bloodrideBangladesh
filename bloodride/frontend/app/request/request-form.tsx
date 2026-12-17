@@ -129,7 +129,10 @@ export default function RequestForm() {
     setSampleBusy(true);
     try {
       const res = await fetch("/api/dev/sample-slip", { cache: "no-store" });
-      if (!res.ok) throw new Error(tx("The sample slip is only available in development", "নমুনা স্লিপ শুধু ডেভেলপমেন্টে পাওয়া যায়"));
+      if (!res.ok) {
+        setError(tx("The sample slip is only available in development", "নমুনা স্লিপ শুধু ডেভেলপমেন্টে পাওয়া যায়"));
+        return;
+      }
       const blob = await res.blob();
       setSlip(new File([blob], "umch-requisition-slip.jpg", { type: blob.type || "image/jpeg" }));
       setSlipNote(
@@ -139,7 +142,7 @@ export default function RequestForm() {
         ),
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : tx("Could not load the sample slip", "নমুনা স্লিপ লোড করা গেল না"));
+      setError(errorText(err, lang) || tx("Could not load the sample slip", "নমুনা স্লিপ লোড করা গেল না"));
     } finally {
       setSampleBusy(false);
     }

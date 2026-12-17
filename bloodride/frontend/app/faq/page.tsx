@@ -54,8 +54,8 @@ const FAQS: { q: [string, string]; a: [string, string]; href?: string; link?: [s
   {
     q: ["How do the 4-digit pickup, arrival, and drop-off codes work?", "৪ সংখ্যার পিকআপ, আগমন ও ড্রপ-অফ কোড কীভাবে কাজ করে?"],
     a: [
-      "The donor holds three separate 4-digit codes: a pickup_code verified by the rider inside a 250 m GPS geofence (with a 5-try lockout), an arrival_code verified by blood bank staff at the counter (unlocking rider Leg-1 payout), and a dropoff_code entered when the donor returns safely home (unlocking Leg-2 payout).",
-      "ডোনারের কাছে তিনটি আলাদা ৪ সংখ্যার কোড থাকে: pickup_code রাইডার ২৫০ মিটার জিপিএস জিওফেন্সের ভেতরে যাচাই করেন (৫ বার ভুল হলে লক), arrival_code ব্লাড ব্যাংক কাউন্টারের স্টাফ যাচাই করেন (এতে রাইডারের ১ম ধাপের পেমেন্ট খোলে), আর dropoff_code ডোনার নিরাপদে বাসায় পৌঁছালে দেওয়া হয় (২য় ধাপের পেমেন্ট খোলে)।",
+      "The donor holds three separate 4-digit codes: a pickup_code verified by the rider inside a 300 m GPS geofence (with a 5-try lockout), an arrival_code verified by blood bank staff at the counter (unlocking rider Leg-1 payout), and a dropoff_code entered when the donor returns safely home inside a 350 m geofence (unlocking Leg-2 payout).",
+      "ডোনারের কাছে তিনটি আলাদা ৪ সংখ্যার কোড থাকে: pickup_code রাইডার ৩০০ মিটার জিপিএস জিওফেন্সের ভেতরে যাচাই করেন (৫ বার ভুল হলে লক), arrival_code ব্লাড ব্যাংক কাউন্টারের স্টাফ যাচাই করেন (এতে রাইডারের ১ম ধাপের পেমেন্ট খোলে), আর dropoff_code ডোনার নিরাপদে বাসায় পৌঁছালে ৩৫০ মিটার জিওফেন্সের ভেতরে দেওয়া হয় (২য় ধাপের পেমেন্ট খোলে)।",
     ],
   },
   {

@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ApiError, get, post } from "@/lib/api";
 import { monthName, useLang, errorText } from "@/lib/i18n";
+import LoadingCards from "@/components/loading";
 
 // The certificate and the attendance letter, on one printable A4 page.
 // The 90-day date is not printed here: it is the donor's own page and nobody else's business.
@@ -58,7 +59,7 @@ export default function Certificate() {
       </>
     );
   }
-  if (!c) return <p className="muted">{tx("Loading...", "লোড হচ্ছে...")}</p>;
+  if (!c) return <LoadingCards rows={2} />;
 
   const donatedOn = new Date(c.donated_on);
   const date = `${donatedOn.getDate()} ${monthName(donatedOn, lang, true)} ${donatedOn.getFullYear()}`;

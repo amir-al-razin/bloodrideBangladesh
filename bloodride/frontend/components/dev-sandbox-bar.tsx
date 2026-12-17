@@ -11,7 +11,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { useLang } from "@/lib/i18n";
+import { errorText, useLang } from "@/lib/i18n";
 
 type DevTrip = {
   trip_id: number;
@@ -181,7 +181,7 @@ export default function DevSandboxBar() {
           : "Done.",
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : "That did not work");
+      setError(errorText(err, lang));
     } finally {
       setBusy("");
     }
@@ -202,7 +202,7 @@ export default function DevSandboxBar() {
           `stalled ${data.stalled_notified}, claims released ${data.abandoned_trips_released}.`,
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : "That did not work");
+      setError(errorText(err, lang));
     } finally {
       setBusy("");
     }
@@ -223,7 +223,7 @@ export default function DevSandboxBar() {
       await load();
       setNote(`Test alert queued for ${data.devices ?? 0} device(s) through ${data.provider}.`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "That did not work");
+      setError(errorText(err, lang));
     } finally {
       setBusy("");
     }
