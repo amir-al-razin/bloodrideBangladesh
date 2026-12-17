@@ -74,6 +74,7 @@ def test_charity_fund_contribute_sponsor_and_immutable_ledger(conn):
         (rid, d),
     )
     mission = conn.execute("CALL accept_request(%s, %s, NULL, NULL)", (rid, d)).fetchone()["p_mission_id"]
+    conn.execute("UPDATE blood_request SET needs_fare_help = true WHERE request_id = %s", (rid,))
 
     sp = conn.execute("CALL sponsor_mission_fare(%s, %s, %s, NULL, NULL)", (mission, fid, admin)).fetchone()
     assert sp["p_amount_bdt"] > 0

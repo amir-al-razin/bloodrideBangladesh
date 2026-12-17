@@ -431,7 +431,8 @@ def test_female_120_day_cooldown_and_cannot_accept_promotes_backup(conn):
 
 def test_dhaka_health_questions_and_temp_deferral(conn):
     qkeys = {r["q_key"] for r in conn.execute("SELECT q_key FROM health_question WHERE active")}
-    assert {"underweight_50kg", "recent_antibiotics_14d", "low_hb_anemia_history"} <= qkeys
+    assert {"underweight_50kg", "fever_2w", "low_hb_anemia_history"} <= qkeys
+    assert "recent_antibiotics_14d" not in qkeys
 
     mission, _, _, _, donor = at_the_counter(conn)
     conn.execute("CALL record_outcome(%s, %s, 'not_today', NULL, NULL)", (mission, staff_of(conn)))

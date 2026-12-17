@@ -477,9 +477,19 @@ def test_production_boot_guard_refuses_weak_configuration():
                                                   "SESSION_SECRET": good_secret,
                                                   "SMS_DEBUG_RETURN_OTP": "true"})
     assert any("SMS_DEBUG_RETURN_OTP" in p for p in problems)
-    assert config.production_config_problems({"ENVIRONMENT": "production",
-                                              "SESSION_SECRET": good_secret,
-                                              "SMS_DEBUG_RETURN_OTP": "false"}) == []
+    assert config.production_config_problems({
+        "ENVIRONMENT": "production",
+        "SESSION_SECRET": good_secret,
+        "LINK_SECRET": good_secret,
+        "SMS_DEBUG_RETURN_OTP": "false",
+        "SMS_PROVIDER": "ssl_wireless",
+        "SSLWIRELESS_API_TOKEN": "tok-123456",
+        "SSLWIRELESS_SID": "BLOODRIDE",
+        "PUSH_PROVIDER": "fcm",
+        "FCM_PROJECT_ID": "bloodride-prod",
+        "FCM_SERVICE_ACCOUNT_JSON": "/run/secrets/fcm.json",
+        "OSRM_URL": "http://osrm:5000",
+    }) == []
 
 
 # ----------------------------------------------------------------------
