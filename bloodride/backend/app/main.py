@@ -1,68 +1,81 @@
 """BloodRide API. Run:  uvicorn app.main:app --reload --port 8000  (from backend/)."""
 import asyncio
-from collections import defaultdict, deque
 import logging
-import os
-import time
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from . import db, notify, search, slip_check
+from . import config, db, events, notify, push, ratelimit, search, slip_check, sms
 from .config import CORS_ORIGINS
-from .routes import admin, alerts, auth, donors, leader, ops, requests, rider, staff, track
+from .routes import (admin, alerts, auth, dev_sandbox, devices, donors, leader, ops, requests,
+                     rider, staff, track)
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
+log = logging.getLogger("bloodride.main")
+
+# Emission order in main() and the middleware below: rate limit first (cheap, and it must answer a
+# 429 before any database work), then security headers on every response including that 429.
+_SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "Permissions-Policy": "geolocation=(self), camera=(self), microphone=()",
+}
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # A production container with a default secret or with OTP debugging on must not serve traffic.
+    problems = config.production_config_problems()
+    if problems:
+        raise RuntimeError("refusing to start in production: " + "; ".join(problems))
     await db.pool.open(wait=True)
     tasks = [asyncio.create_task(notify.telegram_poller()), asyncio.create_task(search.loop())]
     yield
     for t in tasks:
         t.cancel()
+    await events.broadcaster.stop()
     await db.pool.close()
 
 
-app = FastAPI(title="BloodRide API", version="0.2.0-stage1", lifespan=lifespan)
-app.add_middleware(CORSMiddleware, allow_origins=CORS_ORIGINS, allow_methods=["*"], allow_headers=["*"])
+app = FastAPI(title="BloodRide API", version="0.3.0-pilot", lifespan=lifespan)
+app.add_middleware(CORSMiddleware, allow_origins=CORS_ORIGINS, allow_credentials=True,
+                   allow_methods=["*"], allow_headers=["*"],
+                   expose_headers=["Retry-After"])
 
-# Lightweight per-IP rate limiter for public write endpoints (0-cost, no Redis needed).
-_RATE_BUCKETS: dict[tuple[str, str], deque[float]] = defaultdict(deque)
-_RATE_RULES: dict[tuple[str, str], tuple[int, float]] = {
-    ("POST", "/api/auth/login"): (30, 60.0),
-    ("POST", "/api/auth/signup"): (15, 60.0),
-    ("POST", "/api/requests"): (20, 60.0),
-}
+
+def _match_rate_rule(method: str, path: str):
+    """Kept for callers that ask main what the limiter does. The rules live in ratelimit.py."""
+    rules = ratelimit.match_rule(method, path)
+    if not rules:
+        return None
+    first = rules[0]
+    return first.name, first.limit, first.window
 
 
 @app.middleware("http")
 async def rate_limit_middleware(request: Request, call_next):
-    if os.getenv("DISABLE_RATE_LIMIT") != "1":
-        rule = _RATE_RULES.get((request.method, request.url.path))
-        if rule:
-            limit, window = rule
-            ip = (request.headers.get("cf-connecting-ip")
-                  or (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
-                  or (request.client.host if request.client else "unknown"))
-            key = (ip, request.url.path)
-            now = time.monotonic()
-            bucket = _RATE_BUCKETS[key]
-            while bucket and now - bucket[0] > window:
-                bucket.popleft()
-            if len(bucket) >= limit:
-                return JSONResponse(
-                    status_code=429,
-                    content={"detail": {"error": "rate_limited", "message": "Too many requests. Please wait a minute."}},
-                )
-            bucket.append(now)
-    return await call_next(request)
+    return await ratelimit.middleware(request, call_next)
 
-for r in (auth, requests, track, alerts, donors, rider, staff, admin, ops, leader):
+
+@app.middleware("http")
+async def security_headers_middleware(request: Request, call_next):
+    response = await call_next(request)
+    for name, value in _SECURITY_HEADERS.items():
+        response.headers.setdefault(name, value)
+    return response
+
+
+for r in (auth, requests, track, alerts, donors, rider, staff, admin, ops, leader, devices):
     app.include_router(r.router)
+
+# The dev sandbox is a local testing surface, never part of a deployment: it exists only when this
+# process is not production, and each of its routes checks again on every call (routes/dev_sandbox).
+if not config.IS_PRODUCTION:
+    app.include_router(dev_sandbox.router)
+    log.info("dev sandbox mounted at /api/dev (ENVIRONMENT=%s)", config.ENVIRONMENT)
 
 
 @app.post("/api/payments/webhook")
@@ -93,4 +106,6 @@ async def health():
         row = await asyncio.wait_for(_check(), timeout=3.0)
     except Exception as exc:
         raise HTTPException(503, {"ok": False, "error": "db_unavailable"}) from exc
-    return {"ok": True, **row, "ocr": slip_check.ocr_available(), "telegram": notify.telegram_enabled()}
+    return {"ok": True, **row, "ocr": slip_check.ocr_available(), "telegram": notify.telegram_enabled(),
+            "sms_provider": sms.provider(), "push_provider": push.provider(),
+            "environment": config.ENVIRONMENT}

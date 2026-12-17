@@ -5,7 +5,7 @@ import psycopg
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from .. import db
+from .. import db, push
 from ..auth import donor_user
 
 router = APIRouter(prefix="/api/alerts")
@@ -19,13 +19,16 @@ async def alert_details(request_id: int, user: dict = Depends(donor_user)):
         cur = await conn.execute(
             """SELECT a.request_id, a.donor_id, u.full_name AS donor, a.distance_km, a.round_no,
                       a.response, a.seen_at, r.blood_group, r.bags_needed, r.urgency, r.needed_by,
-                      r.status AS request_status, h.name AS hospital, h.address,
+                      r.status AS request_status, r.component, r.request_mode,
+                      c.name AS source_circle,
+                      h.name AS hospital, h.address,
                       ST_Y(h.location::geometry) AS lat, ST_X(h.location::geometry) AS lng,
                       (SELECT count(*) FROM mission m WHERE m.request_id = r.request_id
                           AND m.status NOT IN ('cancelled', 'failed_screening')) AS bags_filled,
-                      mine.mission_id, mine.status AS mission_status, mine.travel_mode, mine.arrival_code,
+                      mine.mission_id, mine.status AS mission_status, mine.travel_mode,
+                      mine.pickup_code, mine.dropoff_code, mine.arrival_code,
                       mine.pickup_at, mine.donated_at, mine.rest_minutes,
-                      mine.car_booked_at,
+                      mine.car_booked_at, mine.voucher_approved_at, mine.voucher_max_bdt,
                       greatest(0, ceil(extract(epoch FROM (coalesce(mine.donated_at, now())
                         + make_interval(mins => mine.rest_minutes) - now())) / 60)::int)
                         AS rest_minutes_left,
@@ -45,6 +48,7 @@ async def alert_details(request_id: int, user: dict = Depends(donor_user)):
                  JOIN blood_request r USING (request_id)
                  JOIN hospital h USING (hospital_id)
                  JOIN app_user u ON u.user_id = a.donor_id
+                 LEFT JOIN community c ON c.community_id = r.community_id
                  LEFT JOIN mission mine ON mine.request_id = a.request_id AND mine.donor_id = a.donor_id
                 LEFT JOIN rider rl ON rl.user_id = mine.rider_id
                 WHERE a.request_id = %s AND a.donor_id = %s""", (request_id, donor_id))
@@ -108,6 +112,8 @@ async def accept(request_id: int, body: dict | None = None, user: dict = Depends
                         "CALL share_pickup_location(%s::int, %s::int, %s::double precision, %s::double precision)",
                         (res["p_mission_id"], donor_id, float(plat), float(plng)))
     if res["p_result"] == "accepted":
+        # a new mission exists: tell the rider (assigned, or every on-duty rider on the open board)
+        push.schedule(push.rider_dispatch(res["p_mission_id"]))
         return {"result": "accepted", "mission_id": res["p_mission_id"], "needs_ride": needs_ride,
                 "message": "Thank you, you’re reserved for this request, please head to the hospital"}
     return {"result": "backup",
@@ -204,8 +210,13 @@ async def send(request_id: int, body: dict, user: dict = Depends(donor_user)):
     async with db.tx() as conn:
         try:
             await conn.execute("CALL send_message(%s::int, %s::int, %s)", (request_id, user["user_id"], text))
+        except HTTPException:
+            raise
         except Exception as exc:                              # noqa: BLE001 - mapped to a clear answer
             code = getattr(exc, "sqlstate", None)
+            if code == "BR045":
+                raise HTTPException(422, {"error": "phone_in_message",
+                                          "message": "Phone numbers cannot be shared in masked chat"}) from exc
             if code == "BR025":
                 raise HTTPException(403, {"error": "not_on_request",
                                           "message": "Only the family and the donors on this request can write here"}) from exc
@@ -220,13 +231,18 @@ async def can_i_donate(request_id: int, user: dict = Depends(donor_user)):
         cur = await conn.execute(
             "SELECT verdict, wait_until, valid_until FROM health_verdict WHERE donor_id = %s", (user["user_id"],))
         row = await cur.fetchone()
+    # `wait_until` rides along so a Bangla screen can say the date in Bangla instead of quoting
+    # this English sentence. Additive: every existing reader still gets `message`.
     if not row:
-        return {"verdict": "unasked", "message": "Please answer the health questions first"}
+        return {"verdict": "unasked", "message": "Please answer the health questions first",
+                "wait_until": None}
     if row["verdict"] == "can_donate":
-        return {"verdict": "can_donate", "message": "You can donate today"}
+        return {"verdict": "can_donate", "message": "You can donate today", "wait_until": None}
     if row["verdict"] == "wait":
-        return {"verdict": "wait", "message": f"You can donate from {row['wait_until']}"}
-    return {"verdict": "cannot", "message": "Please talk to the blood bank doctor about donating"}
+        return {"verdict": "wait", "message": f"You can donate from {row['wait_until']}",
+                "wait_until": row["wait_until"]}
+    return {"verdict": "cannot", "message": "Please talk to the blood bank doctor about donating",
+            "wait_until": None}
 
 
 @router.post("/{request_id}/report")

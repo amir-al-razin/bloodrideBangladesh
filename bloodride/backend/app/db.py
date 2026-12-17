@@ -37,13 +37,18 @@ NAMED_ERRORS = {
     "BR006": (409, "This request is closed"),
     "BR007": (409, "You have already answered this request"),
     "BR008": (403, "Only staff of this hospital can do this"),
-    "BR009": (409, "Donor numbers open once the hospital has approved your request"),
-    "BR010": (409, "Donor numbers are not unlocked for this request"),
-    "BR011": (410, "Donor numbers are closed for this request (it ended, or 48 hours have passed)"),
     "BR012": (409, "This request was already approved or rejected"),
     "BR013": (401, "Wrong phone number or password"),
     "BR014": (409, "This phone number already has an account"),
     "BR015": (403, "This phone number is blocked from sending requests. Please contact the hospital."),
+    "BR039": (423, "Code entry is locked after too many wrong attempts. Contact ops."),
+    "BR040": (409, "Ledger entries are append-only and cannot be modified or deleted"),
+    "BR045": (422, "Phone numbers cannot be shared in masked chat"),
+    "BR046": (409, "Move closer to the pickup or drop-off point before confirming"),
+    "BR047": (409, "Not enough blood bank stock for this component and blood group"),
+    "BR048": (403, "Verify this phone number with a one-time code before signing in"),
+    "BR050": (403, "The current password is not correct"),
+    "BR051": (422, "Choose a password of at least 8 characters that is not a shared demo password"),
 }
 
 

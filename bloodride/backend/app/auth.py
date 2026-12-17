@@ -12,6 +12,8 @@ async def current_user(token: str | None) -> dict | None:
     async with db.pool.connection() as conn:
         cur = await conn.execute(
             """SELECT u.user_id, u.full_name, u.phone, u.account_type,
+                      (u.phone_verified_at IS NOT NULL) AS phone_verified,
+                      u.must_change_password,
                       st.hospital_id, h.name AS hospital,
                       EXISTS (SELECT 1 FROM donor d WHERE d.user_id = u.user_id) AS is_donor
                  FROM user_session s

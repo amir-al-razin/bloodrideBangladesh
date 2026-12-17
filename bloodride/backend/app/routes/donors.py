@@ -23,10 +23,13 @@ class Settings(BaseModel):
     """Only the fields that are sent are changed."""
     is_available: bool | None = None
     community_id: int | None = None
+    invite_code: str | None = None
     clear_community: bool = False
     quiet_hours: str | None = None          # '22:00-07:00', or "" to clear
     max_km: float | None = None
     alerts_per_week: int | None = None
+    sex: str | None = None
+    pickup_landmark: str | None = None
 
 
 class HealthAnswers(BaseModel):
@@ -90,6 +93,7 @@ async def donor_profile(donor_id: int):
             """SELECT d.user_id AS donor_id, u.full_name, u.phone, d.blood_group, u.community_id,
                       c.name AS community, c.kind AS community_kind,
                       d.is_available, d.next_eligible_date, d.current_location_at, u.created_at AS member_since,
+                      d.sex, d.pickup_landmark,
                       (SELECT max(donated_on) FROM donation WHERE donor_id = d.user_id) AS last_donated,
                       (SELECT count(*) FROM donation WHERE donor_id = d.user_id) AS donations,
                       d.quiet_hours, d.max_km, d.alerts_per_week,
@@ -131,14 +135,76 @@ async def update_settings(body: Settings, user: dict = Depends(donor_user)):
                 raise HTTPException(422, {"error": "bad_cap", "message": "Between 1 and 50 alerts a week"})
             await conn.execute("UPDATE donor SET alerts_per_week = %s WHERE user_id = %s",
                                (body.alerts_per_week, donor_id))
+        if body.sex is not None:
+            if body.sex not in ("male", "female"):
+                raise HTTPException(422, {"error": "bad_sex", "message": "Sex must be male or female"})
+            await conn.execute("UPDATE donor SET sex = %s WHERE user_id = %s", (body.sex, donor_id))
+        if body.pickup_landmark is not None:
+            landmark = body.pickup_landmark.strip()[:120] or None
+            await conn.execute("UPDATE donor SET pickup_landmark = %s WHERE user_id = %s", (landmark, donor_id))
         if body.clear_community:
             await conn.execute("UPDATE app_user SET community_id = NULL WHERE user_id = %s", (donor_id,))
         elif body.community_id is not None:
+            cur = await conn.execute(
+                "SELECT community_id, join_policy FROM community WHERE community_id = %s",
+                (body.community_id,))
+            comm = await cur.fetchone()
+            if not comm:
+                raise HTTPException(404, {"error": "circle_not_found", "message": "Unknown circle"})
+            code_clean = (body.invite_code or "").strip().upper()
+            if comm["join_policy"] == "open":
+                await conn.execute("UPDATE app_user SET community_id = %s WHERE user_id = %s",
+                                   (body.community_id, donor_id))
+                await conn.execute("""INSERT INTO community_member (community_id, user_id, proven_by)
+                                      VALUES (%s, %s, 'leader') ON CONFLICT DO NOTHING""",
+                                   (body.community_id, donor_id))
+            elif code_clean:
+                cur = await conn.execute(
+                    """UPDATE community_invite
+                          SET uses_left = uses_left - 1
+                        WHERE code = %s
+                          AND community_id = %s
+                          AND kind = 'member'
+                          AND (expires_at IS NULL OR expires_at > now())
+                          AND (uses_left IS NULL OR uses_left > 0)
+                       RETURNING created_by""",
+                    (code_clean, body.community_id))
+                inv = await cur.fetchone()
+                if not inv:
+                    raise HTTPException(422, {"error": "invite_bad",
+                                              "message": "That invite code is not valid for this circle"})
+                await conn.execute("UPDATE app_user SET community_id = %s WHERE user_id = %s",
+                                   (body.community_id, donor_id))
+                await conn.execute("""INSERT INTO community_member (community_id, user_id, proven_by)
+                                      VALUES (%s, %s, 'invite_code') ON CONFLICT DO NOTHING""",
+                                   (body.community_id, donor_id))
+                if inv["created_by"] and inv["created_by"] != donor_id:
+                    await conn.execute(
+                        "INSERT INTO referral (invitee_id, inviter_id, community_id) VALUES (%s, %s, %s) ON CONFLICT DO NOTHING",
+                        (donor_id, inv["created_by"], body.community_id))
+        elif (body.invite_code or "").strip():
+            code_clean = (body.invite_code or "").strip().upper()
+            cur = await conn.execute(
+                """UPDATE community_invite
+                      SET uses_left = uses_left - 1
+                    WHERE code = %s
+                      AND kind = 'member'
+                      AND (expires_at IS NULL OR expires_at > now())
+                      AND (uses_left IS NULL OR uses_left > 0)
+                   RETURNING community_id, created_by""",
+                (code_clean,))
+            inv = await cur.fetchone()
+            if not inv:
+                raise HTTPException(422, {"error": "invite_bad", "message": "That invite code is not valid"})
             await conn.execute("UPDATE app_user SET community_id = %s WHERE user_id = %s",
-                               (body.community_id, donor_id))
+                               (inv["community_id"], donor_id))
             await conn.execute("""INSERT INTO community_member (community_id, user_id, proven_by)
-                                  VALUES (%s, %s, 'leader') ON CONFLICT DO NOTHING""",
-                               (body.community_id, donor_id))
+                                  VALUES (%s, %s, 'invite_code') ON CONFLICT DO NOTHING""",
+                               (inv["community_id"], donor_id))
+            if inv["created_by"] and inv["created_by"] != donor_id:
+                await conn.execute(
+                    "INSERT INTO referral (invitee_id, inviter_id, community_id) VALUES (%s, %s, %s) ON CONFLICT DO NOTHING",
+                    (donor_id, inv["created_by"], inv["community_id"]))
     return await donor_profile(donor_id)
 
 

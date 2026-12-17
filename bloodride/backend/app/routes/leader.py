@@ -6,6 +6,7 @@ read has no join to health_verdict at all, by construction.
 """
 import json
 
+import psycopg
 from fastapi import APIRouter, Depends, HTTPException
 
 from .. import db
@@ -86,3 +87,38 @@ async def remove_member(user_id: int, user: dict = Depends(leader_user)):
         if cur.rowcount == 0:
             raise HTTPException(404, {"error": "not_in_circle", "message": "That person is not in your circle"})
     return {"removed": True}
+
+
+@router.post("/invites", status_code=201)
+async def create_invite(body: dict, user: dict = Depends(leader_user)):
+    """Create a cryptographic BR-XXXXXXXX invite code for the leader's circle."""
+    kind = (body.get("kind") or "member").strip().lower()
+    if kind not in ("member", "family"):
+        raise HTTPException(422, {"error": "bad_kind", "message": "kind must be member or family"})
+    try:
+        uses = int(body.get("uses", 10))
+        days = int(body.get("days", 30))
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(422, {"error": "bad_input", "message": "uses and days must be whole numbers"}) from exc
+    if uses <= 0 or days <= 0:
+        raise HTTPException(422, {"error": "bad_input", "message": "uses and days must be positive"})
+
+    async with db.tx() as conn:
+        cid = body.get("community_id") if user["account_type"] == "admin" else None
+        if cid is None:
+            cur = await conn.execute("SELECT community_id FROM app_user WHERE user_id = %s", (user["user_id"],))
+            row = await cur.fetchone()
+            cid = row["community_id"] if row else None
+        if cid is None:
+            raise HTTPException(404, {"error": "no_circle", "message": "No circle associated with this account"})
+        try:
+            cur = await conn.execute(
+                "CALL create_community_invite(%s::int, %s::int, %s, %s::int, %s::int, NULL)",
+                (user["user_id"], int(cid), kind, uses, days),
+            )
+            res = await cur.fetchone()
+        except psycopg.Error as exc:
+            if exc.sqlstate == "BR008":
+                raise HTTPException(403, {"error": "not_allowed", "message": "You cannot create invites for this circle"}) from exc
+            raise
+    return {"code": res["p_code"], "community_id": int(cid), "kind": kind, "uses": uses, "days": days}

@@ -193,3 +193,34 @@ async def approval_overdue(request_id: int) -> int:
                                         {"title": title, "body": body, "url": f"{FRONTEND_URL}/staff"})
     log.info("[escalation] request %s: %s reminders sent", request_id, sent)
     return sent
+
+
+async def standby_ping(request_id: int) -> int:
+    """Zero-PII standby ping when an incoming slip passes automated checks (staff still must approve).
+    Does NOT create donor_alert rows; only tells nearby active donors to keep alerts enabled."""
+    async with db.pool.connection() as conn:
+        cur = await conn.execute(
+            """SELECT r.blood_group, r.component, h.name AS hospital, c.address
+                 FROM blood_request r
+                 JOIN hospital h USING (hospital_id)
+                 JOIN donor d ON d.blood_group = r.blood_group AND d.is_available
+                  AND (d.next_eligible_date IS NULL OR d.next_eligible_date <= current_date)
+                  AND ST_DWithin(d.home_location, h.location, 8000)
+                 JOIN health_verdict hv ON hv.donor_id = d.user_id AND hv.verdict = 'can_donate'
+                 JOIN notification_channel c ON c.user_id = d.user_id
+                  AND c.channel_type = 'web_push' AND c.is_active
+                WHERE r.request_id = %s
+                LIMIT 10""",
+            (request_id,),
+        )
+        rows = await cur.fetchall()
+    sent = 0
+    for row in rows:
+        payload = {
+            "title": f"Standby: {row['blood_group']} ({row['component']}) near {row['hospital']}",
+            "body": "A request is awaiting blood-bank sign-off nearby. Keep alerts on if you can help.",
+            "url": f"{FRONTEND_URL}/donor",
+        }
+        sent += await asyncio.to_thread(_send_push, json.loads(row["address"]), payload)
+    log.info("[standby] request %s: %s zero-PII standby pings sent", request_id, sent)
+    return sent

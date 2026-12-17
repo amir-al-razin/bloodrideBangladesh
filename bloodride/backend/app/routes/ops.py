@@ -11,6 +11,8 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from .. import db
 from ..auth import admin_user
+from .auth import clean_phone
+from .requests import COMPONENTS, GROUPS, start_alert_round, start_circle_round
 
 router = APIRouter(prefix="/api/ops")
 
@@ -242,3 +244,202 @@ async def block(user_id: int, user: dict = Depends(admin_user)):
         if cur.rowcount == 0:
             raise HTTPException(404, {"error": "not_found", "message": "No such account"})
     return {"blocked": True}
+
+
+@router.post("/requests/{request_id}/verify")
+async def ops_verify_request(request_id: int, body: dict | None = None, user: dict = Depends(admin_user)):
+    """Ops duty officer approves or rejects an overdue/escalated slip (records verifier_role = 'ops_duty')."""
+    approve = bool((body or {}).get("approve", True))
+    async with db.tx() as conn:
+        cur = await conn.execute("SELECT slip_id FROM blood_request WHERE request_id = %s", (request_id,))
+        row = await cur.fetchone()
+        if not row:
+            raise HTTPException(404, {"error": "not_found", "message": "Request not found"})
+        await conn.execute("CALL review_slip(%s::int, %s::int, %s::boolean)",
+                           (row["slip_id"], user["user_id"], approve))
+    out = {"request_id": request_id, "approved": approve, "verifier_role": "ops_duty"}
+    if approve:
+        out["circle"] = await start_circle_round(request_id)
+        out["search"] = await start_alert_round(request_id)
+    return out
+
+
+@router.post("/missions/{mission_id}/voucher")
+async def approve_voucher(mission_id: int, body: dict | None = None, user: dict = Depends(admin_user)):
+    """Approve a CNG/car self-reimbursement voucher capped at round-trip quote_fare."""
+    raw_max = (body or {}).get("max_bdt")
+    max_bdt = None
+    if raw_max is not None:
+        try:
+            max_bdt = int(raw_max)
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(422, {"error": "bad_amount", "message": "max_bdt must be a whole number"}) from exc
+    async with db.tx() as conn:
+        try:
+            cur = await conn.execute(
+                "CALL approve_ride_voucher(%s::int, %s::int, %s::int)",
+                (mission_id, user["user_id"], max_bdt),
+            )
+            row = await cur.fetchone()
+        except psycopg.Error as exc:
+            if exc.sqlstate == "BR021":
+                raise HTTPException(404, {"error": "not_found", "message": "Mission not found"}) from exc
+            if exc.sqlstate in ("BR035", "BR008"):
+                raise HTTPException(403, {"error": "not_ops", "message": "Only ops can approve vouchers"}) from exc
+            if exc.sqlstate == "BR043":
+                raise HTTPException(422, {"error": "bad_amount", "message": "Voucher cap must be positive"}) from exc
+            raise
+    return {"approved": True, "mission_id": mission_id, "voucher_max_bdt": row["p_max_bdt"]}
+
+
+@router.get("/cohorts")
+async def list_cohorts(user: dict = Depends(admin_user)):
+    """Thalassemia recurring transfusion cohorts and their paired staggered donors."""
+    async with db.pool.connection() as conn:
+        cur = await conn.execute(
+            """SELECT c.cohort_id, c.patient_name, c.patient_phone, c.patient_uhid,
+                      c.hospital_id, h.name AS hospital, c.blood_group, c.component,
+                      c.interval_days, c.last_transfusion, c.next_due_date, c.active,
+                      coalesce(
+                          json_agg(
+                              json_build_object(
+                                  'donor_id', cd.donor_id,
+                                  'slot_order', cd.slot_order,
+                                  'first_name', split_part(btrim(u.full_name), ' ', 1),
+                                  'blood_group', d.blood_group,
+                                  'next_eligible_date', d.next_eligible_date,
+                                  'is_available', d.is_available
+                              )
+                              ORDER BY cd.slot_order
+                          ) FILTER (WHERE cd.donor_id IS NOT NULL),
+                          '[]'
+                      ) AS donors
+                 FROM thalassemia_cohort c
+                 JOIN hospital h USING (hospital_id)
+                 LEFT JOIN thalassemia_cohort_donor cd ON cd.cohort_id = c.cohort_id
+                 LEFT JOIN donor d ON d.user_id = cd.donor_id
+                 LEFT JOIN app_user u ON u.user_id = cd.donor_id
+                GROUP BY c.cohort_id, h.name
+                ORDER BY c.next_due_date ASC, c.cohort_id DESC"""
+        )
+        return _json(await cur.fetchall())
+
+
+@router.post("/cohorts", status_code=201)
+async def create_or_schedule_cohort(body: dict, user: dict = Depends(admin_user)):
+    """Create a thalassemia cohort (with up to 4 paired donors), or trigger scheduling for one."""
+    if body.get("action") == "schedule" and body.get("cohort_id"):
+        cohort_id = int(body["cohort_id"])
+        async with db.tx() as conn:
+            cur = await conn.execute(
+                "CALL schedule_cohort_transfusion(%s::int, %s::int, 'cohort.png', NULL, NULL, NULL)",
+                (cohort_id, user["user_id"]),
+            )
+            res = await cur.fetchone()
+        return {"scheduled": True, "cohort_id": cohort_id,
+                "request_id": res["p_request_id"], "donor_id": res["p_donor_id"]}
+
+    name = (body.get("patient_name") or "").strip()
+    if len(name) < 2:
+        raise HTTPException(422, {"error": "bad_name", "message": "patient_name is required"})
+    phone = clean_phone(body.get("patient_phone") or "")
+    bg = (body.get("blood_group") or "").strip()
+    if bg not in GROUPS:
+        raise HTTPException(422, {"error": "bad_blood_group", "message": "Choose a valid blood group"})
+    comp = (body.get("component") or "rcc").strip().lower()
+    if comp not in COMPONENTS:
+        raise HTTPException(422, {"error": "bad_component", "message": "Choose a valid component"})
+    try:
+        hospital_id = int(body["hospital_id"])
+        interval_days = int(body.get("interval_days", 21))
+    except (KeyError, TypeError, ValueError) as exc:
+        raise HTTPException(422, {"error": "bad_input", "message": "hospital_id and interval_days are required"}) from exc
+    if not (21 <= interval_days <= 30):
+        raise HTTPException(422, {"error": "bad_interval", "message": "interval_days must be between 21 and 30"})
+    uhid = (body.get("patient_uhid") or "").strip() or None
+    donor_ids = body.get("donor_ids") or []
+    if len(donor_ids) > 4:
+        raise HTTPException(422, {"error": "too_many_donors", "message": "A cohort pairs at most 4 donors"})
+
+    async with db.tx() as conn:
+        cur = await conn.execute(
+            """INSERT INTO thalassemia_cohort (
+                   patient_name, patient_phone, patient_uhid, hospital_id,
+                   blood_group, component, interval_days, next_due_date, created_by
+               )
+               VALUES (%s, %s, %s, %s, %s, %s, %s, coalesce(%s::date, current_date), %s)
+               RETURNING cohort_id, next_due_date""",
+            (name, phone, uhid, hospital_id, bg, comp, interval_days, body.get("next_due_date"), user["user_id"]),
+        )
+        created = await cur.fetchone()
+        for idx, did in enumerate(donor_ids, start=1):
+            await conn.execute(
+                """INSERT INTO thalassemia_cohort_donor (cohort_id, donor_id, slot_order)
+                   VALUES (%s, %s, %s) ON CONFLICT DO NOTHING""",
+                (created["cohort_id"], int(did), idx),
+            )
+    return _json({"cohort_id": created["cohort_id"], "next_due_date": created["next_due_date"]})
+
+
+@router.post("/cohorts/{cohort_id}/schedule")
+async def schedule_cohort(cohort_id: int, user: dict = Depends(admin_user)):
+    """Trigger the next scheduled transfusion request for a thalassemia cohort."""
+    async with db.tx() as conn:
+        cur = await conn.execute(
+            "CALL schedule_cohort_transfusion(%s::int, %s::int, 'cohort.png', NULL, NULL, NULL)",
+            (cohort_id, user["user_id"]),
+        )
+        res = await cur.fetchone()
+    return {"scheduled": True, "cohort_id": cohort_id,
+            "request_id": res["p_request_id"], "donor_id": res["p_donor_id"]}
+
+
+@router.get("/tele-recruit")
+async def tele_recruit(user: dict = Depends(admin_user)):
+    """Unfilled searching requests needing human tele-recruitment, with nearby eligible donor phone numbers."""
+    async with db.pool.connection() as conn:
+        cur = await conn.execute(
+            """SELECT r.request_id, r.hospital_id, h.name AS hospital, r.blood_group, r.component,
+                      r.bags_needed, r.urgency, r.needed_by, r.search_round, r.created_at
+                 FROM blood_request r
+                 JOIN hospital h USING (hospital_id)
+                 JOIN requisition_slip s USING (slip_id)
+                WHERE r.status = 'searching'
+                  AND s.check_status = 'verified'
+                  AND r.needed_by > now()
+                  AND NOT EXISTS (
+                      SELECT 1 FROM mission m
+                       WHERE m.request_id = r.request_id
+                         AND m.status NOT IN ('cancelled', 'failed_screening')
+                  )
+                  AND (r.search_round >= 2 OR r.created_at < now() - interval '15 minutes')
+                ORDER BY (r.urgency = 'emergency') DESC, r.needed_by ASC"""
+        )
+        reqs = await cur.fetchall()
+        for req in reqs:
+            dcur = await conn.execute(
+                """SELECT d.user_id AS donor_id, u.full_name, u.phone, d.blood_group,
+                          round((ST_Distance(
+                              donor_effective_location(d.home_location, d.current_location, d.current_location_at),
+                              h.location
+                          ) / 1000)::numeric, 2) AS distance_km,
+                          (SELECT max(donated_on) FROM donation dn WHERE dn.donor_id = d.user_id) AS last_donated
+                     FROM donor d
+                     JOIN app_user u ON u.user_id = d.user_id
+                     JOIN health_verdict hv ON hv.donor_id = d.user_id
+                     JOIN hospital h ON h.hospital_id = %s
+                    WHERE d.blood_group = %s
+                      AND d.is_available
+                      AND (d.next_eligible_date IS NULL OR d.next_eligible_date <= current_date)
+                      AND hv.verdict = 'can_donate'
+                      AND (hv.valid_until IS NULL OR hv.valid_until >= current_date)
+                      AND ST_DWithin(
+                              donor_effective_location(d.home_location, d.current_location, d.current_location_at),
+                              h.location, 15000
+                          )
+                    ORDER BY distance_km ASC
+                    LIMIT 10""",
+                (req["hospital_id"], req["blood_group"]),
+            )
+            req["candidates"] = await dcur.fetchall()
+    return _json({"count": len(reqs), "requests": reqs})

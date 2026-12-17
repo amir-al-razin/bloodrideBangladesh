@@ -1,21 +1,52 @@
 """The patient's private tracking page and its live updates. Owner: see docs/packages.json
 
 The trigger trg_notify_live_board sends NOTIFY live_board '<request_id>' whenever an alert or
-the request changes. Each open page holds a server-sent-events stream; this endpoint LISTENs and
-pushes a fresh snapshot of v_request_progress when its request id comes through.
+the request changes. LiveBoardBroadcaster maintains a single LISTEN connection and fans out
+events to open SSE streams without opening one DB connection per viewer.
 """
 import asyncio
+import hashlib
 import json
+import math
 
 import psycopg
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
-from psycopg.rows import dict_row
 
-from .. import db, payments
-from ..config import ALERT_RADII_KM, APPROVAL_MINUTES, DATABASE_URL, FRONTEND_URL, WAVE_MINUTES
+from .. import db, events, payments
+from ..config import ALERT_RADII_KM, APPROVAL_MINUTES, FRONTEND_URL, WAVE_MINUTES
+from ..route import haversine_metres
 
 router = APIRouter(prefix="/api/track")
+
+
+def _cloak_route(
+    route: dict | None,
+    mission_id: int,
+    home_lat: float | None,
+    home_lng: float | None,
+) -> dict | None:
+    """Strip every route vertex inside a deterministic offset 600 m privacy zone AND within 250 m of home."""
+    if not route or home_lat is None or home_lng is None:
+        return route
+    coords = route.get("coordinates")
+    if not isinstance(coords, list) or len(coords) < 2:
+        return None
+    digest = hashlib.sha256(f"br-privacy-{mission_id}-{home_lat:.6f}-{home_lng:.6f}".encode()).digest()
+    angle = (int.from_bytes(digest[:4], "big") / 2**32) * 2.0 * math.pi
+    offset_m = 80.0 + (int.from_bytes(digest[4:8], "big") / 2**32) * 140.0
+    zone_lat = home_lat + (offset_m * math.cos(angle)) / 111_320.0
+    cos_lat = max(0.2, math.cos(math.radians(home_lat)))
+    zone_lng = home_lng + (offset_m * math.sin(angle)) / (111_320.0 * cos_lat)
+    kept = [
+        pt for pt in coords
+        if isinstance(pt, (list, tuple)) and len(pt) >= 2
+        and haversine_metres(pt[1], pt[0], home_lat, home_lng) >= 250.0
+        and haversine_metres(pt[1], pt[0], zone_lat, zone_lng) >= 600.0
+    ]
+    if len(kept) < 2:
+        return None
+    return {**route, "coordinates": kept}
 
 
 async def snapshot(conn, token: str) -> dict | None:
@@ -23,10 +54,19 @@ async def snapshot(conn, token: str) -> dict | None:
     board = await cur.fetchone()
     if not board:
         return None
+    rcur = await conn.execute(
+        "SELECT component, request_mode, fulfilled_from_stock_at FROM blood_request WHERE request_id = %s",
+        (board["request_id"],))
+    rmeta = await rcur.fetchone()
+    if rmeta:
+        board.update(rmeta)
     cur = await conn.execute(
-        """SELECT m.mission_id, u.full_name AS donor, a.distance_km, m.status AS mission_status,
-                  m.travel_mode, m.fare_payer,
-                  r2.full_name AS rider, rd.plate_no AS rider_plate,
+        """SELECT m.mission_id,
+                  split_part(btrim(u.full_name), ' ', 1) AS donor,
+                  a.distance_km, m.status AS mission_status,
+                  m.travel_mode, m.fare_payer, m.voucher_approved_at, m.voucher_max_bdt,
+                  split_part(btrim(r2.full_name), ' ', 1) AS rider,
+                  rd.plate_no AS rider_plate,
                   m.pickup_code IS NOT NULL AS codes_ready,
                   CASE WHEN rd.location_at > now() - interval '5 minutes'
                        THEN round(ST_Y(rd.last_location::geometry)::numeric, 5) END AS rider_lat,
@@ -35,12 +75,15 @@ async def snapshot(conn, token: str) -> dict | None:
                   rd.location_at AS rider_seen_at,
                   (SELECT t.route_geojson FROM trip t WHERE t.mission_id = m.mission_id AND t.leg_no = 1) AS route,
                   (SELECT t.route_minutes FROM trip t WHERE t.mission_id = m.mission_id AND t.leg_no = 1) AS route_minutes,
+                  ST_Y(d.home_location::geometry) AS _home_lat,
+                  ST_X(d.home_location::geometry) AS _home_lng,
                   coalesce((SELECT sum(t.quoted_fare_bdt)::int FROM trip t WHERE t.mission_id = m.mission_id),
                            (SELECT min_fare_bdt FROM fare_rate ORDER BY effective_from DESC LIMIT 1), 80) AS fare_bdt,
                   rp.status AS payment_status, rp.method AS payment_method, rp.trx_id, rp.provider AS payment_provider,
                   round(ST_Y(h.location::geometry)::numeric, 5) AS hospital_lat,
                   round(ST_X(h.location::geometry)::numeric, 5) AS hospital_lng
              FROM mission m
+             JOIN donor d ON d.user_id = m.donor_id
              LEFT JOIN rider rd ON rd.user_id = m.rider_id
              LEFT JOIN app_user r2 ON r2.user_id = rd.user_id
              LEFT JOIN ride_payment rp ON rp.mission_id = m.mission_id
@@ -50,7 +93,12 @@ async def snapshot(conn, token: str) -> dict | None:
              JOIN app_user u ON u.user_id = m.donor_id
             WHERE m.request_id = %s AND m.status NOT IN ('cancelled', 'failed_screening')
             ORDER BY m.created_at""", (board["request_id"],))
-    board["donors"] = await cur.fetchall()
+    donors_rows = await cur.fetchall()
+    for drow in donors_rows:
+        hlat = drow.pop("_home_lat", None)
+        hlng = drow.pop("_home_lng", None)
+        drow["route"] = _cloak_route(drow.get("route"), drow["mission_id"], hlat, hlng)
+    board["donors"] = donors_rows
     board.pop("tracking_token")
     board["max_rounds"] = len(ALERT_RADII_KM)
     board["radius_km"] = ALERT_RADII_KM[max(0, min(board["rounds"], len(ALERT_RADII_KM)) - 1)]
@@ -71,7 +119,7 @@ async def track(token: str):
 
 @router.get("/{token}/messages")
 async def messages(token: str):
-    """The masked thread for this request: what was said, never who's number it is."""
+    """The masked thread for this request: what was said, never whose number it is."""
     async with db.pool.connection() as conn:
         cur = await conn.execute(
             """SELECT m.message_id, m.from_role, m.full_name, m.body, m.created_at
@@ -97,7 +145,15 @@ async def send_message(token: str, body: dict):
         try:
             await conn.execute("CALL send_message(%s::int, %s::int, %s)",
                                (row["request_id"], row["requester_id"], text))
+        except HTTPException:
+            raise
         except psycopg.Error as exc:
+            if exc.sqlstate == "BR045":
+                raise HTTPException(422, {"error": "phone_in_message",
+                                          "message": "Phone numbers cannot be shared in masked chat"}) from exc
+            if exc.sqlstate == "BR025":
+                raise HTTPException(403, {"error": "not_on_request",
+                                          "message": "You are not part of this request"}) from exc
             raise HTTPException(409, {"error": "closed", "message": "This request is closed"}) from exc
     return {"sent": True}
 
@@ -109,29 +165,26 @@ async def track_events(token: str, request: Request):
     if not first:
         raise HTTPException(404, {"error": "not_found", "message": "No request with this link"})
     request_id = str(first["request_id"])
+    q = events.broadcaster.subscribe(request_id)
 
     async def stream():
-        yield f"data: {json.dumps(first)}\n\n"
-        listen = await psycopg.AsyncConnection.connect(
-            DATABASE_URL, autocommit=True, row_factory=dict_row, connect_timeout=5
-        )
         try:
-            await listen.execute("LISTEN live_board")
+            yield f"data: {json.dumps(first)}\n\n"
             while not await request.is_disconnected():
-                changed = False
-                async for note in listen.notifies(timeout=15):   # wake every 15 s to send a heartbeat
-                    if note.payload == request_id:
-                        changed = True
-                        break
-                if changed:
-                    board = await snapshot(listen, token)
-                    yield f"data: {json.dumps(board)}\n\n"
-                else:
+                try:
+                    await asyncio.wait_for(q.get(), timeout=15.0)
+                    while not q.empty():
+                        q.get_nowait()
+                    async with db.pool.connection() as conn:
+                        board = await snapshot(conn, token)
+                    if board:
+                        yield f"data: {json.dumps(board)}\n\n"
+                except asyncio.TimeoutError:
                     yield ": heartbeat\n\n"
         except asyncio.CancelledError:
             pass
         finally:
-            await listen.close()
+            events.broadcaster.unsubscribe(request_id, q)
 
     return StreamingResponse(stream(), media_type="text/event-stream",
                              # no-transform: proxies (Next.js gzip) must not compress, or they hold the stream back
@@ -158,16 +211,24 @@ async def report_donor(token: str, body: dict):
     """The family reports the donor who took their request. Two independent families reporting the
     same account blocks it, exactly as it does in the other direction."""
     reason = (body.get("reason") or "other").strip()
+    mission_id = body.get("mission_id")
     async with db.tx() as conn:
         cur = await conn.execute(
             "SELECT request_id, requester_id FROM blood_request WHERE tracking_token = %s", (token,))
         row = await cur.fetchone()
         if not row:
             raise HTTPException(404, {"error": "not_found", "message": "No request with this link"})
-        cur = await conn.execute(
-            """SELECT donor_id FROM donor_alert
-                WHERE request_id = %s AND response IN ('accepted', 'backup') LIMIT 1""",
-            (row["request_id"],))
+        if mission_id is not None:
+            cur = await conn.execute(
+                "SELECT donor_id FROM mission WHERE mission_id = %s AND request_id = %s",
+                (int(mission_id), row["request_id"]))
+        else:
+            cur = await conn.execute(
+                """SELECT donor_id FROM donor_alert
+                    WHERE request_id = %s AND response IN ('accepted', 'backup')
+                    ORDER BY (response = 'accepted') DESC, responded_at DESC NULLS LAST, donor_id ASC
+                    LIMIT 1""",
+                (row["request_id"],))
         donor = await cur.fetchone()
         if not donor:
             raise HTTPException(409, {"error": "no_donor_yet",
