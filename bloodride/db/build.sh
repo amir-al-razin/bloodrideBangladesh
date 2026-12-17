@@ -20,7 +20,8 @@ for f in schema triggers routines views roles; do
 done
 
 applied=0
-for m in $(ls "$ROOT/migrations"/*.sql 2>/dev/null | sort); do
+for m in "$ROOT/migrations"/*.sql; do
+  [ -e "$m" ] || continue
   psql_ -f "$m" > /dev/null
   applied=$((applied + 1))
 done
