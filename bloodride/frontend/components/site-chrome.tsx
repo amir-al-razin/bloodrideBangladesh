@@ -6,13 +6,13 @@ import { useLang } from "@/lib/i18n";
 // The one bilingual switch. English is the default paint, so every documented marker on the
 // page stays English until a person asks for Bangla, in one tap, from any screen.
 function LangToggle() {
-  const { lang, toggleLang } = useLang();
+  const { lang, toggleLang, tx } = useLang();
   return (
     <button
       type="button"
       className="lang-pill"
       data-testid="lang-toggle"
-      aria-label="Switch language"
+      aria-label={tx("Switch language", "ভাষা বদলান")}
       aria-pressed={lang === "bn"}
       onClick={toggleLang}
     >
@@ -39,7 +39,13 @@ export function SiteHeader() {
           <Link href="/faq" className="nav-pill hide-sm">{tx("FAQ", "সচরাচর প্রশ্ন")}</Link>
           <Link href="/request" className="nav-pill hide-sm">{tx("Request blood", "রক্তের আবেদন")}</Link>
           <Link href="/staff" className="nav-pill hide-sm">{tx("Hospital staff", "হাসপাতাল স্টাফ")}</Link>
-          <Link href="/donor" className="btn sm">{tx("I am a donor", "আমি রক্তদাতা")}</Link>
+          <Link href="/donor" className="btn sm">
+            {/* 390px cannot hold the full English CTA and the language pill on one row, and letting
+                it wrap made the sticky header 98px in English against 70px in Bangla. The short
+                variant keeps one row, and one header height, in both languages. */}
+            <span className="hide-xs">{tx("I am a donor", "আমি রক্তদাতা")}</span>
+            <span className="show-xs">{tx("Donor", "রক্তদাতা")}</span>
+          </Link>
           <LangToggle />
         </nav>
       </div>

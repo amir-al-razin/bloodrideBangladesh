@@ -11,6 +11,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { useLang } from "@/lib/i18n";
 
 type DevTrip = {
   trip_id: number;
@@ -77,6 +78,20 @@ const ROLE_LABEL: Record<string, string> = {
   member: "Member",
 };
 
+const ROLE_LABEL_BN: Record<string, string> = {
+  guest: "অতিথি",
+  staff: "স্টাফ",
+  donor: "রক্তদাতা",
+  rider: "রাইডার",
+  ops: "অপস",
+  leader: "লিডার",
+  member: "সদস্য",
+};
+
+function roleLabelBn(role: string): string {
+  return ROLE_LABEL_BN[role] ?? role;
+}
+
 const OPEN_TRIP = ["en_route", "at_hospital", "resting", "returning"];
 
 const TELEPORT: { target: "pickup" | "midway" | "hospital"; label: string }[] = [
@@ -95,6 +110,9 @@ async function readState(): Promise<DevState | null> {
 }
 
 export default function DevSandboxBar() {
+  // A developer control, but it is on screen during a demo, so its spoken labels follow the
+  // language the person switched to (audit 10C P3-5).
+  const { lang, tx } = useLang();
   const [state, setState] = useState<DevState | null>(null);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState("");
@@ -214,7 +232,7 @@ export default function DevSandboxBar() {
   return (
     <div className="dev-sandbox">
       {open && (
-        <section className="dev-sandbox-panel" aria-label="Development sandbox">
+        <section className="dev-sandbox-panel" aria-label={tx("Development sandbox", "ডেভেলপমেন্ট স্যান্ডবক্স")}>
           <div className="dev-sandbox-head">
             <div>
               <b className="dev-sandbox-title">Sandbox</b>
@@ -225,10 +243,10 @@ export default function DevSandboxBar() {
             <button
               type="button"
               className="dev-sandbox-close"
-              aria-label="Close the sandbox"
+              aria-label={tx("Close the sandbox", "স্যান্ডবক্স বন্ধ করুন")}
               onClick={toggle}
             >
-              Close
+              {tx("Close", "বন্ধ")}
             </button>
           </div>
 
@@ -355,10 +373,13 @@ export default function DevSandboxBar() {
         type="button"
         className="dev-sandbox-pill"
         aria-expanded={open}
-        aria-label={`Development sandbox, ${ROLE_LABEL[role] ?? role}`}
+        aria-label={tx(
+          `Development sandbox, ${ROLE_LABEL[role] ?? role}`,
+          `ডেভেলপমেন্ট স্যান্ডবক্স, ${roleLabelBn(role)}`,
+        )}
         onClick={toggle}
       >
-        Sandbox · {ROLE_LABEL[role] ?? role}
+        Sandbox · {lang === "bn" ? roleLabelBn(role) : ROLE_LABEL[role] ?? role}
       </button>
     </div>
   );

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import SignIn from "@/components/sign-in";
+import LoadingCards from "@/components/loading";
 import { get, getMe, post, when, type Me } from "@/lib/api";
 import { AREAS } from "@/lib/areas";
 import { enumLabel, useLang, errorText } from "@/lib/i18n";
@@ -54,7 +55,7 @@ export default function AdminView() {
   const loadMe = useCallback(() => { getMe().then(setMe).catch(() => setMe(null)); }, []);
   useEffect(loadMe, [loadMe]);
 
-  if (me === undefined) return <p className="muted">{tx("Loading...", "লোড হচ্ছে...")}</p>;
+  if (me === undefined) return <LoadingCards rows={3} />;
   if (!me || me.account_type !== "admin") {
     return (
       <div className="card" style={{ maxWidth: 440, marginTop: 28 }}>
@@ -106,7 +107,7 @@ function Live() {
     return () => clearInterval(t);
   }, [lang]);
   if (error) return <p className="error">{error}</p>;
-  if (!data) return <p className="muted">{tx("Loading...", "লোড হচ্ছে...")}</p>;
+  if (!data) return <LoadingCards rows={3} />;
   const c = data.counts;
   return (
     <>
@@ -149,7 +150,7 @@ function Live() {
                   <span>
                     <b>{r.hospital}</b>
                     <span className="small tabular" style={{ display: "block" }}>
-                      {r.bags_needed} {tx(r.bags_needed > 1 ? "bags" : "bag", "ব্যাগ")} - {enumLabel("urgency", r.urgency, lang)} - {when(r.created_at)} - {r.requester},{" "}
+                      {r.bags_needed} {tx(r.bags_needed > 1 ? "bags" : "bag", "ব্যাগ")} - {enumLabel("urgency", r.urgency, lang)} - {when(r.created_at, lang)} - {r.requester},{" "}
                       <a href={`tel:${r.phone}`}>{r.phone}</a>
                     </span>
                     {r.slip_status === "verified" && (
@@ -165,7 +166,7 @@ function Live() {
                 <span className="row">
                   <span className={`pill-badge ${tone}`}>{label}</span>
                   {r.slip_status !== "verified" && r.status === "open"
-                    ? <Link className="btn sm red" href="/staff">{tx("Approve", "অনুমোদন")}</Link>
+                    ? <Link className="btn sm red" href={`/staff?request=${r.request_id}`}>{tx("Approve", "অনুমোদন")}</Link>
                     : <a className="btn sm ghost" href={`/track/${r.tracking_token}`} target="_blank" rel="noreferrer">{tx("View", "দেখুন")}</a>}
                 </span>
               </li>
@@ -284,7 +285,7 @@ function AddStaff({ hospitalId, onAdd }: { hospitalId: number; onAdd: (b: { full
     >
       <input className="input" style={{ flex: "1 1 160px" }} placeholder={tx("Name or desk", "নাম বা ডেস্ক")} required minLength={2} value={f.full_name} onChange={(e) => setF({ ...f, full_name: e.target.value })} />
       <input className="input tabular" style={{ flex: "1 1 140px" }} placeholder="01XXXXXXXXX" inputMode="tel" required value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} />
-      <input className="input" style={{ flex: "1 1 140px" }} placeholder={tx("Password (6+)", "পাসওয়ার্ড (৬+)")} required minLength={6} value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} />
+      <input className="input" style={{ flex: "1 1 140px" }} placeholder={tx("Password (8+)", "পাসওয়ার্ড (৮+)")} required minLength={8} value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} />
       <button type="submit" className="btn">{tx("Create", "তৈরি করুন")}</button>
     </form>
   );

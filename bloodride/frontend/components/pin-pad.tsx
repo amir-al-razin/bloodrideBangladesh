@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { useLang } from "@/lib/i18n";
+import { banglaNumber, useLang } from "@/lib/i18n";
 
 export type PinPadProps = {
   value: string;
@@ -147,7 +147,7 @@ export default function PinPad({
             value={digit}
             aria-label={tx(
               `${groupLabel}, digit ${index + 1} of ${length}`,
-              `${groupLabel}, ${index + 1} নম্বর ঘর, মোট ${length}`,
+              `${groupLabel}, ${banglaNumber(index + 1)} নম্বর ঘর, মোট ${banglaNumber(length)}`,
             )}
             onFocus={(e) => {
               const curLen = latestValueRef.current.length;

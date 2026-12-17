@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { useLang } from "@/lib/i18n";
+import { banglaNumber, useLang } from "@/lib/i18n";
 import { BN_ACTORS, BN_ACTOR_META, BN_DB_RULES, BN_SCENARIOS, BN_STAGES } from "./flow-bn";
 
 type ScenarioId = "shelf" | "live" | "thalassemia";
@@ -456,6 +456,13 @@ export default function FlowDiagram() {
   const actorMetaLabel = (id: Exclude<ActorId, "all">) => (lang === "bn" ? BN_ACTOR_META[id] : ACTOR_META[id].label);
   const stageTitle = (stage: Stage) => (lang === "bn" ? BN_STAGES[stage.num].title : stage.title);
   const stageShort = (stage: Stage) => (lang === "bn" ? BN_STAGES[stage.num].shortTitle : stage.shortTitle);
+  // The desktop SVG used to print `stage.svgTitle` raw, so the diagram stayed English at 1440
+  // while the same stages rendered in Bangla at 390 (audit 10C P1-2). One helper, both renderers.
+  const svgStageTitle = (stage: Stage) => (lang === "bn" ? BN_STAGES[stage.num].svgTitle : stage.svgTitle);
+  const svgActorCaption = (stage: Stage) =>
+    stage.actors
+      .map((a) => (lang === "bn" ? BN_ACTOR_META[a] : ACTOR_META[a].label.split(" ")[0]))
+      .join(" · ");
   const stageSteps = (stage: Stage) => (lang === "bn" ? BN_STAGES[stage.num].steps : stage.steps);
   const stageOutcome = (stage: Stage) => (lang === "bn" ? BN_STAGES[stage.num].outcome : stage.outcome);
   const stageScreen = (stage: Stage) => (lang === "bn" ? BN_STAGES[stage.num].screenLabel : stage.screenLabel);
@@ -620,13 +627,13 @@ export default function FlowDiagram() {
                   />
                   <rect x={x + 14} y={y + 14} width={inScenario ? 26 : 16} height="4" rx="2" fill={isSelected ? "#be123c" : accent} />
                   <text x={x + 14} y={y + 38} fontSize="12" fontWeight="700" fill={isSelected ? "#b4bdd0" : accent}>
-                    STAGE {stage.num}
+                    {lang === "bn" ? `ধাপ ${banglaNumber(stage.num)}` : `STAGE ${stage.num}`}
                   </text>
                   <text x={x + 14} y={y + 62} fontSize="15" fontWeight="700" fill={isSelected ? "#ffffff" : "#0a0d12"}>
-                    {stage.svgTitle}
+                    {svgStageTitle(stage)}
                   </text>
                   <text x={x + 14} y={y + 84} fontSize="12.5" fontWeight="500" fill={isSelected ? "#b4bdd0" : "#525b6c"}>
-                    {stage.actors.map((a) => ACTOR_META[a].label.split(" ")[0]).join(" · ")}
+                    {svgActorCaption(stage)}
                   </text>
                   {idx < 3 ? (
                     <line
@@ -655,7 +662,7 @@ export default function FlowDiagram() {
             {/* Self-travel shortcut badge on connector */}
             <rect x="330" y="135" width="320" height="26" rx="13" fill="#dcfce7" />
             <text x="490" y="152" textAnchor="middle" fontSize="12" fontWeight="700" fill="#13793b">
-              Within 3 km: Self-travel goes straight to Stage 6
+              {tx("Within 3 km: Self-travel goes straight to Stage 6", "৩ কিমি ভেতরে: নিজে এলে সরাসরি ৬ নম্বর ধাপে")}
             </text>
 
             {/* Row 2: Stages 5 to 8 */}
@@ -685,13 +692,13 @@ export default function FlowDiagram() {
                   />
                   <rect x={x + 14} y={y + 14} width={inScenario ? 26 : 16} height="4" rx="2" fill={isSelected ? "#be123c" : accent} />
                   <text x={x + 14} y={y + 38} fontSize="12" fontWeight="700" fill={isSelected ? "#b4bdd0" : accent}>
-                    STAGE {stage.num}
+                    {lang === "bn" ? `ধাপ ${banglaNumber(stage.num)}` : `STAGE ${stage.num}`}
                   </text>
                   <text x={x + 14} y={y + 62} fontSize="15" fontWeight="700" fill={isSelected ? "#ffffff" : "#0a0d12"}>
-                    {stage.svgTitle}
+                    {svgStageTitle(stage)}
                   </text>
                   <text x={x + 14} y={y + 84} fontSize="12.5" fontWeight="500" fill={isSelected ? "#b4bdd0" : "#525b6c"}>
-                    {stage.actors.map((a) => ACTOR_META[a].label.split(" ")[0]).join(" · ")}
+                    {svgActorCaption(stage)}
                   </text>
                   {idx < 3 ? (
                     <line
@@ -712,10 +719,13 @@ export default function FlowDiagram() {
             <g className={selectedActor === "all" || selectedActor === "ops" ? "" : "svg-node dimmed"}>
               <rect x="16" y="310" width="612" height="66" rx="14" fill="#fef3c7" />
               <text x="32" y="336" fontSize="12" fontWeight="700" fill="#b45309">
-                OPS &amp; LEADER SAFETY NET (CONTINUOUS WATCH)
+                {tx("OPS & LEADER SAFETY NET (CONTINUOUS WATCH)", "অপস ও লিডারের নিরাপত্তা বলয় (সার্বক্ষণিক নজর)")}
               </text>
               <text x="32" y="358" fontSize="12.5" fontWeight="500" fill="#28303f">
-                5m overdue chase · Tele-recruitment call queue · Car fallback · Call relay · Unwell callback
+                {tx(
+                  "5m overdue chase · Tele-recruitment call queue · Car fallback · Call relay · Unwell callback",
+                  "৫ মিনিটে তাগাদা · ফোনে ডোনার খোঁজার সারি · গাড়ির বিকল্প · কল রিলে · শরীর খারাপে কলব্যাক",
+                )}
               </text>
             </g>
 

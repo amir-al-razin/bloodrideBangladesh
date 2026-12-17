@@ -32,6 +32,8 @@ type Mission = {
   hospital_lng: string | null;
   rider_lat: string | null;
   rider_lng: string | null;
+  rider_name?: string | null;
+  rider_phone?: string | null;
 };
 type Reports = Record<string, Record<string, unknown>[]>;
 type Contact = { contact_id: number; role: string; name: string; phone: string };
@@ -62,6 +64,8 @@ const KIND: Record<string, [string, string]> = {
   blocked_number: ["Number blocked", "নম্বর ব্লক করা"],
   code_locked: ["Arrival/pickup code locked (BR039)", "আগমন/পিকআপ কোড লক (BR039)"],
   collusion_pair: ["Repeated pair alert (collusion review)", "বারবার একই জোড়া, যাচাই দরকার"],
+  tele_recruit_needed: ["Tele-recruitment needed", "ফোনে খোঁজা দরকার"],
+  fare_help: ["Family asked for fare help", "পরিবার ভাড়া সহায়তা চেয়েছে"],
 };
 
 const REPORTS_META: [string, string, string][] = [
@@ -159,6 +163,7 @@ const COL: Record<string, string> = {
   plate_no: "নম্বর প্লেট",
   rider_type: "রাইডারের ধরন",
   rider: "রাইডার",
+  rider_name: "রাইডারের নাম",
 };
 
 const ENUM_COLUMNS: Record<string, "mission" | "rider_type" | "community_kind"> = {
@@ -171,7 +176,9 @@ const ENUM_COLUMNS: Record<string, "mission" | "rider_type" | "community_kind"> 
 // Bangla too, so the sentence is rebuilt here from the kind and the id it already carries.
 function attentionWhat(it: OpsAttentionItem, lang: string, hospital: string | undefined): string {
   if (lang !== "bn") return it.what;
-  const at = hospital ? ` (${hospital})` : "";
+  const place = it.hospital_name ?? hospital;
+  const at = place ? ` (${place})` : "";
+  const requestId = it.request_id ?? it.id;
   switch (it.kind) {
     case "late_approval":
       return `আবেদন #${it.id}${at} সিদ্ধান্ত ছাড়া অপেক্ষা করছে`;
@@ -189,9 +196,44 @@ function attentionWhat(it: OpsAttentionItem, lang: string, hospital: string | un
       return "আগমন বা পিকআপ কোড ৫ বার ভুল হয়েছে (BR039)";
     case "collusion_pair":
       return "একই জোড়া বারবার এসেছে, যাচাই দরকার";
+    case "tele_recruit_needed": {
+      // `whole_blood` is a database enum; ops reads a component name.
+      const what = it.component ? ` ${componentLabelLang(it.component, "bn")}` : "";
+      return `আবেদন #${requestId}${at} - ${it.blood_group ?? ""}${what} ফোনে ডোনার খোঁজা দরকার`;
+    }
+    case "fare_help":
+      return `আবেদন #${requestId}${at} - পরিবার রাইডের ভাড়া বহনের অনুরোধ করেছে`;
     default:
       return it.what;
   }
+}
+
+/**
+ * The action every "needs a human" card was missing: phone the number we were given, then record
+ * that the call happened. Three kinds of card could never be cleared before, and two of them had
+ * no number to call (audit 10B P1-4).
+ */
+function HumanRow({
+  item,
+  onResolve,
+}: {
+  item: OpsAttentionItem;
+  onResolve: (kind: string, id: number) => Promise<void>;
+}) {
+  const { tx } = useLang();
+  const numbers = [item.phone, item.other_phone].filter((p): p is string => Boolean(p));
+  return (
+    <div className="row" style={{ gap: 8 }}>
+      {numbers.map((phone, index) => (
+        <a key={`${phone}-${index}`} className="btn ghost sm tabular" href={`tel:${phone}`}>
+          {tx("Call", "কল")} {phone}
+        </a>
+      ))}
+      <button type="button" className="btn sm" onClick={() => onResolve(item.kind, item.id)}>
+        {tx("Mark called & resolve", "কল করা হয়েছে, সম্পন্ন করুন")}
+      </button>
+    </div>
+  );
 }
 
 function Table({ rows }: { rows: Record<string, unknown>[] }) {
@@ -199,7 +241,7 @@ function Table({ rows }: { rows: Record<string, unknown>[] }) {
   if (!rows || rows.length === 0) return <p className="small">{tx("No rows yet.", "এখনো কোনো সারি নেই।")}</p>;
   const cols = Object.keys(rows[0]);
   return (
-    <div style={{ overflowX: "auto" }}>
+    <div className="report-scroll">
       <table className="tabular" style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.8125rem" }}>
         <thead>
           <tr>
@@ -321,6 +363,20 @@ export default function OpsView() {
     }
   }
 
+  /** One yes/no before anything irreversible, in the reader's language. */
+  function ask(en: string, bn: string): boolean {
+    return confirm(tx(en, bn));
+  }
+
+  /** Clear one attention item once the human has actually done the human part. */
+  async function resolveAttention(kind: string, id: number) {
+    await call(
+      `/api/ops/attention/${kind}/${id}/ack`,
+      {},
+      tx("Marked as handled.", "সম্পন্ন হিসেবে চিহ্নিত হয়েছে।"),
+    );
+  }
+
   async function addContact(e: React.FormEvent) {
     e.preventDefault();
     setNote("");
@@ -331,7 +387,7 @@ export default function OpsView() {
       setRole("");
       setContactName("");
       setContactPhone("");
-      setNote("On-call number added.");
+      setNote(tx("On-call number added.", "অন-কল নম্বর যোগ হয়েছে।"));
       load();
     } catch (err) {
       setError(errorText(err, lang));
@@ -341,12 +397,21 @@ export default function OpsView() {
   }
 
   async function removeContact(c: Contact) {
-    if (!confirm(`Remove ${c.name} (${c.role}) from the on-call list?`)) return;
+    if (
+      !confirm(
+        tx(
+          `Remove ${c.name} (${c.role}) from the on-call list?`,
+          `${c.name} (${c.role})-কে অন-কল তালিকা থেকে সরাবেন?`,
+        ),
+      )
+    ) {
+      return;
+    }
     setNote("");
     setError("");
     try {
       await del(`/api/ops/contacts/${c.contact_id}`);
-      setNote("On-call number removed.");
+      setNote(tx("On-call number removed.", "অন-কল নম্বর সরানো হয়েছে।"));
       load();
     } catch (err) {
       setError(errorText(err, lang));
@@ -359,7 +424,7 @@ export default function OpsView() {
     await call(
       `/api/ops/funds/${contribFundId}/contribute`,
       { amount_bdt: Number(contribAmount), note: contribNote || undefined },
-      "Charity fund contribution recorded.",
+      tx("Charity fund contribution recorded.", "চ্যারিটি ফান্ডে অনুদান নথিভুক্ত হয়েছে।"),
     );
     setContribNote("");
   }
@@ -370,7 +435,10 @@ export default function OpsView() {
     await call(
       `/api/ops/missions/${sponsorMissionId}/sponsor`,
       { fund_id: Number(sponsorFundId) },
-      `Sponsored mission #${sponsorMissionId} from charity fund.`,
+      tx(
+        `Sponsored mission #${sponsorMissionId} from the charity fund.`,
+        `চ্যারিটি ফান্ড থেকে মিশন #${sponsorMissionId}-এর ভাড়া বহন করা হয়েছে।`,
+      ),
     );
     setSponsorMissionId("");
   }
@@ -396,7 +464,7 @@ export default function OpsView() {
         next_due_date: cohortDue || undefined,
         donor_ids,
       },
-      "Thalassemia cohort created.",
+      tx("Thalassemia cohort created.", "থ্যালাসেমিয়া দল তৈরি হয়েছে।"),
     );
     setCohortName("");
     setCohortPhone("");
@@ -404,7 +472,16 @@ export default function OpsView() {
     setCohortDonorIds("");
   }
 
-  if (me === undefined) return <p className="muted">{tx("Loading...", "লোড হচ্ছে...")}</p>;
+  if (me === undefined) {
+    return (
+      <div className="stack" role="status" aria-live="polite" style={{ marginTop: 24, minHeight: "56vh" }}>
+        <span className="sr-only">{tx("Loading the ops desk", "অপস ডেস্ক লোড হচ্ছে")}</span>
+        <div className="skeleton" style={{ height: 96 }} aria-hidden="true" />
+        <div className="skeleton" style={{ height: 160 }} aria-hidden="true" />
+        <div className="skeleton" style={{ height: 160 }} aria-hidden="true" />
+      </div>
+    );
+  }
   if (!me || me.account_type !== "admin") {
     return (
       <div className="card" style={{ maxWidth: 440, marginTop: 28 }}>
@@ -441,7 +518,7 @@ export default function OpsView() {
 
       <div className="kpi-strip" style={{ marginTop: 20 }}>
         <div className="kpi-cell">
-          <span className="kpi-label">{tx("Needs human", "মানুষ দরকার")}</span>
+          <span className="kpi-label">{tx("Needs human", "সহায়তা দরকার")}</span>
           <span className="kpi-value" style={(attention?.count ?? 0) > 0 ? { color: "var(--crimson)" } : undefined}>{attention?.count ?? 0}</span>
         </div>
         <div className="kpi-cell">
@@ -466,7 +543,7 @@ export default function OpsView() {
           {tx("All", "সব")}
         </button>
         <button type="button" role="tab" aria-selected={tab === "attention"} className={tab === "attention" ? "on" : ""} onClick={() => setTab("attention")}>
-          {tx("Needs Human", "মানুষ দরকার")} {(attention?.count ?? 0) > 0 && <span className="count">{attention?.count}</span>}
+          {tx("Needs Human", "সহায়তা দরকার")} {(attention?.count ?? 0) > 0 && <span className="count">{attention?.count}</span>}
         </button>
         <button type="button" role="tab" aria-selected={tab === "calls"} className={tab === "calls" ? "on" : ""} onClick={() => setTab("calls")}>
           {tx("Relay Calls", "কল রিলে")} {calls.length > 0 && <span className="count">{calls.length}</span>}
@@ -484,7 +561,7 @@ export default function OpsView() {
 
       {(tab === "all" || tab === "attention") && (
         <section>
-          <h2>{tx("Needs a human", "মানুষ দরকার")} {attention && attention.count > 0 && <span className="count">{attention.count}</span>}</h2>
+          <h2>{tx("Needs a human", "সহায়তা দরকার")} {attention && attention.count > 0 && <span className="count">{attention.count}</span>}</h2>
           {attention?.items.length === 0 && (
             <p className="card soft" style={{ marginTop: 12 }}>
               {tx("Nothing needs chasing right now.", "এখন তাড়া করার মতো কিছু নেই।")}
@@ -506,17 +583,42 @@ export default function OpsView() {
 
                 {it.kind === "late_approval" && (
                   <div className="row" style={{ gap: 8 }}>
+                    {/* The operator has to look at the slip before approving it. The button used to
+                        approve whatever was on the list without opening it (audit 10B P2-15). */}
+                    <Link className="btn ghost sm" href={`/staff?request=${it.id}`}>
+                      {tx("Open the slip", "স্লিপটি খুলুন")}
+                    </Link>
                     <button
                       type="button"
                       className="btn red sm"
-                      onClick={() => call(`/api/ops/requests/${it.id}/verify`, { approve: true }, `Request #${it.id} verified by Ops duty.`)}
+                      onClick={() =>
+                        !ask(
+                          "Approve this slip from the Ops desk without opening it? Every alerted donor is told when you do.",
+                          "স্লিপটি না খুলেই অপস ডেস্ক থেকে অনুমোদন দেবেন? অনুমোদন দিলেই সব ডোনারকে জানানো হবে।",
+                        )
+                          ? undefined
+                          : call(
+                          `/api/ops/requests/${it.id}/verify`,
+                          { approve: true },
+                          tx(
+                            `Request #${it.id} verified by Ops duty and donors alerted.`,
+                            `অপস ডিউটি থেকে আবেদন #${it.id} যাচাই হয়েছে, ডোনারদের জানানো হয়েছে।`,
+                          ),
+                        )
+                      }
                     >
                       {tx("Ops Verify & Alert Donors", "অপস যাচাই ও ডোনার অ্যালার্ট")}
                     </button>
                     <button
                       type="button"
                       className="btn ghost sm"
-                      onClick={() => call(`/api/ops/requests/${it.id}/verify`, { approve: false }, `Request #${it.id} rejected by Ops duty.`)}
+                      onClick={() =>
+                        call(
+                          `/api/ops/requests/${it.id}/verify`,
+                          { approve: false },
+                          tx(`Request #${it.id} rejected by Ops duty.`, `অপস ডিউটি আবেদন #${it.id} বাতিল করেছে।`),
+                        )
+                      }
                     >
                       {tx("Reject", "বাতিল করুন")}
                     </button>
@@ -528,14 +630,29 @@ export default function OpsView() {
                     <button
                       type="button"
                       className="btn sm"
-                      onClick={() => call(`/api/ops/missions/${it.id}/voucher`, {}, `CNG/car voucher approved for mission #${it.id}.`)}
+                      onClick={() =>
+                        call(
+                          `/api/ops/missions/${it.id}/voucher`,
+                          {},
+                          tx(
+                            `CNG/car voucher approved for mission #${it.id}.`,
+                            `মিশন #${it.id}-এর সিএনজি/কার ভাউচার অনুমোদিত হয়েছে।`,
+                          ),
+                        )
+                      }
                     >
                       {tx("Approve CNG/Car Voucher", "সিএনজি/কার ভাউচার অনুমোদন")}
                     </button>
                     <button
                       type="button"
                       className="btn ghost sm"
-                      onClick={() => call(`/api/ops/missions/${it.id}/car`, {}, `Car booked for mission #${it.id}.`)}
+                      onClick={() =>
+                        call(
+                          `/api/ops/missions/${it.id}/car`,
+                          {},
+                          tx(`Car booked for mission #${it.id}.`, `মিশন #${it.id}-এর জন্য গাড়ি বুক হয়েছে।`),
+                        )
+                      }
                     >
                       {tx("Book and pay for a car", "গাড়ি বুক করে ভাড়া দিন")}
                     </button>
@@ -550,7 +667,7 @@ export default function OpsView() {
                         "দুটি অভিযোগে নিজে নিজেই ব্লক হয়েছে। অভিযোগ যেভাবেই হোক নথিতে থাকবে।",
                       )}
                     </span>
-                    <button type="button" className="btn ghost sm" onClick={() => call(`/api/ops/numbers/${it.id}/unblock`, {}, "Number unblocked.")}>
+                    <button type="button" className="btn ghost sm" onClick={() => call(`/api/ops/numbers/${it.id}/unblock`, {}, tx("Number unblocked.", "নম্বরটি ব্লকমুক্ত হয়েছে।"))}>
                       {tx("Unblock", "ব্লক সরান")}
                     </button>
                   </div>
@@ -564,7 +681,64 @@ export default function OpsView() {
                         `মিশন #${it.id}-এ ৫ বার ভুল কোড। ডোনার ও রাইডার/স্টাফকে ফোন করে পরিচয় যাচাই করুন।`,
                       )}
                     </span>
-                    <span className="pill-badge crimson">{tx("Code locked", "কোড লক")}</span>
+                    <div className="row" style={{ gap: 8 }}>
+                      {it.phone && (
+                        <a className="btn ghost sm tabular" href={`tel:${it.phone}`}>
+                          {tx("Call", "কল")} {it.phone}
+                        </a>
+                      )}
+                      <button
+                        type="button"
+                        className="btn sm"
+                        onClick={() =>
+                          call(
+                            `/api/ops/missions/${it.mission_id ?? it.id}/unlock-code`,
+                            {},
+                            tx(
+                              "PIN unlocked. Tell the donor or rider to try the four digits again.",
+                              "পিন ব্লকমুক্ত হয়েছে। ডোনার বা রাইডারকে আবার চারটি সংখ্যা চেষ্টা করতে বলুন।",
+                            ),
+                          )
+                        }
+                      >
+                        {tx("Unlock PIN", "পিন ব্লকমুক্ত করুন")}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {it.kind === "fare_help" && (
+                  <div className="spread" style={{ paddingTop: 10, borderTop: "var(--hairline)" }}>
+                    <span className="small">
+                      {tx(
+                        `Request #${it.request_id ?? it.id} asked for help with the ride fare. Sponsor it from a charity fund, or call the family back.`,
+                        `আবেদন #${it.request_id ?? it.id} রাইডের ভাড়ায় সহায়তা চেয়েছে। চ্যারিটি ফান্ড থেকে ভাড়া বহন করুন, অথবা পরিবারকে ফোন করুন।`,
+                      )}
+                    </span>
+                    <div className="row" style={{ gap: 8 }}>
+                      {it.phone && (
+                        <a className="btn ghost sm tabular" href={`tel:${it.phone}`}>
+                          {tx("Call", "কল")} {it.phone}
+                        </a>
+                      )}
+                      <button
+                        type="button"
+                        className="btn sm"
+                        onClick={() =>
+                          ask(
+                            "Spend a campus charity fund on this family's fare?",
+                            "এই পরিবারের ভাড়া ক্যাম্পাস চ্যারিটি ফান্ড থেকে দেবেন?",
+                          ) &&
+                          call(
+                            `/api/ops/requests/${it.request_id ?? it.id}/sponsor-fare`,
+                            {},
+                            tx("The fare is covered by a charity fund.", "ভাড়া চ্যারিটি ফান্ড থেকে বহন করা হয়েছে।"),
+                          )
+                        }
+                      >
+                        {tx("Sponsor fare", "ভাড়া বহন করুন")}
+                      </button>
+                    </div>
                   </div>
                 )}
 
@@ -576,10 +750,30 @@ export default function OpsView() {
                 )}
 
                 {it.kind === "unwell_donor" && (
-                  <span className="small">{tx("Call the donor today. Nothing here is public.", "আজই ডোনারকে ফোন করুন। এখানকার কিছুই প্রকাশ্যে যায় না।")}</span>
+                  <div className="stack" style={{ gap: 8 }}>
+                    <span className="small">{tx("Call the donor today. Nothing here is public.", "আজই ডোনারকে ফোন করুন। এখানকার কিছুই প্রকাশ্যে যায় না।")}</span>
+                    <HumanRow item={it} onResolve={resolveAttention} />
+                  </div>
+                )}
+                {it.kind === "collusion_pair" && (
+                  <HumanRow item={it} onResolve={resolveAttention} />
+                )}
+                {it.kind === "tele_recruit_needed" && (
+                  <div className="stack" style={{ gap: 8 }}>
+                    <span className="small">
+                      {tx(
+                        "Call the candidates in the tele-recruitment queue, then mark this done.",
+                        "ফোনে খোঁজার সারির প্রার্থীদের কল করুন, তারপর এটি সম্পন্ন করুন।",
+                      )}
+                    </span>
+                    <HumanRow item={it} onResolve={resolveAttention} />
+                  </div>
                 )}
                 {it.kind === "stalled_trip" && (
-                  <span className="small">{tx("Chase the rider on the phone.", "ফোনে রাইডারের খোঁজ নিন।")}</span>
+                  <div className="stack" style={{ gap: 8 }}>
+                    <span className="small">{tx("Chase the rider on the phone.", "ফোনে রাইডারের খোঁজ নিন।")}</span>
+                    <HumanRow item={it} onResolve={resolveAttention} />
+                  </div>
                 )}
               </article>
             );
@@ -701,7 +895,18 @@ export default function OpsView() {
                 status: m.status,
                 hospital: m.hospital,
                 last_move: m.last_move,
+                rider_name: m.rider_name ?? "",
               }))} />
+              {live.some((m) => m.rider_phone) && (
+                <div className="row" style={{ gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                  <span className="small">{tx("Call the rider", "রাইডারকে কল করুন")}:</span>
+                  {live.filter((m) => m.rider_phone).map((m) => (
+                    <a key={`rider-${m.mission_id}`} className="btn ghost sm tabular" href={`tel:${m.rider_phone}`}>
+                      {m.rider_name ? `${m.rider_name} - ` : ""}{m.rider_phone}
+                    </a>
+                  ))}
+                </div>
+              )}
               <div className="row" style={{ gap: 8, flexWrap: "wrap", alignItems: "center" }}>
                 <span className="small">{tx("Live map", "লাইভ ম্যাপ")}:</span>
                 {live.map((m) => (
@@ -879,7 +1084,16 @@ export default function OpsView() {
                         <button
                           type="button"
                           className="btn sm"
-                          onClick={() => call(`/api/ops/cohorts/${c.cohort_id}/schedule`, {}, `Scheduled next transfusion for ${c.patient_name}.`)}
+                          onClick={() =>
+                            call(
+                              `/api/ops/cohorts/${c.cohort_id}/schedule`,
+                              {},
+                              tx(
+                                `Scheduled the next transfusion for ${c.patient_name}.`,
+                                `${c.patient_name}-এর পরবর্তী রক্তদান নির্ধারিত হয়েছে।`,
+                              ),
+                            )
+                          }
                         >
                           {tx("Schedule next", "পরবর্তী নির্ধারণ")}
                         </button>

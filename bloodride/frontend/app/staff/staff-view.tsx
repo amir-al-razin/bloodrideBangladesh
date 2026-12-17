@@ -1,8 +1,10 @@
 "use client";
 
+import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import SignIn from "@/components/sign-in";
 import AccountSecurity from "@/components/account-security";
+import LoadingCards from "@/components/loading";
 import Counter from "./counter";
 import {
   COMPONENTS,
@@ -53,10 +55,13 @@ export default function StaffView() {
   const [busy, setBusy] = useState<number | null>(null);
   const [spawnReplacement, setSpawnReplacement] = useState<Record<number, boolean>>({});
   const [lightboxReqId, setLightboxReqId] = useState<number | null>(null);
+  const [brokenSlips, setBrokenSlips] = useState<Record<number, boolean>>({});
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [push, setPush] = useState("");
   const [seenBaseline, setSeenBaseline] = useState<SeenSnapshot | null>(null);
+  const searchParams = useSearchParams();
+  const focusRequestId = Number(searchParams.get("request") || 0) || null;
   const { lang, tx } = useLang();
   const cLabel = (value: string | null | undefined) => componentLabelLang(value, lang);
   const mLabel = (value: string | null | undefined) => requestModeLabelLang(value, lang);
@@ -132,7 +137,24 @@ export default function StaffView() {
     };
   }, [me, load]);
 
+  useEffect(() => {
+    if (!focusRequestId || tab !== "queue") return;
+    if (!queue.some((p) => p.request_id === focusRequestId)) return;
+    document.getElementById(`req-${focusRequestId}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [focusRequestId, queue, tab]);
+
   async function decide(p: StaffPending, approve: boolean) {
+    if (
+      approve &&
+      !confirm(
+        tx(
+          `Approve ${p.blood_group} request (${p.bags_needed} ${p.bags_needed > 1 ? "bags" : "bag"}) for ${p.requester} and alert nearby donors?`,
+          `${p.requester}-এর ${p.blood_group} (${p.bags_needed} ব্যাগ) আবেদন অনুমোদন করে কাছের ডোনারদের অ্যালার্ট পাঠাবেন?`,
+        ),
+      )
+    ) {
+      return;
+    }
     if (
       !approve &&
       !confirm(
@@ -250,6 +272,51 @@ export default function StaffView() {
     setSeenBaseline(writeSeen(me.user_id, queue.map((p) => p.request_id)));
   }
 
+  async function widenSearch(r: StaffDecided) {
+    setBusy(r.request_id);
+    setMessage("");
+    setError("");
+    try {
+      await post("/api/ops/escalation-tick");
+      setMessage(
+        tx(
+          `Checked next search ring for ${r.blood_group} request #${r.request_id}.`,
+          `আবেদন #${r.request_id} (${r.blood_group})-এর পরবর্তী রিংয়ে অ্যালার্ট পরীক্ষা করা হয়েছে।`,
+        ),
+      );
+      await load();
+    } catch (e) {
+      setError(errorText(e, lang));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function cancelRequest(r: StaffDecided) {
+    if (
+      !confirm(
+        tx(
+          `Cancel ${r.blood_group} request #${r.request_id}? Active alerts and searches will stop.`,
+          `আবেদন #${r.request_id} (${r.blood_group}) বাতিল করবেন? চলমান সব অ্যালার্ট ও খোঁজা বন্ধ হয়ে যাবে।`,
+        ),
+      )
+    ) {
+      return;
+    }
+    setBusy(r.request_id);
+    setMessage("");
+    setError("");
+    try {
+      await post(`/api/staff/requests/${r.request_id}/cancel`);
+      setMessage(tx(`Request #${r.request_id} cancelled.`, `আবেদন #${r.request_id} বাতিল করা হয়েছে।`));
+      await load();
+    } catch (e) {
+      setError(errorText(e, lang));
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function signOut() {
     if (me && initializedForUser.current === me.user_id) {
       writeSeen(me.user_id, queueRef.current.map((p) => p.request_id));
@@ -260,7 +327,7 @@ export default function StaffView() {
     setMe(null);
   }
 
-  if (me === undefined) return <p className="muted">{tx("Loading...", "লোড হচ্ছে...")}</p>;
+  if (me === undefined) return <LoadingCards rows={4} />;
 
   if (!me || (me.account_type !== "staff" && me.account_type !== "admin")) {
     return (
@@ -375,21 +442,36 @@ export default function StaffView() {
             const isFocal = idx === 0 || Boolean(p.escalated_at);
 
             return (
-              <article className={`${isFocal ? "dark-card" : "card"} req-card`} key={p.request_id} style={{ marginTop: 16 }}>
+              <article
+                id={`req-${p.request_id}`}
+                className={`${isFocal ? "dark-card" : "card"} req-card`}
+                key={p.request_id}
+                style={{
+                  marginTop: 16,
+                  ...(focusRequestId === p.request_id ? { outline: "2px solid var(--crimson)", outlineOffset: 2 } : {}),
+                }}
+              >
                 <div>
-                  <button
-                    type="button"
-                    className="slip"
-                    style={{ width: "100%", padding: 0, cursor: "zoom-in" }}
-                    onClick={() => setLightboxReqId(p.request_id)}
-                    title={tx("Zoom doctor's slip", "ডাক্তারের স্লিপ বড় করে দেখুন")}
-                  >
-                    {/* eslint-disable-next-line @next/next/no-img-element -- private image behind session cookie */}
-                    <img
-                      src={`/api/staff/requests/${p.request_id}/slip`}
-                      alt={tx(`Doctor's slip for request ${p.request_id}`, `আবেদন ${p.request_id}-এর ডাক্তারের স্লিপ`)}
-                    />
-                  </button>
+                  {brokenSlips[p.request_id] ? (
+                    <div className="notice warn" style={{ margin: 0 }}>
+                      {tx("Slip image could not be loaded. Try opening full size.", "স্লিপের ছবি লোড করা যায়নি। পুরো আকারে খুলে দেখুন।")}
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      className="slip"
+                      style={{ width: "100%", padding: 0, cursor: "zoom-in" }}
+                      onClick={() => setLightboxReqId(p.request_id)}
+                      title={tx("Zoom doctor's slip", "ডাক্তারের স্লিপ বড় করে দেখুন")}
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element -- private image behind session cookie */}
+                      <img
+                        src={`/api/staff/requests/${p.request_id}/slip`}
+                        alt={tx(`Doctor's slip for request ${p.request_id}`, `আবেদন ${p.request_id}-এর ডাক্তারের স্লিপ`)}
+                        onError={() => setBrokenSlips((prev) => ({ ...prev, [p.request_id]: true }))}
+                      />
+                    </button>
+                  )}
                   <a
                     className="small"
                     style={{ display: "inline-block", marginTop: 8, fontWeight: 600 }}
@@ -416,8 +498,8 @@ export default function StaffView() {
                       </div>
                       <span className="small tabular" style={{ display: "block", marginTop: 6 }}>
                         {tx(
-                          `Sent ${when(p.created_at)} (${p.minutes_waiting} min ago) - needed by ${when(p.needed_by)}`,
-                          `পাঠানো ${when(p.created_at)} (${p.minutes_waiting} মিনিট আগে) - প্রয়োজন ${when(p.needed_by)}`,
+                          `Sent ${when(p.created_at, lang)} (${p.minutes_waiting} min ago) - needed by ${when(p.needed_by, lang)}`,
+                          `পাঠানো ${when(p.created_at, lang)} (${p.minutes_waiting} মিনিট আগে) - প্রয়োজন ${when(p.needed_by, lang)}`,
                         )}
                       </span>
                     </div>
@@ -623,7 +705,7 @@ export default function StaffView() {
                       <span>
                         <b>{s.blood_group} - {cLabel(s.component)}</b>
                         <span className="small" style={{ display: "block" }}>
-                          {s.hospital ? `${s.hospital} - ` : ""}{tx("Updated", "আপডেট")} {when(s.updated_at)}
+                          {s.hospital ? `${s.hospital} - ` : ""}{tx("Updated", "আপডেট")} {when(s.updated_at, lang)}
                         </span>
                       </span>
                       <div className="row" style={{ gap: 10 }}>
@@ -683,25 +765,55 @@ export default function StaffView() {
                       </b>
                       <span className="small" style={{ display: "block" }}>
                         {cLabel(r.component)} - {mLabel(r.request_mode)}
+                        {r.rounds
+                          ? ` - ${tx(
+                              `Round ${r.rounds}${r.radius_km ? ` (${r.radius_km} km)` : ""}`,
+                              `রাউন্ড ${r.rounds}${r.radius_km ? ` (${r.radius_km} কিমি)` : ""}`,
+                            )}`
+                          : ""}
                       </span>
                       <span className="small" style={{ display: "block" }}>
-                        {when(r.reviewed_at || r.approved_at)} {tx("by", "সম্পাদন")} {r.reviewed_by ?? tx("Staff", "স্টাফ")}
+                        {when(r.reviewed_at || r.approved_at, lang)} {tx("by", "সম্পাদন")} {r.reviewed_by ?? tx("Staff", "স্টাফ")}
                         {r.verifier_role ? ` (${enumLabel("verifier_role", r.verifier_role, lang)})` : ""}
                         {me.account_type === "admin" ? ` - ${r.hospital}` : ""}
                       </span>
                     </span>
                   </span>
-                  {r.fulfilled_from_stock_at ? (
-                    <span className="pill-badge emerald">{tx("Shelf stock", "শেলফ স্টক")}</span>
-                  ) : r.slip_status === "rejected" ? (
-                    <span className="tag">{tx("Rejected", "বাতিল")}</span>
-                  ) : r.accepted > 0 ? (
-                    <span className="tag green tabular">
-                      {tx(`${r.accepted} of ${r.bags_needed} found`, `${r.bags_needed}টির মধ্যে ${r.accepted}টি পাওয়া গেছে`)}
-                    </span>
-                  ) : (
-                    <span className="tag amber">{tx("Searching", "খোঁজা হচ্ছে")}</span>
-                  )}
+                  <div className="row" style={{ gap: 8 }}>
+                    {r.fulfilled_from_stock_at ? (
+                      <span className="pill-badge emerald">{tx("Shelf stock", "শেলফ স্টক")}</span>
+                    ) : r.slip_status === "rejected" ? (
+                      <span className="tag">{tx("Rejected", "বাতিল")}</span>
+                    ) : r.status === "cancelled" ? (
+                      <span className="tag">{tx("Cancelled", "বাতিল")}</span>
+                    ) : r.accepted > 0 ? (
+                      <span className="tag green tabular">
+                        {tx(`${r.accepted} of ${r.bags_needed} found`, `${r.bags_needed}টির মধ্যে ${r.accepted}টি পাওয়া গেছে`)}
+                      </span>
+                    ) : (
+                      <span className="tag amber">{tx("Searching", "খোঁজা হচ্ছে")}</span>
+                    )}
+                    {r.slip_status === "verified" && r.status === "open" && !r.fulfilled_from_stock_at && (
+                      <>
+                        <button
+                          type="button"
+                          className="btn ghost sm"
+                          disabled={busy === r.request_id}
+                          onClick={() => widenSearch(r)}
+                        >
+                          {tx("Alert next ring", "পরবর্তী রিংয়ে অ্যালার্ট")}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn ghost sm"
+                          disabled={busy === r.request_id}
+                          onClick={() => cancelRequest(r)}
+                        >
+                          {tx("Cancel request", "আবেদন বাতিল")}
+                        </button>
+                      </>
+                    )}
+                  </div>
                 </li>
               ))}
             </ul>
@@ -730,12 +842,19 @@ export default function StaffView() {
               <b>{tx(`Request #${lightboxReqId} - Doctor’s slip`, `আবেদন #${lightboxReqId} - ডাক্তারের স্লিপ`)}</b>
               <button type="button" className="btn ghost sm" onClick={() => setLightboxReqId(null)}>{tx("Close", "বন্ধ করুন")}</button>
             </div>
-            {/* eslint-disable-next-line @next/next/no-img-element -- private image behind session cookie */}
-            <img
-              src={`/api/staff/requests/${lightboxReqId}/slip`}
-              alt={tx(`Zoomed doctor’s slip for request ${lightboxReqId}`, `আবেদন ${lightboxReqId}-এর বড় করা ডাক্তারের স্লিপ`)}
-              style={{ maxHeight: "75vh", width: "100%", objectFit: "contain", borderRadius: 8, background: "var(--stone)" }}
-            />
+            {brokenSlips[lightboxReqId] ? (
+              <p className="notice warn" style={{ margin: 0 }}>
+                {tx("Slip image could not be loaded. Try opening full size.", "স্লিপের ছবি লোড করা যায়নি। পুরো আকারে খুলে দেখুন।")}
+              </p>
+            ) : (
+              /* eslint-disable-next-line @next/next/no-img-element -- private image behind session cookie */
+              <img
+                src={`/api/staff/requests/${lightboxReqId}/slip`}
+                alt={tx(`Zoomed doctor’s slip for request ${lightboxReqId}`, `আবেদন ${lightboxReqId}-এর বড় করা ডাক্তারের স্লিপ`)}
+                style={{ maxHeight: "75vh", width: "100%", objectFit: "contain", borderRadius: 8, background: "var(--stone)" }}
+                onError={() => setBrokenSlips((prev) => ({ ...prev, [lightboxReqId]: true }))}
+              />
+            )}
           </div>
         </div>
       )}

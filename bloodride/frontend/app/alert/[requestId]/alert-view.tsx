@@ -109,9 +109,9 @@ export default function AlertView() {
       })
       .catch((e) => {
         if (e instanceof ApiError && e.status === 401) router.replace(`/donor?next=/alert/${requestId}`);
-        else setError(e.message);
+        else setError(errorText(e, lang));
       });
-  }, [requestId, router]);
+  }, [requestId, router, lang]);
 
   useEffect(() => {
     get<AlertData>(`/api/alerts/${requestId}`)
@@ -123,9 +123,9 @@ export default function AlertView() {
       })
       .catch((e) => {
         if (e instanceof ApiError && e.status === 401) router.replace(`/donor?next=/alert/${requestId}`);
-        else setError(e.message);
+        else setError(errorText(e, lang));
       });
-  }, [requestId, router]);
+  }, [requestId, router, lang]);
 
   // Poll while active mission is underway so code states & status advance live.
   useEffect(() => {
@@ -256,12 +256,21 @@ export default function AlertView() {
     return (
       <div className="stack">
         <h1>{tx("Request not found", "অনুরোধটি পাওয়া যায়নি")}</h1>
-        <p className="error">{error}</p>
+        <p className="error" role="alert">{error}</p>
         <Link className="btn" href="/donor">{tx("All my requests", "আমার সব অনুরোধ")}</Link>
       </div>
     );
   }
-  if (!a) return <p className="muted">{tx("Loading the request...", "অনুরোধটি লোড হচ্ছে...")}</p>;
+  if (!a) {
+    return (
+      <div className="stack" role="status" aria-live="polite" style={{ marginTop: 24, minHeight: "56vh" }}>
+        <span className="sr-only">{tx("Loading the request", "অনুরোধটি লোড হচ্ছে")}</span>
+        <div className="skeleton" style={{ height: 132 }} aria-hidden="true" />
+        <div className="skeleton" style={{ height: 96 }} aria-hidden="true" />
+        <div className="skeleton" style={{ height: 260 }} aria-hidden="true" />
+      </div>
+    );
+  }
 
   const closed = !["open", "searching"].includes(a.request_status) && a.response === "pending";
   const full = a.bags_filled >= a.bags_needed;
@@ -307,7 +316,7 @@ export default function AlertView() {
 
       {/* Request Summary */}
       <dl className="card facts" style={{ marginTop: 4 }}>
-        <dt>{tx("Needed by", "কখন প্রয়োজন")}</dt><dd className="tabular">{when(a.needed_by)}</dd>
+        <dt>{tx("Needed by", "কখন প্রয়োজন")}</dt><dd className="tabular">{when(a.needed_by, lang)}</dd>
         <dt>{tx("Component", "উপাদান")}</dt><dd>{formatComponent(a.component, lang)}</dd>
         <dt>{tx("Request mode", "ধরন")}</dt><dd>{formatMode(a.request_mode, lang)}</dd>
         <dt>{tx("Bags", "ব্যাগ")}</dt>
@@ -411,17 +420,33 @@ export default function AlertView() {
             </label>
           )}
 
+          {/*
+            The bar is fixed to the bottom of a phone. The reason the primary button is disabled used
+            to sit 459px below the fold in normal flow (audit 10C P2-2), so the hint now lives inside
+            the bar and the button points at it with aria-describedby.
+          */}
           <div className="mobile-bottom-bar">
-            <button className="btn red lg" type="button" disabled={busy || !readinessConfirmed} onClick={() => answer(true)}>
+            {!readinessConfirmed && (
+              <span id="readiness-hint" className="small" style={{ flexBasis: "100%" }}>
+                {tx(
+                  "Tick all three checks above to enable confirming.",
+                  "নিশ্চিত করার জন্য আগে উপরের তিনটি ঘরে টিক দিন।",
+                )}
+              </span>
+            )}
+            <button
+              className="btn red lg"
+              type="button"
+              disabled={busy || !readinessConfirmed}
+              aria-describedby={!readinessConfirmed ? "readiness-hint" : undefined}
+              onClick={() => answer(true)}
+            >
               {full ? tx("Join the backup list", "ব্যাকআপ তালিকায় যোগ দিন") : tx("I can donate", "আমি রক্ত দিতে পারব")}
             </button>
             <button className="btn secondary" type="button" disabled={busy} onClick={() => answer(false)}>
               {tx("Not this time", "এখন সম্ভব নয়")}
             </button>
           </div>
-          {!readinessConfirmed && (
-            <p className="small">{tx("Tick all three checks above to enable confirming.", "নিশ্চিত করতে উপরের তিনটি ঘরে টিক দিন।")}</p>
-          )}
           <p className="small">{tx("Blood is always free. Never accept money from anyone.", "রক্ত সবসময় বিনামূল্যে। কারও কাছ থেকে টাকা নেবেন না।")}</p>
         </section>
       )}
@@ -562,7 +587,7 @@ export default function AlertView() {
           <div className="nav-action-bar">
             {(a.mission_status === "reserved" || a.mission_status === "en_route") && (
               <a className="btn red" href={maps} target="_blank" rel="noopener noreferrer">
-                {tx("Directions to hospital", "হাসপাতালের ম্যাপ রুট")}
+                {tx("Directions to hospital", "হাসপাতালে যাওয়ার রুট")}
               </a>
             )}
             {(a.mission_status === "reserved" || (a.mission_status === "en_route" && !a.pickup_at)) && a.travel_mode !== "self" && (
@@ -570,7 +595,9 @@ export default function AlertView() {
                 {tx("Share pickup pin", "পিকআপ পিন শেয়ার করুন")}
               </button>
             )}
-            {(a.mission_status === "reserved" || (a.mission_status === "en_route" && !a.pickup_at)) && (
+            {/* Once the pickup is confirmed the donor is in the rider's hands, so cancelling from
+                the phone stops being a valid action: the counter resolves it instead. */}
+            {!a.pickup_at && (a.mission_status === "reserved" || a.mission_status === "en_route") && (
               <button className="btn secondary" type="button" disabled={busy} onClick={cancelTrip}>
                 {tx("I cannot come anymore", "আমি আর আসতে পারব না")}
               </button>

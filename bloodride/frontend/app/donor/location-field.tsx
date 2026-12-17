@@ -1,14 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { AREAS } from "@/lib/areas";
+import { AREAS, areaLabel } from "@/lib/areas";
 import { useLang } from "@/lib/i18n";
 
 export type Spot = { lat: number; lng: number; label: string };
 
 /** Home area for the distance search: the browser's location, or a Dhaka area from the list. */
 export default function LocationField({ value, onChange }: { value: Spot | null; onChange: (s: Spot) => void }) {
-  const { tx } = useLang();
+  const { lang, tx } = useLang();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -42,7 +42,7 @@ export default function LocationField({ value, onChange }: { value: Spot | null;
                   if (a) onChange({ lat: a.lat, lng: a.lng, label: a.name });
                 }}>
           <option value="">{value && !AREAS.some((a) => a.name === value.label) ? value.label : tx("Choose your area", "আপনার এলাকা বেছে নিন")}</option>
-          {AREAS.map((a) => <option key={a.name} value={a.name}>{a.name}</option>)}
+          {AREAS.map((a) => <option key={a.name} value={a.name}>{areaLabel(a.name, lang)}</option>)}
         </select>
         <button type="button" className="btn ghost" onClick={useMine} disabled={busy}>{busy ? tx("Finding...", "খোঁজা হচ্ছে...") : tx("Use my location", "আমার লোকেশন ব্যবহার করুন")}</button>
       </div>

@@ -1,8 +1,9 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  ApiError,
   COMPONENTS,
   get,
   GROUPS,
@@ -54,7 +55,11 @@ export default function RequestForm() {
   const [needsFareHelp, setNeedsFareHelp] = useState(false);
   const [circles, setCircles] = useState<Community[]>([]);
   const [busy, setBusy] = useState(false);
+  const [attempted, setAttempted] = useState(false);
   const [error, setError] = useState("");
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
+  const galleryInputRef = useRef<HTMLInputElement | null>(null);
+  const minNeededBy = useMemo(() => localInput(new Date()), []);
   // Development only: the sandbox offers the UMCH slip photo so a walkthrough needs no file picker.
   const [devMode, setDevMode] = useState(false);
   const [sampleBusy, setSampleBusy] = useState(false);
@@ -140,8 +145,29 @@ export default function RequestForm() {
     }
   }
 
+  function onPickSlip(file: File | null) {
+    setError("");
+    setSlipNote("");
+    if (!file) {
+      setSlip(null);
+      return;
+    }
+    if (!file.type.startsWith("image/")) {
+      setSlip(null);
+      setError(tx("Please choose an image file (JPG or PNG).", "দয়া করে একটি ছবির ফাইল (JPG বা PNG) বেছে নিন।"));
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setSlip(null);
+      setError(tx("Slip photo must be under 5 MB.", "স্লিপের ছবি ৫ মেগাবাইটের কম হতে হবে।"));
+      return;
+    }
+    setSlip(file);
+  }
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    setAttempted(true);
     setError("");
     if (!hospitalId) return setError(tx("Choose the hospital.", "হাসপাতাল বেছে নিন।"));
     if (!group) return setError(tx("Choose the blood group.", "রক্তের গ্রুপ বেছে নিন।"));
@@ -172,7 +198,11 @@ export default function RequestForm() {
       const res = await postForm<CreateRequestResponse>("/api/requests", form);
       router.push(`/track/${res.tracking_token}`);
     } catch (err) {
-      setError(errorText(err, lang));
+      if ((err instanceof ApiError && err.status === 413) || (err instanceof Error && /413|payload too large|entity too large/i.test(err.message))) {
+        setError(tx("Slip photo is too large (max 5 MB). Choose a smaller photo.", "স্লিপের ছবিটি অনেক বড় (সর্বোচ্চ ৫ মেগাবাইট)। ছোট ছবি বেছে নিন।"));
+      } else {
+        setError(errorText(err, lang));
+      }
       setBusy(false);
     }
   }
@@ -205,7 +235,7 @@ export default function RequestForm() {
         ) : (
           <label className="field">
             <span>{tx("Affiliated hospital", "সংযুক্ত হাসপাতাল")}</span>
-            <select className="input" aria-label={tx("Hospital", "হাসপাতাল")} value={hospitalId} onChange={(e) => setHospitalId(e.target.value)} required>
+            <select className="input" aria-label={tx("Hospital", "হাসপাতাল")} aria-invalid={attempted && !hospitalId} value={hospitalId} onChange={(e) => setHospitalId(e.target.value)} required>
               <option value="">{tx("Choose a hospital", "হাসপাতাল বেছে নিন")}</option>
               {hospitals.map((h) => (
                 <option key={h.hospital_id} value={h.hospital_id}>
@@ -218,7 +248,7 @@ export default function RequestForm() {
 
         <div className="field">
           <span>{tx("Blood group", "রক্তের গ্রুপ")}</span>
-          <div className="capsules" role="radiogroup" aria-label={tx("Blood group", "রক্তের গ্রুপ")}>
+          <div className="capsules" role="radiogroup" aria-label={tx("Blood group", "রক্তের গ্রুপ")} aria-invalid={attempted && !group}>
             {GROUPS.map((g) => (
               <label className="capsule" key={g}>
                 <input
@@ -352,7 +382,24 @@ export default function RequestForm() {
         <div className="grid two">
           <label className="field">
             <span>{tx("Needed by", "কখন প্রয়োজন")}</span>
-            <input className="input tabular" type="datetime-local" required value={neededBy} onChange={(e) => setNeededBy(e.target.value)} />
+            <input className="input tabular" type="datetime-local" required min={minNeededBy} value={neededBy} onChange={(e) => setNeededBy(e.target.value)} />
+            <div className="row" style={{ gap: 6, marginTop: 6, flexWrap: "wrap" }}>
+              {[
+                { label: tx("Now", "এখনই"), hours: 0 },
+                { label: tx("+1h", "+১ ঘণ্টা"), hours: 1 },
+                { label: tx("+3h", "+৩ ঘণ্টা"), hours: 3 },
+                { label: tx("+6h", "+৬ ঘণ্টা"), hours: 6 },
+              ].map((chip) => (
+                <button
+                  key={chip.label}
+                  type="button"
+                  className="btn ghost sm"
+                  onClick={() => setNeededBy(localInput(new Date(Date.now() + chip.hours * 3600_000)))}
+                >
+                  {chip.label}
+                </button>
+              ))}
+            </div>
           </label>
           <label className="field">
             <span>{tx("Patient UHID (optional)", "রোগীর UHID (ঐচ্ছিক)")}</span>
@@ -418,15 +465,41 @@ export default function RequestForm() {
 
         <div className="field">
           <span>{tx("Doctor’s slip", "ডাক্তারের স্লিপ")}</span>
-          <label className="upload">
-            <input type="file" accept="image/*" capture="environment" onChange={(e) => setSlip(e.target.files?.[0] ?? null)} />
+          <input
+            ref={cameraInputRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            className="sr-only"
+            aria-label={tx("Take photo of doctor's slip", "ডাক্তারের স্লিপের ছবি তুলুন")}
+            onChange={(e) => onPickSlip(e.target.files?.[0] ?? null)}
+          />
+          <input
+            ref={galleryInputRef}
+            type="file"
+            accept="image/*"
+            className="sr-only"
+            aria-label={tx("Choose doctor's slip from gallery", "গ্যালারি থেকে ডাক্তারের স্লিপ বাছুন")}
+            onChange={(e) => onPickSlip(e.target.files?.[0] ?? null)}
+          />
+          <div className="upload" aria-invalid={attempted && !slip}>
             {/* eslint-disable-next-line @next/next/no-img-element -- local preview */}
             {preview ? <img className="thumb" src={preview} alt={tx("Slip preview", "স্লিপের প্রিভিউ")} /> : <span className="thumb" aria-hidden="true">SLIP</span>}
-            <span>
-              <b>{slip ? tx("Slip added, tap to change", "স্লিপ যোগ হয়েছে, বদলাতে ট্যাপ করুন") : tx("Take or upload a photo of the Doctor’s slip", "হাসপাতালের রিকুইজিশন স্লিপের ছবি তুলুন বা আপলোড করুন")}</b>
-              <span className="small" style={{ display: "block" }}>{tx("Must show hospital header, blood group, Emp. ID / BMDC, and date", "হাসপাতালের নাম, রক্তের গ্রুপ, Emp. ID / BMDC ও তারিখ স্পষ্ট দেখা যেতে হবে")}</span>
-            </span>
-          </label>
+            <div className="stack" style={{ gap: 8, flex: 1 }}>
+              <span>
+                <b>{slip ? tx("Slip added (under 5 MB)", "স্লিপ যোগ হয়েছে (৫ মেগাবাইটের কম)") : tx("Add a photo of the Doctor’s slip", "হাসপাতালের রিকুইজিশন স্লিপের ছবি দিন")}</b>
+                <span className="small" style={{ display: "block" }}>{tx("Must show hospital header, blood group, Emp. ID / BMDC, and date (max 5 MB)", "হাসপাতালের নাম, রক্তের গ্রুপ, Emp. ID / BMDC ও তারিখ স্পষ্ট দেখা যেতে হবে (সর্বোচ্চ ৫ মেগাবাইট)")}</span>
+              </span>
+              <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+                <button type="button" className="btn ghost sm" onClick={() => cameraInputRef.current?.click()}>
+                  {tx("Take photo", "ছবি তুলুন")}
+                </button>
+                <button type="button" className="btn ghost sm" onClick={() => galleryInputRef.current?.click()}>
+                  {tx("Choose from gallery", "গ্যালারি থেকে বাছুন")}
+                </button>
+              </div>
+            </div>
+          </div>
           {devMode && (
             <div className="row" style={{ marginTop: 10, gap: 10 }}>
               <button type="button" className="btn ghost sm" disabled={sampleBusy} onClick={useSampleSlip}>

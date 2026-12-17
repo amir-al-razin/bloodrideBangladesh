@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import SignIn from "@/components/sign-in";
 import { get, GROUPS, post } from "@/lib/api";
-import { useLang } from "@/lib/i18n";
+import { errorText, healthQuestion, useLang } from "@/lib/i18n";
 import LocationField, { type Spot } from "./location-field";
 
 type Community = {
@@ -20,7 +20,7 @@ const GROUP_CHOICES = CAPSULE_ORDER.filter((g) => (GROUPS as readonly string[]).
 
 /** Signed out: sign up as a donor, or sign in. */
 export default function Join({ onDone }: { onDone: () => void }) {
-  const { tx } = useLang();
+  const { lang, tx } = useLang();
   const [mode, setMode] = useState<"join" | "signin">("join");
   const [communities, setCommunities] = useState<Community[]>([]);
   const [name, setName] = useState("");
@@ -71,7 +71,7 @@ export default function Join({ onDone }: { onDone: () => void }) {
       });
       onDone();
     } catch (err) {
-      setError((err as Error).message);
+      setError(errorText(err, lang));
       setBusy(false);
     }
   }
@@ -187,7 +187,7 @@ export default function Join({ onDone }: { onDone: () => void }) {
                     checked={yes.includes(q.q_key)}
                     onChange={(e) => setYes(e.target.checked ? [...yes, q.q_key] : yes.filter((k) => k !== q.q_key))}
                   />
-                  <span className="small">{q.question}</span>
+                  <span className="small">{healthQuestion(q.q_key, q.question, lang)}</span>
                 </label>
               </li>
             ))}

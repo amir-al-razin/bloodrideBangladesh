@@ -2,21 +2,29 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { ApiError, get, post } from "@/lib/api";
-import { useLang } from "@/lib/i18n";
+import { errorText, useLang } from "@/lib/i18n";
 
 // The masked thread, donor side. No phone number is ever allowed in chat (BR045).
 type Message = { message_id: number; from_role: "family" | "donor"; full_name: string; body: string; created_at: string };
 
 export default function Thread({ requestId, closed = false }: { requestId: number; closed?: boolean }) {
-  const { tx } = useLang();
+  const { lang, tx } = useLang();
   const [messages, setMessages] = useState<Message[]>([]);
   const [text, setText] = useState("");
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
+  // A failed thread load used to look exactly like an empty thread (audit 10B P3-3). The reader is
+  // told the messages could not be fetched, in their own language, with a way to try again.
+  const [loadError, setLoadError] = useState("");
 
   const load = useCallback(() => {
-    get<Message[]>(`/api/alerts/${requestId}/messages`).then(setMessages).catch(() => {});
-  }, [requestId]);
+    get<Message[]>(`/api/alerts/${requestId}/messages`)
+      .then((rows) => {
+        setMessages(rows);
+        setLoadError("");
+      })
+      .catch((e) => setLoadError(errorText(e, lang)));
+  }, [requestId, lang]);
 
   useEffect(() => {
     load();
@@ -42,7 +50,7 @@ export default function Thread({ requestId, closed = false }: { requestId: numbe
           ),
         );
       } else {
-        setError((err as Error).message);
+        setError(errorText(err, lang));
       }
     } finally {
       setSending(false);
@@ -56,7 +64,15 @@ export default function Thread({ requestId, closed = false }: { requestId: numbe
         <span className="pill-badge">{tx("Masked chat - phone numbers blocked", "মাস্কড চ্যাট - ফোন নম্বর বন্ধ")}</span>
       </div>
 
-      {messages.length === 0 ? (
+      {loadError && (
+        <p className="notice warn" role="alert">
+          {loadError}{" "}
+          <button type="button" className="linklike" onClick={load}>
+            {tx("Try again", "আবার চেষ্টা করুন")}
+          </button>
+        </p>
+      )}
+      {messages.length === 0 && !loadError ? (
         <p className="small">{tx("Nothing yet. You can let the family know you are on your way.", "এখনো কোনো বার্তা নেই। পরিবারকে জানাতে পারেন আপনি পথে আছেন।")}</p>
       ) : (
         <ul className="divider-list">

@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, daysUntil, get, getMe, post, when, type Me } from "@/lib/api";
-import { enumLabel, useLang } from "@/lib/i18n";
+import { enumLabel, errorText, healthQuestion, monthName, useLang } from "@/lib/i18n";
 import { disablePush, enablePush, type PushResult } from "@/lib/push";
 import AccountSecurity from "@/components/account-security";
 import Join from "./join";
@@ -99,6 +99,22 @@ function pick(pair: [string, string, string] | undefined, lang: Lang): [string, 
 }
 
 type Lang = "en" | "bn";
+
+/** "17 Mar" / "১৭ মার্চ". One formatter for every date on the donor's own screens. */
+function dayMonth(iso: string | null | undefined, lang: Lang): string {
+  if (!iso) return "";
+  const d = new Date(iso.length <= 10 ? `${iso}T00:00:00` : iso);
+  if (isNaN(d.getTime())) return iso;
+  return `${d.getDate()} ${monthName(d, lang)}`;
+}
+
+/** "17 Mar 2026": history is read years later, so the year stays. */
+function dayMonthYear(iso: string | null | undefined, lang: Lang): string {
+  if (!iso) return "";
+  const d = new Date(iso.length <= 10 ? `${iso}T00:00:00` : iso);
+  if (isNaN(d.getTime())) return iso;
+  return `${d.getDate()} ${monthName(d, lang)} ${d.getFullYear()}`;
+}
 const COPY: Record<Lang, Record<string, string>> = {
   en: {
     canDonate: "You can donate today",
@@ -142,6 +158,9 @@ const COPY: Record<Lang, Record<string, string>> = {
   },
 };
 
+type TabKey = "requests" | "history" | "health" | "settings";
+const TAB_ORDER: TabKey[] = ["requests", "history", "health", "settings"];
+
 export default function DonorView() {
   const router = useRouter();
   const next = useSearchParams().get("next");
@@ -152,14 +171,26 @@ export default function DonorView() {
     getMe()
       .then((m) => {
         setMe(m);
-        if (m?.is_donor && next?.startsWith("/alert/")) router.replace(next);
+        // Any same-origin path survives sign-in: /certificate/1814 used to be dropped silently
+        // because only /alert/ was allowed (audit 10C P1-9). `//evil.example` is not same-origin.
+        const safeNext = next && next.startsWith("/") && !next.startsWith("//") ? next : null;
+        if (m?.is_donor && safeNext) router.replace(safeNext);
       })
       .catch(() => setMe(null));
   }, [next, router]);
 
   useEffect(loadMe, [loadMe]);
 
-  if (me === undefined) return <p className="muted">{tx("Loading...", "লোড হচ্ছে...")}</p>;
+  if (me === undefined) {
+    return (
+      <div className="stack" role="status" aria-live="polite" style={{ marginTop: 24, minHeight: "56vh" }}>
+        <span className="sr-only">{tx("Loading your donor page", "আপনার ডোনার পেজ লোড হচ্ছে")}</span>
+        <div className="skeleton" style={{ height: 168 }} aria-hidden="true" />
+        <div className="skeleton" style={{ height: 96 }} aria-hidden="true" />
+        <div className="skeleton" style={{ height: 220 }} aria-hidden="true" />
+      </div>
+    );
+  }
   if (!me) return <Join onDone={loadMe} />;
   if (!me.is_donor) {
     return (
@@ -192,14 +223,37 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
 
   const t = COPY[lang];
 
+  // Roving tabindex: exactly one tab is reachable with Tab, the arrow keys move inside the list.
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  function focusTab(index: number) {
+    const nextIndex = (index + TAB_ORDER.length) % TAB_ORDER.length;
+    setTab(TAB_ORDER[nextIndex]);
+    tabRefs.current[nextIndex]?.focus();
+  }
+  function onTabKeyDown(e: React.KeyboardEvent<HTMLButtonElement>, index: number) {
+    if (e.key === "ArrowRight") {
+      e.preventDefault();
+      focusTab(index + 1);
+    } else if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      focusTab(index - 1);
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      focusTab(0);
+    } else if (e.key === "End") {
+      e.preventDefault();
+      focusTab(TAB_ORDER.length - 1);
+    }
+  }
+
   const load = useCallback(() => {
     get<Profile>("/api/me/profile")
       .then(setP)
-      .catch((e) => setError(e.message));
+      .catch((e) => setError(errorText(e, lang)));
     get<Alert[]>("/api/me/alerts").then(setAlerts).catch(() => {});
     get<History>("/api/me/history").then(setHistory).catch(() => {});
     get<CertificateRow[]>("/api/me/certificates").then(setCerts).catch(() => {});
-  }, []);
+  }, [lang]);
 
   useEffect(() => {
     load();
@@ -230,7 +284,7 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
             }
             get<Profile>("/api/me/profile").then(setP).catch(() => {});
           })
-          .catch((e) => { if (!silent) setError((e as Error).message); })
+          .catch((e) => { if (!silent) setError(errorText(e, lang)); })
           .finally(() => { if (!silent) setLocBusy(false); });
       },
       () => {
@@ -246,7 +300,7 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
       },
       { enableHighAccuracy: false, timeout: 8000, maximumAge: 5 * 60 * 1000 }
     );
-  }, [tx]);
+  }, [lang, tx]);
 
   // Ask for fresh location each time the donor opens the dashboard.
   useEffect(() => {
@@ -277,13 +331,22 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
       setP(updated);
       if (done) setNote(done);
     } catch (e) {
-      setError((e as Error).message);
+      setError(errorText(e, lang));
       throw e;
     }
   }
 
   if (error && !p) return <p className="error">{error}</p>;
-  if (!p) return <p className="muted">{tx("Loading your profile...", "আপনার প্রোফাইল লোড হচ্ছে...")}</p>;
+  if (!p) {
+    return (
+      <div className="stack" role="status" aria-live="polite" style={{ marginTop: 24, minHeight: "56vh" }}>
+        <span className="sr-only">{tx("Loading your profile", "আপনার প্রোফাইল লোড হচ্ছে")}</span>
+        <div className="skeleton" style={{ height: 168 }} aria-hidden="true" />
+        <div className="skeleton" style={{ height: 96 }} aria-hidden="true" />
+        <div className="skeleton" style={{ height: 220 }} aria-hidden="true" />
+      </div>
+    );
+  }
 
   const waitDays = daysUntil(p.next_eligible_date);
   const cooldownDays = p.sex === "female" ? 120 : 90;
@@ -291,9 +354,8 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
   const answeredAlerts = alerts.filter((a) => a.response === "accepted" || a.response === "backup");
   const activeMissions = (history?.missions ?? []).filter((m) => !["completed", "cancelled", "failed_screening"].includes(m.status));
   const needsCheckIn = certs.filter((c) => !c.check_in_feeling);
-  const eligibleOn = p.next_eligible_date
-    ? new Date(p.next_eligible_date + "T00:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" })
-    : "soon";
+  const eligibleOn = p.next_eligible_date ? dayMonth(p.next_eligible_date, lang) : tx("soon", "শিগগির");
+  const canDonateFrom = dayMonth(p.can_donate_from ?? p.next_eligible_date, lang) || tx("soon", "শিগগির");
 
   return (
     <div className="stack" style={{ marginTop: 24 }}>
@@ -342,7 +404,7 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
             <span className="pill-badge ochre">{tx("Temporary rest period", "সাময়িক বিশ্রাম")}</span>
             <p className="small" style={{ marginTop: 8 }}>
               {tx("You can donate again from", "আবার রক্ত দিতে পারবেন")}{" "}
-              <strong className="tabular" style={{ color: "#ffffff" }}>{p.can_donate_from ?? p.next_eligible_date ?? "soon"}</strong>.
+              <strong className="tabular" style={{ color: "#ffffff" }}>{canDonateFrom}</strong>.
               {" "}{tx("You will not receive active alerts until then.", "তার আগে নতুন অ্যালার্ট পাবেন না।")}
             </p>
           </div>
@@ -397,8 +459,8 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
           <span className="small tabular">
             {p.current_location_at
               ? tx(
-                  `Fresh location updated ${when(p.current_location_at)} - rounded to ~200 m, expires in 6 hours.`,
-                  `নতুন লোকেশন ${when(p.current_location_at)} আপডেট হয়েছে - প্রায় ২০০ মিটারে রাউন্ড করা, ৬ ঘণ্টা বৈধ।`,
+                  `Fresh location updated ${when(p.current_location_at, lang)} - rounded to ~200 m, expires in 6 hours.`,
+                  `নতুন লোকেশন ${when(p.current_location_at, lang)} আপডেট হয়েছে - প্রায় ২০০ মিটারে রাউন্ড করা, ৬ ঘণ্টা বৈধ।`,
                 )
               : tx("No fresh location yet - alerts use your saved home area.", "এখনো নতুন লোকেশন নেই - সংরক্ষিত এলাকা থেকেই অ্যালার্ট আসবে।")}
           </span>
@@ -422,18 +484,35 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
       {note && <p className="notice ok" role="status">{note}</p>}
       {error && <p className="error" role="alert">{error}</p>}
 
-      {/* Slim segmented pill tabs */}
+      {/* Complete ARIA tab pattern: a screen reader used to hear "tab 2 of 4" and find no panel to
+          move to (audit 10C P1-7). Each tab now names its panel, only the selected tab is in the tab
+          order, and Left/Right/Home/End move between them. */}
       <div className="tabs" role="tablist" aria-label={tx("Donor dashboard", "ডোনার ড্যাশবোর্ড")} style={{ marginTop: 4, marginBottom: 0, flexWrap: "wrap", overflowX: "visible", maxWidth: "100%" }}>
-        <button type="button" role="tab" aria-selected={tab === "requests"} className={tab === "requests" ? "on" : ""} style={{ minHeight: 44 }} onClick={() => setTab("requests")}>
-          {t.requests}{waitingAlerts.length > 0 && <span className="count">{waitingAlerts.length}</span>}
-        </button>
-        <button type="button" role="tab" aria-selected={tab === "history"} className={tab === "history" ? "on" : ""} style={{ minHeight: 44 }} onClick={() => setTab("history")}>{t.history}</button>
-        <button type="button" role="tab" aria-selected={tab === "health"} className={tab === "health" ? "on" : ""} style={{ minHeight: 44 }} onClick={() => setTab("health")}>{t.health}</button>
-        <button type="button" role="tab" aria-selected={tab === "settings"} className={tab === "settings" ? "on" : ""} style={{ minHeight: 44 }} onClick={() => setTab("settings")}>{t.settings}</button>
+        {TAB_ORDER.map((key, index) => (
+          <button
+            key={key}
+            ref={(el) => {
+              tabRefs.current[index] = el;
+            }}
+            type="button"
+            role="tab"
+            id={`donor-tab-${key}`}
+            aria-controls={`donor-panel-${key}`}
+            aria-selected={tab === key}
+            tabIndex={tab === key ? 0 : -1}
+            className={tab === key ? "on" : ""}
+            style={{ minHeight: 44 }}
+            onClick={() => setTab(key)}
+            onKeyDown={(e) => onTabKeyDown(e, index)}
+          >
+            {t[key]}
+            {key === "requests" && waitingAlerts.length > 0 && <span className="count">{waitingAlerts.length}</span>}
+          </button>
+        ))}
       </div>
 
       {tab === "requests" && (
-        <div className="stack">
+        <div className="stack" role="tabpanel" id="donor-panel-requests" aria-labelledby="donor-tab-requests">
           <section aria-labelledby="donor-missions">
             <div className="spread">
               <h2 id="donor-missions">{t.activeMissions}</h2>
@@ -461,7 +540,7 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
                         <span>
                           <b>{a.hospital}</b>
                           <span className="small tabular" style={{ display: "block" }}>
-                            {a.distance_km} km - {enumLabel("urgency", a.urgency, lang)} - {when(a.sent_at)}
+                            {a.distance_km} km - {enumLabel("urgency", a.urgency, lang)} - {when(a.sent_at, lang)}
                           </span>
                         </span>
                       </span>
@@ -481,7 +560,7 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
                         <span>
                           <b>{m.hospital}</b>
                           <span className="small tabular" style={{ display: "block" }}>
-                            {tx(`Mission #${m.mission_id}`, `মিশন #${m.mission_id}`)} - {when(m.created_at)}
+                            {tx(`Mission #${m.mission_id}`, `মিশন #${m.mission_id}`)} - {when(m.created_at, lang)}
                           </span>
                         </span>
                       </span>
@@ -497,25 +576,36 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
         </div>
       )}
 
-      {tab === "history" && <HistoryTab history={history} certs={certs} onChange={load} />}
-      {tab === "health" && <HealthGate p={p} onNote={setNote} />}
+      {tab === "history" && (
+        <div role="tabpanel" id="donor-panel-history" aria-labelledby="donor-tab-history">
+          <HistoryTab history={history} certs={certs} onChange={load} />
+        </div>
+      )}
+      {tab === "health" && (
+        <div role="tabpanel" id="donor-panel-health" aria-labelledby="donor-tab-health">
+          <HealthGate p={p} onNote={setNote} />
+        </div>
+      )}
       {tab === "settings" && (
-        <Settings
-          key={`${p.pickup_landmark ?? ""}:${p.community_id ?? ""}:${p.web_push}`}
-          p={p}
-          save={save}
-          onSignOut={onSignOut}
-          onNote={setNote}
-          onError={setError}
-          onChanged={load}
-        />
+        <div role="tabpanel" id="donor-panel-settings" aria-labelledby="donor-tab-settings">
+          <Settings
+            key={`${p.pickup_landmark ?? ""}:${p.community_id ?? ""}:${p.web_push}`}
+            p={p}
+            save={save}
+            onSignOut={onSignOut}
+            onNote={setNote}
+            onError={setError}
+            onChanged={load}
+          />
+        </div>
       )}
     </div>
   );
 }
 
 function CheckInBanner({ cert, onDone }: { cert: CertificateRow; onDone: () => void }) {
-  const { tx } = useLang();
+  const { lang, tx } = useLang();
+  const donatedOn = dayMonth(cert.donated_on, lang);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
 
@@ -531,7 +621,7 @@ function CheckInBanner({ cert, onDone }: { cert: CertificateRow; onDone: () => v
       );
       onDone();
     } catch (e) {
-      setMsg((e as Error).message);
+      setMsg(errorText(e, lang));
     } finally {
       setBusy(false);
     }
@@ -543,8 +633,8 @@ function CheckInBanner({ cert, onDone }: { cert: CertificateRow; onDone: () => v
         <b>{tx(`Next-day check-in: ${cert.hospital}`, `পরদিনের খোঁজ: ${cert.hospital}`)}</b>
         <span className="small tabular" style={{ display: "block" }}>
           {tx(
-            `How are you feeling after your donation on ${new Date(cert.donated_on).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}?`,
-            `${new Date(cert.donated_on).toLocaleDateString("en-GB", { day: "numeric", month: "short" })} রক্তদানের পর এখন কেমন আছেন?`,
+            `How are you feeling after your donation on ${donatedOn}?`,
+            `${donatedOn} রক্তদানের পর এখন কেমন আছেন?`,
           )}
         </span>
         {msg && <span className="small" style={{ display: "block", marginTop: 4 }}>{msg}</span>}
@@ -561,25 +651,25 @@ function CheckInBanner({ cert, onDone }: { cert: CertificateRow; onDone: () => v
 function pushNote(r: PushResult, tx: (en: string, bn: string) => string): string {
   switch (r.code) {
     case "ok":
-      return tx("Browser alerts are on for this browser.", "এই ব্রাউজারে অ্যালার্ট চালু হয়েছে।");
+      return tx("Browser notifications are on for this browser.", "এই ব্রাউজারে নোটিফিকেশন চালু হয়েছে।");
     case "off":
-      return tx("Browser alerts are off for this browser.", "এই ব্রাউজারে অ্যালার্ট বন্ধ হয়েছে।");
+      return tx("Browser notifications are off for this browser.", "এই ব্রাউজারে নোটিফিকেশন বন্ধ হয়েছে।");
     case "insecure":
-      return tx("Alerts need a secure (https) address.", "অ্যালার্টের জন্য নিরাপদ (https) ঠিকানা দরকার।");
+      return tx("Notifications need a secure (https) address.", "নোটিফিকেশনের জন্য নিরাপদ (https) ঠিকানা দরকার।");
     case "unsupported":
       return tx(
-        "This browser cannot show alerts. Use the Android app or Telegram.",
-        "এই ব্রাউজারে অ্যালার্ট দেখানো যায় না। অ্যান্ড্রয়েড অ্যাপ বা টেলিগ্রাম ব্যবহার করুন।",
+        "This browser cannot show notifications. Use the Android app or Telegram.",
+        "এই ব্রাউজারে নোটিফিকেশন দেখানো যায় না। অ্যান্ড্রয়েড অ্যাপ বা টেলিগ্রাম ব্যবহার করুন।",
       );
     case "denied":
       return tx(
-        "Alerts are blocked. Allow notifications in the browser's site settings.",
-        "অ্যালার্ট বন্ধ আছে। ব্রাউজারের সাইট সেটিংসে নোটিফিকেশনের অনুমতি দিন।",
+        "Notifications are blocked. Allow notifications in the browser's site settings.",
+        "নোটিফিকেশন বন্ধ আছে। ব্রাউজারের সাইট সেটিংসে নোটিফিকেশনের অনুমতি দিন।",
       );
     case "unconfigured":
-      return tx("Browser alerts are not set up on this server.", "এই সার্ভারে ব্রাউজার অ্যালার্ট চালু করা হয়নি।");
+      return tx("Browser notifications are not set up on this server.", "এই সার্ভারে ব্রাউজার নোটিফিকেশন চালু করা হয়নি।");
     case "off_failed":
-      return tx("Could not turn browser alerts off.", "ব্রাউজার অ্যালার্ট বন্ধ করা যায়নি।");
+      return tx("Could not turn browser notifications off.", "ব্রাউজার নোটিফিকেশন বন্ধ করা যায়নি।");
     default:
       return tx(
         `This browser would not subscribe${r.detail ? `: ${r.detail}` : "."}`,
@@ -594,7 +684,7 @@ function PushPrompt({ onOn }: { onOn: () => void }) {
   return (
     <div className="banner ochre">
       <div>
-        <b>{tx("Turn on notifications", "নোটিফিকেশন চালু করুন")}</b>
+        <b>{tx("Turn on browser notifications", "ব্রাউজার নোটিফিকেশন চালু করুন")}</b>
         <span className="small" style={{ display: "block" }}>
           {tx("Hear about nearby requests even when this page is closed.", "এই পেজ বন্ধ থাকলেও আশেপাশের অনুরোধের খবর পাবেন।")}
         </span>
@@ -633,11 +723,11 @@ function BrowserPush({ p, onChanged }: { p: Profile; onChanged: () => void }) {
   return (
     <li className="spread" style={{ alignItems: "flex-start", gap: 12 }}>
       <span style={{ minWidth: 0 }}>
-        <b>{tx("Browser push alerts", "ব্রাউজার অ্যালার্ট")}</b>
+        <b>{tx("Browser notifications", "ব্রাউজার নোটিফিকেশন")}</b>
         <span className="small" style={{ display: "block" }}>
           {on
-            ? tx("This browser shows a full-screen alert for a nearby request.", "কাছের অনুরোধ এলে এই ব্রাউজারে পূর্ণ স্ক্রিন অ্যালার্ট আসবে।")
-            : tx("Get a full-screen alert in this browser, even with the tab closed.", "ট্যাব বন্ধ থাকলেও এই ব্রাউজারে পূর্ণ স্ক্রিন অ্যালার্ট পাবেন।")}
+            ? tx("This browser shows a notification for a nearby request.", "কাছের অনুরোধ এলে এই ব্রাউজারে নোটিফিকেশন আসবে।")
+            : tx("Get a notification in this browser, even with the tab closed.", "ট্যাব বন্ধ থাকলেও এই ব্রাউজারে নোটিফিকেশন পাবেন।")}
         </span>
         {msg && <span className="small" style={{ display: "block", marginTop: 4 }}>{msg}</span>}
       </span>
@@ -653,7 +743,7 @@ function BrowserPush({ p, onChanged }: { p: Profile; onChanged: () => void }) {
             ? tx("Working...", "চলছে...")
             : on
               ? tx("Turn off", "বন্ধ করুন")
-              : tx("Enable alerts", "চালু করুন")}
+              : tx("Turn on notifications", "নোটিফিকেশন চালু করুন")}
         </button>
       </span>
     </li>
@@ -694,7 +784,7 @@ function Alerts({ alerts }: { alerts: Alert[] }) {
                 <span>
                   <b>{a.hospital}</b>
                   <span className="small tabular" style={{ display: "block" }}>
-                    {tx(`${a.distance_km} km from you`, `আপনার থেকে ${a.distance_km} কিমি`)} - {enumLabel("urgency", a.urgency, lang)} - {when(a.sent_at)}
+                    {tx(`${a.distance_km} km from you`, `আপনার থেকে ${a.distance_km} কিমি`)} - {enumLabel("urgency", a.urgency, lang)} - {when(a.sent_at, lang)}
                   </span>
                 </span>
               </span>
@@ -720,7 +810,7 @@ function HistoryTab({ history, certs, onChange }: {
   certs: CertificateRow[];
   onChange: () => void;
 }) {
-  const { tx } = useLang();
+  const { lang, tx } = useLang();
   const [date, setDate] = useState("");
   const [msg, setMsg] = useState("");
   const [checkInMsg, setCheckInMsg] = useState("");
@@ -734,7 +824,7 @@ function HistoryTab({ history, certs, onChange }: {
       setDate("");
       onChange();
     } catch (err) {
-      setMsg((err as Error).message);
+      setMsg(errorText(err, lang));
     }
   }
 
@@ -749,7 +839,7 @@ function HistoryTab({ history, certs, onChange }: {
       );
       onChange();
     } catch (err) {
-      setCheckInMsg((err as Error).message);
+      setCheckInMsg(errorText(err, lang));
     }
   }
 
@@ -768,7 +858,7 @@ function HistoryTab({ history, certs, onChange }: {
               <li key={d.donation_id} className="spread">
                 <span>
                   <b className="tabular">
-                    {new Date(d.donated_on).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}
+                    {dayMonthYear(d.donated_on, lang)}
                   </b>
                   <span className="small" style={{ display: "block" }}>
                     {d.source === "bloodride"
@@ -823,7 +913,7 @@ function HistoryTab({ history, certs, onChange }: {
 }
 
 function HealthGate({ p, onNote }: { p: Profile; onNote: (s: string) => void }) {
-  const { tx } = useLang();
+  const { lang, tx } = useLang();
   const [questions, setQuestions] = useState<{ q_key: string; question: string }[]>([]);
   const [answers, setAnswers] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -889,7 +979,9 @@ function HealthGate({ p, onNote }: { p: Profile; onNote: (s: string) => void }) 
                   checked={answers.includes(q.q_key)}
                   onChange={(e) => setAnswers(e.target.checked ? [...answers, q.q_key] : answers.filter((k) => k !== q.q_key))}
                 />
-                <span className="small">{q.question}</span>
+                {/* The screening questions arrive from the database in English; a donor answering
+                    an HIV and hepatitis questionnaire must read it in the language they chose. */}
+                <span className="small">{healthQuestion(q.q_key, q.question, lang)}</span>
               </label>
             </li>
           ))}
@@ -961,7 +1053,7 @@ function Settings({ p, save, onSignOut, onNote, onError, onChanged }: {
       if (err instanceof ApiError && err.code === "invite_bad") {
         setCircleError(tx("That invite code is invalid, expired, or has no uses left.", "এই ইনভাইট কোডটি ভুল, মেয়াদোত্তীর্ণ বা ব্যবহার শেষ।"));
       } else {
-        setCircleError((err as Error).message);
+        setCircleError(errorText(err, lang));
       }
     } finally {
       setCircleBusy(false);
@@ -1025,7 +1117,7 @@ function Settings({ p, save, onSignOut, onNote, onError, onChanged }: {
                 save(
                   { pickup_landmark: landmark },
                   tx("Pickup landmark saved.", "পিকআপের চিহ্ন সংরক্ষিত হয়েছে।"),
-                ).catch((e) => onError((e as Error).message))
+                ).catch((e) => onError(errorText(e, lang)))
               }
             >
               {tx("Save", "সংরক্ষণ")}

@@ -63,15 +63,17 @@ export async function postForm<T>(path: string, form: FormData): Promise<T> {
   return handle<T>(await fetch(path, { method: "POST", body: form }));
 }
 
-// Same shape in both languages; only the month is spoken. Reading the saved choice here keeps the
-// fifty call sites of `when()` unchanged and keeps Bangla screens free of "17 Dec". On the server
-// (and on the first paint) there is no storage, which is the English paint by design.
-function storedLang(): "en" | "bn" {
+// Same shape in both languages; only the month is spoken. A caller that has the React language
+// passes it in, which is now the normal path: reading storage here guessed wrong whenever the two
+// keys disagreed (`bloodride_lang` = en, legacy `br_lang` = bn) and a page painted in English
+// printed Bangla months. The storage read stays only as a fallback for a caller that has no lang.
+type DateLang = "en" | "bn";
+
+function storedLang(): DateLang {
   try {
-    return window.localStorage.getItem("bloodride_lang") === "bn" ||
-      window.localStorage.getItem("br_lang") === "bn"
-      ? "bn"
-      : "en";
+    // Same precedence as LanguageProvider: the current key decides, the legacy key is a fallback.
+    const stored = window.localStorage.getItem("bloodride_lang") ?? window.localStorage.getItem("br_lang");
+    return stored === "bn" ? "bn" : "en";
   } catch {
     return "en";
   }
@@ -79,15 +81,29 @@ function storedLang(): "en" | "bn" {
 
 const MONTHS_BN = ["জানু", "ফেব্রু", "মার্চ", "এপ্রিল", "মে", "জুন", "জুলাই", "আগস্ট", "সেপ্টে", "অক্টো", "নভে", "ডিসে"];
 
-export function when(iso: string | null | undefined): string {
+export type WhenOptions = { withYear?: boolean };
+
+/**
+ * "17 Dec, 07:38". In Bangla the month speaks Bangla. `withYear` is for anything that can outlive
+ * the current year: an invite that expires in 2027 must not read as "expired 29 minutes ago".
+ */
+export function when(iso: string | null | undefined, lang?: DateLang, opts: WhenOptions = {}): string {
   if (!iso) return "";
   const d = new Date(iso.replace(" ", "T"));
   if (isNaN(d.getTime())) return String(iso);
   const time = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
-  if (typeof window !== "undefined" && storedLang() === "bn") {
-    return `${d.getDate()} ${MONTHS_BN[d.getMonth()]}, ${time}`;
+  const chosen = lang ?? (typeof window !== "undefined" ? storedLang() : "en");
+  if (chosen === "bn") {
+    const year = opts.withYear ? ` ${d.getFullYear()}` : "";
+    return `${d.getDate()} ${MONTHS_BN[d.getMonth()]}${year}, ${time}`;
   }
-  return d.toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  return d.toLocaleString("en-GB", {
+    day: "numeric",
+    month: "short",
+    ...(opts.withYear ? { year: "numeric" } : {}),
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 }
 
 export const GROUPS = ["A+", "A-", "B+", "B-", "O+", "O-", "AB+", "AB-"] as const;
@@ -219,14 +235,31 @@ export async function changePassword(currentPassword: string, newPassword: strin
   });
 }
 
-/** The signed-in account, or null when signed out. */
+/** The signed-in account, or null when signed out. One in-flight request serves every caller. */
+let mePromise: Promise<Me | null> | null = null;
+
 export async function getMe(): Promise<Me | null> {
-  try {
-    return await get<Me>("/api/auth/me");
-  } catch (e) {
-    if (e instanceof ApiError && e.status === 401) return null;
-    throw e;
-  }
+  if (mePromise) return mePromise;
+  mePromise = (async () => {
+    try {
+      return await get<Me>("/api/auth/me");
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) return null;
+      throw e;
+    }
+  })().finally(() => {
+    // Hold the answer only for the burst of mounts a page load produces, then let the next caller
+    // ask again: the session can change under the sandbox without a reload.
+    setTimeout(() => {
+      mePromise = null;
+    }, 0);
+  });
+  return mePromise;
+}
+
+/** Sign out or impersonate: forget the shared answer so the next page asks the server. */
+export function forgetMe(): void {
+  mePromise = null;
 }
 
 export function daysUntil(isoDate: string | null | undefined): number {
@@ -262,6 +295,8 @@ export type StaffPending = {
   request_mode?: string;
   patient_uhid?: string | null;
   stock_units_available?: number;
+  code_locked_at?: string | null;
+  code_attempts?: number | null;
 };
 
 export type StaffDecided = {
@@ -276,6 +311,8 @@ export type StaffDecided = {
   alerted: number;
   accepted: number;
   rounds?: number;
+  radius_km?: number;
+  last_widened_at?: string | null;
   reviewed_by: string | null;
   rejected_by?: string | null;
   reviewed_at?: string | null;
@@ -306,6 +343,8 @@ export type CounterMission = {
   fare_leg1: number | null;
   fare_leg2: number | null;
   hospital: string;
+  code_locked_at?: string | null;
+  code_attempts?: number | null;
 };
 
 // ---------- Tracking types
@@ -316,6 +355,7 @@ export type TrackDonor = {
   mission_status: string;
   travel_mode: string;
   fare_payer: string;
+  car_booked_at?: string | null;
   voucher_approved_at?: string | null;
   voucher_max_bdt?: number | null;
   fare_bdt: number;
@@ -361,10 +401,14 @@ export type TrackBoardData = {
   donors: TrackDonor[];
   community: string | null;
   community_verified: boolean;
+  needs_fare_help?: boolean;
   component?: string;
   request_mode?: string;
   fulfilled_from_stock_at?: string | null;
 };
+
+/** Public address the QR poster and the copied tracking link must use. */
+export type PublicConfig = { public_base_url: string };
 
 // ---------- Ops types
 export type OpsAttentionItem = {
@@ -373,6 +417,13 @@ export type OpsAttentionItem = {
   what: string;
   since: string;
   hospital_id: number | null;
+  phone?: string | null;
+  other_phone?: string | null;
+  mission_id?: number | null;
+  request_id?: number | null;
+  blood_group?: string | null;
+  component?: string | null;
+  hospital_name?: string | null;
 };
 
 export type OpsCharityFund = {

@@ -22,6 +22,7 @@ export default function Thread({
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [loadError, setLoadError] = useState("");
   const [reportNotice, setReportNotice] = useState("");
   const [asked, setAsked] = useState(false);
   const [selectedMissionId, setSelectedMissionId] = useState<string>(() =>
@@ -29,8 +30,13 @@ export default function Thread({
   );
 
   const load = useCallback(() => {
-    get<Message[]>(`/api/track/${token}/messages`).then(setMessages).catch(() => {});
-  }, [token]);
+    get<Message[]>(`/api/track/${token}/messages`)
+      .then((rows) => {
+        setMessages(rows);
+        setLoadError("");
+      })
+      .catch((err) => setLoadError(errorText(err, lang)));
+  }, [token, lang]);
 
   useEffect(() => {
     load();
@@ -63,7 +69,9 @@ export default function Thread({
         <span className="small">{tx("No phone numbers. Masked chat closes when the donation is done.", "ফোন নম্বর লেখা নিষেধ। রক্তদান শেষ হলে চ্যাট বন্ধ হয়ে যাবে।")}</span>
       </div>
 
-      {messages.length === 0 && (
+      {loadError && <p className="notice warn" role="alert">{loadError}</p>}
+
+      {messages.length === 0 && !loadError && (
         <p className="small">
           {tx(
             "Nothing yet. Say who you are and where to meet, for example \u201cI am the patient\u2019s brother, waiting at the blood bank counter\u201d.",

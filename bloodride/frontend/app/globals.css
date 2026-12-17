@@ -122,11 +122,19 @@ main.container, main { padding-top: 32px; padding-bottom: 72px; }
 }
 .nav a.nav-pill:hover { background: var(--stone); color: var(--ink); }
 .nav a.btn { min-height: 40px; padding: 8px 16px; }
+/* Breakpoint utility pair. The header must never wrap on a phone (audit 10C P2-1: the sticky
+   header measured 98px in English and 70px in Bangla at 390px, so switching language jumped the
+   whole page 28px). Anything too long for the smallest screen renders a short variant instead. */
+.show-xs { display: none; }
 @media (max-width: 720px) {
   .nav .hide-sm { display: none; }
   .nav { gap: 8px; }
   .nav a.btn { min-height: 44px; }
   .lang-pill { min-height: 44px; }
+}
+@media (max-width: 560px) {
+  .hide-xs { display: none; }
+  .show-xs { display: inline; }
 }
 
 /* ---------- one-tap bilingual switch (বাংলা / EN), present on every screen */
@@ -146,12 +154,19 @@ main.container, main { padding-top: 32px; padding-bottom: 72px; }
   .lang-pill { min-height: 44px; }
 }
 
-/* Narrow phones: the bar wraps instead of ever pushing sideways. */
+/* Narrow phones: one row, always. The short CTA variant keeps both languages inside 390px. */
 @media (max-width: 560px) {
-  .header .container { flex-wrap: wrap; gap: 2px 8px; padding-top: 6px; padding-bottom: 6px; }
-  .header .container .logo { min-height: 40px; }
-  .nav { margin-left: auto; }
+  .header .container { flex-wrap: nowrap; gap: 6px; padding-top: 4px; padding-bottom: 4px; }
+  .header .container .logo { min-height: 40px; font-size: 1.125rem; }
+  .header .container .logo > span:last-child { white-space: nowrap; }
+  .nav { margin-left: auto; flex-wrap: nowrap; gap: 6px; }
   .nav a.btn { padding: 8px 12px; }
+  .lang-pill { min-width: 52px; padding: 6px 10px; }
+}
+@media (max-width: 400px) {
+  .header .container .logo { font-size: 1.0625rem; gap: 8px; }
+  .logo-mark { width: 24px; height: 24px; }
+  .nav a.btn { padding: 8px 10px; }
 }
 
 .footer {
@@ -181,18 +196,32 @@ h1 { font-size: clamp(1.6rem, 2.8vw, 2.15rem); font-weight: 700; line-height: 1.
 h2 { font-size: 1.2rem; font-weight: 700; letter-spacing: -0.015em; line-height: 1.25; }
 h3 { font-size: 1.0625rem; font-weight: 600; line-height: 1.3; }
 
-/* Bangla typographic safety: vowel signs (ি ী ু ূ ঁ) and conjuncts need vertical room, so
-   headings never drop under 1.24 and pills/buttons sit at 1.35. Nothing drops below 12px. */
+/* Bangla typographic safety: vowel signs (ি ী ু ূ ঁ), reph and two-storey matra need vertical
+   room. Measured ink fill on the live site was 94 to 98 percent of the line box (audit 10C P1-8), so
+   the Bangla floor is 1.34 for headings, 1.45 for controls and 1.5 for small text. Nothing drops
+   below 12px in either language. `:lang(bn)` matches because documentElement.lang flips at runtime;
+   the `html[lang="bn"]` forms are kept so the rules also win where a component sets its own
+   line-height on a single class. */
 html[lang="bn"] body { line-height: 1.62; }
+:lang(bn) h1,
+:lang(bn) h2,
+:lang(bn) h3,
 html[lang="bn"] h1,
 html[lang="bn"] h2,
 html[lang="bn"] h3,
 html[lang="bn"] .hero h1,
 html[lang="bn"] .dark-card h1,
 html[lang="bn"] .dark-card h2 {
-  line-height: 1.24;
+  line-height: 1.34;
   letter-spacing: 0;
 }
+:lang(bn) .btn,
+:lang(bn) .btn.sm,
+:lang(bn) .btn.lg,
+:lang(bn) .nav-pill,
+:lang(bn) .seg-opt,
+:lang(bn) .capsule,
+:lang(bn) .lang-pill,
 html[lang="bn"] .btn,
 html[lang="bn"] .btn.sm,
 html[lang="bn"] .btn.lg,
@@ -202,15 +231,21 @@ html[lang="bn"] .pill-badge,
 html[lang="bn"] .tag,
 html[lang="bn"] .capsule,
 html[lang="bn"] .lang-pill {
-  line-height: 1.35;
+  line-height: 1.45;
   letter-spacing: 0;
 }
+:lang(bn) .small,
+:lang(bn) small,
+:lang(bn) .hint,
+:lang(bn) .muted,
 html[lang="bn"] .small,
 html[lang="bn"] small,
 html[lang="bn"] .hint,
+html[lang="bn"] .muted,
 html[lang="bn"] .pill-badge,
 html[lang="bn"] .tag {
-  font-size: 0.8125rem;
+  font-size: 0.84375rem;
+  line-height: 1.5;
 }
 .label {
   font-size: 0.875rem; font-weight: 600; color: var(--crimson);
@@ -223,6 +258,42 @@ html[lang="bn"] .tag {
 .muted { color: var(--muted); }
 .small { font-size: 0.875rem; color: var(--muted); }
 .red { color: var(--crimson); }
+
+/* ---------- loading placeholders: reserve the height the real card will take.
+   Before this existed the only loading state was the word "Loading...", so every data page
+   shifted by CLS 0.46 to 0.68 (audit 10C P1-4). The shimmer is stone-on-stone, no colour, and it
+   stops moving entirely under prefers-reduced-motion. */
+.skeleton {
+  display: block;
+  border-radius: var(--radius);
+  background: linear-gradient(100deg, var(--stone) 30%, var(--input-bg) 48%, var(--stone) 66%);
+  background-size: 220% 100%;
+  animation: skeleton-sweep 1.5s linear infinite;
+}
+.skeleton + .skeleton { margin-top: 14px; }
+.skeleton.text { height: 14px; border-radius: 7px; background-size: 220% 100%; }
+.skeleton.card { height: 120px; }
+.skeleton.row { height: 56px; }
+@keyframes skeleton-sweep {
+  from { background-position: 120% 0; }
+  to { background-position: -120% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton { animation: none; background: var(--stone); }
+}
+
+/* Visible to a screen reader, invisible on screen: the words a layout-only loading state needs. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
 .stack > * + * { margin-top: 16px; }
 .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
 .row.nowrap { flex-wrap: nowrap; }
@@ -1026,6 +1097,29 @@ select.input {
 .facts dt { color: var(--muted); font-weight: 600; }
 .facts dd { font-weight: 600; }
 
+/* ---------- wide report tables on a phone.
+   The six /ops reports measured 525 to 730px inside a 318px scroller, and the first column (the
+   row identity) scrolled out of view while reading columns 3 to 7, so the reader lost the row
+   (audit 10C P2-9). The identity column is frozen and a soft edge says the table scrolls. */
+.report-scroll {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  -webkit-mask-image: linear-gradient(to right, #000 94%, transparent);
+  mask-image: linear-gradient(to right, #000 94%, transparent);
+}
+.report-scroll table th:first-child,
+.report-scroll table td:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--stone);
+}
+@media print {
+  .report-scroll { overflow: visible; -webkit-mask-image: none; mask-image: none; }
+  .report-scroll table th:first-child,
+  .report-scroll table td:first-child { position: static; background: #ffffff; }
+}
+
 /* ---------- poster */
 .poster { text-align: center; max-width: 580px; margin: 0 auto; }
 .poster .qr {
@@ -1297,6 +1391,17 @@ select.input {
   .has-bottom-bar {
     padding-bottom: calc(96px + env(safe-area-inset-bottom));
   }
+  /* The developer Sandbox pill is fixed in the same corner as the thumb bar. On the alert screen it
+     covered 77 percent of the donor's "Not this time" button (audit 10C P0-1), so the bar keeps its
+     primary action and the pill moves above the bar instead of on top of it. Both rules are keyed on
+     the element actually being mounted, so a deployment (no sandbox) is unaffected. */
+  body:has(.mobile-bottom-bar) .dev-sandbox {
+    bottom: calc(96px + env(safe-area-inset-bottom));
+  }
+  body:has(.dev-sandbox) main {
+    padding-bottom: 88px;
+  }
+  /* The bar itself keeps full width: the pill no longer sits in it at all. */
 }
 
 @media (max-width: 640px) {

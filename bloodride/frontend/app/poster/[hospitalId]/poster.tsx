@@ -4,30 +4,44 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import QRCode from "qrcode";
 import { useEffect, useState } from "react";
-import { get, type Hospital } from "@/lib/api";
-import { useLang } from "@/lib/i18n";
+import { get, type Hospital, type PublicConfig } from "@/lib/api";
+import { errorText, useLang } from "@/lib/i18n";
 
 // Printable A4 hospital ward QR poster. Scanning opens /request with hospital pre-selected.
 export default function Poster() {
   const { hospitalId } = useParams<{ hospitalId: string }>();
-  const { tx } = useLang();
+  const { lang, tx } = useLang();
   const [hospital, setHospital] = useState<Hospital | null>(null);
   const [qr, setQr] = useState("");
   const [url, setUrl] = useState("");
   const [error, setError] = useState("");
 
   useEffect(() => {
-    const link = `${window.location.origin}/request?hospital=${hospitalId}`;
-    QRCode.toDataURL(link, { width: 640, margin: 1, errorCorrectionLevel: "M" })
-      .then((img) => {
-        setQr(img);
+    let alive = true;
+    get<PublicConfig>("/api/public-config")
+      .catch(() => ({ public_base_url: "" }))
+      .then((cfg) => {
+        const base = (cfg?.public_base_url || window.location.origin).replace(/\/+$/, "");
+        const link = `${base}/request?hospital=${hospitalId}`;
+        if (!alive) return;
         setUrl(link);
-      })
-      .catch(() => {});
+        QRCode.toDataURL(link, { width: 640, margin: 1, errorCorrectionLevel: "M" })
+          .then((img) => {
+            if (alive) setQr(img);
+          })
+          .catch(() => {});
+      });
     get<Hospital>(`/api/hospitals/${hospitalId}`)
-      .then(setHospital)
-      .catch((e) => setError((e as Error).message));
-  }, [hospitalId]);
+      .then((h) => {
+        if (alive) setHospital(h);
+      })
+      .catch((e) => {
+        if (alive) setError(errorText(e, lang));
+      });
+    return () => {
+      alive = false;
+    };
+  }, [hospitalId, lang]);
 
   if (error) {
     return (
@@ -39,6 +53,7 @@ export default function Poster() {
   }
 
   const isUmch = hospital ? /united medical|umch/i.test(hospital.name) : false;
+  const isLocalhost = /^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/i.test(url);
 
   return (
     <main className="container poster">
@@ -64,8 +79,16 @@ export default function Poster() {
 
       <div className="qr">
         {/* eslint-disable-next-line @next/next/no-img-element -- generated data URL */}
-        {qr ? <img src={qr} alt={tx(`QR code for ${url}`, `${url}-এর QR কোড`)} /> : <p className="muted">{tx("Generating QR code...", "QR কোড তৈরি হচ্ছে...")}</p>}
+        {qr ? <img src={qr} alt={tx(`QR code for ${url}`, `\u2066${url}\u2069-এর QR কোড`)} /> : <p className="muted">{tx("Generating QR code...", "QR কোড তৈরি হচ্ছে...")}</p>}
       </div>
+      {isLocalhost && (
+        <p className="notice warn noprint" role="alert" style={{ maxWidth: "52ch", margin: "12px auto 0" }}>
+          {tx(
+            "Warning: this QR link points to localhost/127.0.0.1 and will not open from a phone. Set PUBLIC_BASE_URL before printing.",
+            "সতর্কতা: এই QR লিংকটি localhost/127.0.0.1-এ নির্দেশ করছে এবং ফোন থেকে খুলবে না। প্রিন্ট করার আগে PUBLIC_BASE_URL সেট করুন।",
+          )}
+        </p>
+      )}
 
       <p style={{ fontSize: "1.05rem", fontWeight: 600, maxWidth: "46ch", margin: "0 auto" }}>
         {tx(

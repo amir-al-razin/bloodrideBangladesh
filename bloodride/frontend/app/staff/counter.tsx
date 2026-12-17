@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import PinPad from "@/components/pin-pad";
-import { get, post, when, type CounterMission } from "@/lib/api";
+import { ApiError, get, post, when, type CounterMission } from "@/lib/api";
 import { enumLabel, useLang, errorText } from "@/lib/i18n";
 
 // The blood bank counter. The donor shows a four-digit code, staff confirm the arrival,
@@ -102,10 +102,11 @@ export default function Counter({ onCountChange }: { onCountChange?: (n: number)
       load();
     } catch (err) {
       const msg = errorText(err, lang);
-      if (msg.toLowerCase().includes("locked")) {
+      if (err instanceof ApiError && err.code === "code_locked") {
         setLockedIds((prev) => ({ ...prev, [mission_id]: true }));
       }
       setError(msg);
+      load();
     } finally {
       setBusyId(null);
     }
@@ -143,6 +144,7 @@ export default function Counter({ onCountChange }: { onCountChange?: (n: number)
             )
           : tx("No overdue unfilled requests to expire.", "মেয়াদ শেষ করার মতো কোনো অপূরণ আবেদন নেই।"),
       );
+      load();
     } catch (err) {
       setError(errorText(err, lang));
     }
@@ -156,7 +158,7 @@ export default function Counter({ onCountChange }: { onCountChange?: (n: number)
         </h2>
         <div className="row">
           <button type="button" className="btn ghost sm" onClick={sweepStale}>
-            {tx("Sweep stale missions", "পুরোনো মিশন পরিষ্কার")}
+            {tx("Sweep stale missions", "থেমে যাওয়া মিশন বাতিল করুন")}
           </button>
           <button type="button" className="btn ghost sm" onClick={expireStaleRequests}>
             {tx("Expire overdue requests", "সময় পার হওয়া আবেদনের মেয়াদ শেষ")}
@@ -173,7 +175,7 @@ export default function Counter({ onCountChange }: { onCountChange?: (n: number)
       )}
 
       {rows.map((m) => {
-        const isLocked = Boolean(lockedIds[m.mission_id]);
+        const isLocked = Boolean(m.code_locked_at || lockedIds[m.mission_id]);
         const waitDaysVal = waitDaysByMission[m.mission_id] ?? "";
         const isFocal = m.status === "at_hospital";
         return (
@@ -185,7 +187,7 @@ export default function Counter({ onCountChange }: { onCountChange?: (n: number)
                   <b>{m.donor_first_name}</b>
                   <span className="small" style={{ display: "block" }}>
                     {WHAT[m.status] ? tx(WHAT[m.status][0], WHAT[m.status][1]) : m.status}
-                    {m.pickup_at ? ` - ${tx("picked up", "পিকআপ")} ${when(m.pickup_at)}` : ""}
+                    {m.pickup_at ? ` - ${tx("picked up", "পিকআপ")} ${when(m.pickup_at, lang)}` : ""}
                     {m.car_booked_at ? ` - ${tx("car booked", "গাড়ি বুক")}` : ""}
                     {m.hospital ? ` - ${m.hospital}` : ""}
                   </span>
@@ -238,7 +240,19 @@ export default function Counter({ onCountChange }: { onCountChange?: (n: number)
                     type="button"
                     className="btn red"
                     disabled={busyId === m.mission_id}
-                    onClick={() => act(m.mission_id, "outcome", { outcome: "donated" })}
+                    onClick={() => {
+                      if (
+                        !confirm(
+                          tx(
+                            `Confirm ${m.donor_first_name} (${m.blood_group}) donated? This records a 90-day rest and unlocks the return ride.`,
+                            `${m.donor_first_name} (${m.blood_group}) রক্ত দিয়েছেন নিশ্চিত করবেন? এতে ৯০ দিনের বিশ্রাম নথিভুক্ত হবে ও ফেরার রাইড চালু হবে।`,
+                          ),
+                        )
+                      ) {
+                        return;
+                      }
+                      act(m.mission_id, "outcome", { outcome: "donated" });
+                    }}
                   >
                     {tx("Donated", "রক্তদান সম্পন্ন")}
                   </button>

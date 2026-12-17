@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import SignIn from "@/components/sign-in";
 import { del, get, getMe, post, when, type LeaderInviteResponse, type Me } from "@/lib/api";
 import { enumLabel, useLang, errorText } from "@/lib/i18n";
@@ -29,6 +29,11 @@ export default function LeaderView() {
   const [note, setNote] = useState("");
   const [genBusy, setGenBusy] = useState<"member" | "family" | null>(null);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
+  // 502 members used to render as 502 cards: a 38,650px wall with no way to find one person
+  // (audit 10C P1-5). Search first, then 50 at a time.
+  const [query, setQuery] = useState("");
+  const [shown, setShown] = useState(50);
+  const [revoking, setRevoking] = useState<string | null>(null);
 
   const loadMe = useCallback(() => { getMe().then(setMe).catch(() => setMe(null)); }, []);
   const load = useCallback(() => {
@@ -73,13 +78,75 @@ export default function LeaderView() {
     }
   }
 
+  /**
+   * Copy a code, and say so. `navigator.clipboard` only exists on a secure origin, so a demo on a
+   * plain-HTTP LAN address silently did nothing (audit 10B P3-13). The old `execCommand` path still
+   * works there, and the button itself carries the feedback.
+   */
   async function copyCode(code: string) {
+    let ok = false;
     try {
       await navigator.clipboard.writeText(code);
-      setCopiedCode(code);
-      setTimeout(() => setCopiedCode((c) => (c === code ? null : c)), 2000);
-    } catch {}
+      ok = true;
+    } catch {
+      ok = legacyCopy(code);
+    }
+    setCopiedCode(ok ? code : null);
+    if (ok) {
+      setNote(tx(`Copied ${code}. Paste it where you need it.`, `${code} কপি হয়েছে। যেখানে দরকার সেখানে পেস্ট করুন।`));
+    } else {
+      setError(tx("Could not copy. Select the code and copy it by hand.", "কপি করা গেল না। কোডটি বেছে নিয়ে হাতে কপি করুন।"));
+    }
+    setTimeout(() => setCopiedCode((c) => (c === code ? null : c)), 2000);
   }
+
+  function legacyCopy(text: string): boolean {
+    try {
+      const area = document.createElement("textarea");
+      area.value = text;
+      area.setAttribute("readonly", "");
+      area.style.position = "fixed";
+      area.style.opacity = "0";
+      document.body.appendChild(area);
+      area.select();
+      const ok = document.execCommand("copy");
+      document.body.removeChild(area);
+      return ok;
+    } catch {
+      return false;
+    }
+  }
+
+  async function revoke(code: string) {
+    if (
+      !confirm(
+        tx(
+          `Revoke invite ${code}? Anyone holding it can no longer join with it.`,
+          `ইনভাইট ${code} বাতিল করবেন? এই কোড নিয়ে আর কেউ যোগ দিতে পারবেন না।`,
+        ),
+      )
+    ) {
+      return;
+    }
+    setRevoking(code);
+    setError("");
+    setNote("");
+    try {
+      await del(`/api/leader/invites/${code}`);
+      setNote(tx(`Invite ${code} revoked.`, `ইনভাইট ${code} বাতিল হয়েছে।`));
+      load();
+    } catch (e) {
+      setError(errorText(e, lang));
+    } finally {
+      setRevoking(null);
+    }
+  }
+
+  const filteredMembers = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const rows = data?.members ?? [];
+    return q ? rows.filter((m) => m.name.toLowerCase().includes(q)) : rows;
+  }, [data, query]);
 
   async function remove(name: string, userId: number) {
     if (
@@ -100,7 +167,16 @@ export default function LeaderView() {
     }
   }
 
-  if (me === undefined) return <p className="muted">{tx("Loading...", "লোড হচ্ছে...")}</p>;
+  if (me === undefined) {
+    return (
+      <div className="stack" role="status" aria-live="polite" style={{ marginTop: 24, minHeight: "56vh" }}>
+        <span className="sr-only">{tx("Loading your circle", "আপনার সার্কেল লোড হচ্ছে")}</span>
+        <div className="skeleton" style={{ height: 168 }} aria-hidden="true" />
+        <div className="skeleton" style={{ height: 96 }} aria-hidden="true" />
+        <div className="skeleton" style={{ height: 220 }} aria-hidden="true" />
+      </div>
+    );
+  }
   if (!me || (me.account_type !== "leader" && me.account_type !== "admin")) {
     return (
       <div className="card" style={{ maxWidth: 440, marginTop: 28 }}>
@@ -131,7 +207,16 @@ export default function LeaderView() {
       </div>
     );
   }
-  if (!data) return <p className="muted">{tx("Loading your circle...", "আপনার সার্কেল লোড হচ্ছে...")}</p>;
+  if (!data) {
+    return (
+      <div className="stack" role="status" aria-live="polite" style={{ marginTop: 24, minHeight: "56vh" }}>
+        <span className="sr-only">{tx("Loading your circle", "আপনার সার্কেল লোড হচ্ছে")}</span>
+        <div className="skeleton" style={{ height: 168 }} aria-hidden="true" />
+        <div className="skeleton" style={{ height: 96 }} aria-hidden="true" />
+        <div className="skeleton" style={{ height: 220 }} aria-hidden="true" />
+      </div>
+    );
+  }
 
   return (
     <>
@@ -235,7 +320,7 @@ export default function LeaderView() {
                 {i.kind === "family"
                   ? tx("Family Round-0 request code", "পারিবারিক রাউন্ড ০ আবেদন কোড")
                   : tx("Member join code", "সদস্য যোগ দেওয়ার কোড")}
-                {i.expires_at ? ` - ${tx("expires", "মেয়াদ শেষ")} ${when(i.expires_at)}` : ""}
+                {i.expires_at ? ` - ${tx("expires", "মেয়াদ শেষ")} ${when(i.expires_at, lang, { withYear: true })}` : ""}
               </span>
             </span>
             <span className="row" style={{ gap: 8 }}>
@@ -244,6 +329,14 @@ export default function LeaderView() {
                   ? tx("unlimited", "সীমাহীন")
                   : tx(`${i.uses_left} uses left`, `${i.uses_left} বার ব্যবহার বাকি`)}
               </span>
+              <button
+                type="button"
+                className="btn ghost sm"
+                disabled={revoking === i.code}
+                onClick={() => revoke(i.code)}
+              >
+                {revoking === i.code ? tx("Revoking...", "বাতিল হচ্ছে...") : tx("Revoke", "বাতিল করুন")}
+              </button>
               <button type="button" className="btn ghost sm" onClick={() => copyCode(i.code)}>
                 {copiedCode === i.code ? tx("Copied", "কপি হয়েছে") : tx("Copy", "কপি")}
               </button>
@@ -256,8 +349,36 @@ export default function LeaderView() {
       <p className="small">
         {tx("Availability only. There is deliberately no health information on this page.", "শুধু প্রস্তুতির তথ্য। এই পেজে ইচ্ছাকৃতভাবেই কোনো স্বাস্থ্য তথ্য নেই।")}
       </p>
+      <label className="field" style={{ marginTop: 12 }}>
+        <span className="sr-only">{tx("Search members", "সদস্য খুঁজুন")}</span>
+        <input
+          className="input"
+          type="search"
+          value={query}
+          placeholder={tx("Search members by name", "নাম দিয়ে সদস্য খুঁজুন")}
+          aria-describedby="leader-member-count"
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setShown(50);
+          }}
+        />
+      </label>
+      <p className="small" id="leader-member-count" aria-live="polite">
+        {query
+          ? tx(
+              `${filteredMembers.length} of ${data.members.length} members match "${query}".`,
+              `${data.members.length} জনের মধ্যে ${filteredMembers.length} জন "${query}" নামে মিলেছেন।`,
+            )
+          : tx(
+              `Showing ${Math.min(shown, filteredMembers.length)} of ${filteredMembers.length} members.`,
+              `${filteredMembers.length} জনের মধ্যে ${Math.min(shown, filteredMembers.length)} জন দেখানো হচ্ছে।`,
+            )}
+      </p>
+      {filteredMembers.length === 0 && (
+        <p className="card soft small">{tx("No member matches that name.", "এই নামে কোনো সদস্য নেই।")}</p>
+      )}
       <ul className="list card" style={{ marginTop: 12 }}>
-        {data.members.map((m) => (
+        {filteredMembers.slice(0, shown).map((m) => (
           <li key={m.user_id}>
             <span>
               <b>{m.name}</b>
@@ -278,6 +399,13 @@ export default function LeaderView() {
           </li>
         ))}
       </ul>
+      {filteredMembers.length > shown && (
+        <div className="row" style={{ marginTop: 12 }}>
+          <button type="button" className="btn ghost sm" onClick={() => setShown((n) => n + 50)}>
+            {tx(`Load more (${filteredMembers.length - shown} left)`, `আরও দেখুন (${filteredMembers.length - shown} জন বাকি)`)}
+          </button>
+        </div>
+      )}
     </>
   );
 }

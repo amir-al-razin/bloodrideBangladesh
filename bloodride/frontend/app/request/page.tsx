@@ -2,6 +2,7 @@
 
 import { Suspense } from "react";
 import { useLang } from "@/lib/i18n";
+import LoadingCards from "@/components/loading";
 import RequestForm from "./request-form";
 
 export default function RequestPage() {
@@ -15,7 +16,7 @@ export default function RequestPage() {
           "এক মিনিটেই রক্তের আবেদন করুন। ডাক্তারের স্লিপটি হাতে রাখুন।",
         )}
       </p>
-      <Suspense fallback={<div className="card" style={{ marginTop: 24, minHeight: 420 }} />}>
+      <Suspense fallback={<LoadingCards rows={5} minHeight={420} label={{ en: "Loading the form", bn: "ফর্ম লোড হচ্ছে" }} />}>
         <RequestForm />
       </Suspense>
     </main>

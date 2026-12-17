@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import Bilingual from "@/components/bilingual";
+import LoadingCards from "@/components/loading";
 import Board from "./board";
 
 export default function TrackPage() {
@@ -7,7 +7,7 @@ export default function TrackPage() {
     <Suspense
       fallback={
         <main className="container narrow">
-          <Bilingual as="p" className="muted" en="Loading your request..." bn="আপনার আবেদন লোড হচ্ছে..." />
+          <LoadingCards rows={3} label={{ en: "Loading your request", bn: "আপনার আবেদন লোড হচ্ছে" }} />
         </main>
       }
     >

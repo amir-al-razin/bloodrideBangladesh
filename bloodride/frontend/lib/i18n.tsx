@@ -4,6 +4,7 @@
 // site renders exactly as documented in web_check.sh; Bangla is restored from localStorage
 // after mount and never causes a hydration mismatch.
 import {
+  Suspense,
   createContext,
   useCallback,
   useContext,
@@ -11,6 +12,7 @@ import {
   useMemo,
   useSyncExternalStore,
 } from "react";
+import { usePathname } from "next/navigation";
 import { ApiError, componentLabel, formatApiError, requestModeLabel } from "@/lib/api";
 
 export type Lang = "en" | "bn";
@@ -62,6 +64,14 @@ function writeLang(next: Lang) {
   for (const listener of listeners) listener();
 }
 
+function DocumentTitleSync({ lang }: { lang: Lang }) {
+  const pathname = usePathname();
+  useEffect(() => {
+    document.title = documentTitle(pathname ?? "/", lang);
+  }, [lang, pathname]);
+  return null;
+}
+
 export function LanguageProvider({ children }: { children: React.ReactNode }) {
   const lang = useSyncExternalStore(subscribeLang, readLang, () => "en" as Lang);
 
@@ -89,7 +99,44 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
     [lang, setLang, toggleLang],
   );
 
-  return <LanguageContext.Provider value={value}>{children}</LanguageContext.Provider>;
+  return (
+    <LanguageContext.Provider value={value}>
+      <Suspense fallback={null}>
+        <DocumentTitleSync lang={lang} />
+      </Suspense>
+      {children}
+    </LanguageContext.Provider>
+  );
+}
+
+// The tab is part of the interface. Every route has a name in both languages so a Bangla reader
+// never sees an English title, and a route that forgets to declare metadata still gets one.
+const TITLES: { prefix: string; en: string; bn: string }[] = [
+  { prefix: "/alert", en: "Your blood request - BloodRide BD", bn: "আপনার রক্তের অনুরোধ - BloodRide BD" },
+  { prefix: "/track", en: "Track your request - BloodRide BD", bn: "আপনার আবেদন ট্র্যাক করুন - BloodRide BD" },
+  { prefix: "/certificate", en: "Donation certificate - BloodRide BD", bn: "রক্তদানের সনদ - BloodRide BD" },
+  { prefix: "/request", en: "Request blood - BloodRide BD", bn: "রক্তের আবেদন - BloodRide BD" },
+  { prefix: "/donor", en: "Donors - BloodRide BD", bn: "রক্তদাতা - BloodRide BD" },
+  { prefix: "/staff", en: "Hospital staff - BloodRide BD", bn: "হাসপাতাল স্টাফ - BloodRide BD" },
+  { prefix: "/ops", en: "Ops desk - BloodRide BD", bn: "অপস ডেস্ক - BloodRide BD" },
+  { prefix: "/rider", en: "Rider - BloodRide BD", bn: "রাইডার - BloodRide BD" },
+  { prefix: "/leader", en: "Circle leader - BloodRide BD", bn: "সার্কেল লিডার - BloodRide BD" },
+  { prefix: "/admin", en: "Admin - BloodRide BD", bn: "অ্যাডমিন - BloodRide BD" },
+  { prefix: "/posters", en: "Hospital QR posters - BloodRide BD", bn: "হাসপাতালের QR পোস্টার - BloodRide BD" },
+  { prefix: "/poster", en: "Hospital QR poster - BloodRide BD", bn: "হাসপাতালের QR পোস্টার - BloodRide BD" },
+  { prefix: "/flow", en: "System flow - BloodRide BD", bn: "সিস্টেম ফ্লো - BloodRide BD" },
+  { prefix: "/faq", en: "FAQ - BloodRide BD", bn: "সচরাচর প্রশ্ন - BloodRide BD" },
+];
+
+const HOME_TITLE = {
+  en: "BloodRide BD - Find a blood donor near the hospital",
+  bn: "BloodRide BD - হাসপাতালের কাছে রক্তদাতা খুঁজুন",
+};
+
+function documentTitle(pathname: string, lang: Lang): string {
+  const hit = TITLES.find((t) => pathname === t.prefix || pathname.startsWith(`${t.prefix}/`));
+  if (!hit) return lang === "bn" ? HOME_TITLE.bn : HOME_TITLE.en;
+  return lang === "bn" ? hit.bn : hit.en;
 }
 
 /** Read the current language. Safe outside the provider: English, read-only. */
@@ -144,19 +191,19 @@ const BN_ERRORS: Record<string, string> = {
   BR013: "এসএমএস কোডটি মেলেনি। কোডটি আবার দেখুন।",
   BR020: "রক্তদাতা হিসাবে নিবন্ধন করে তারপর অ্যালার্ট চালু করুন।",
   BR021: "আপনার ৯০ বা ১২০ দিনের বিশ্রাম শেষ হয়নি। নতুন তারিখ পর্যন্ত অপেক্ষা করুন।",
-  BR022: "আপনার একটি সক্রিয় মিশন চলছে। সেটি শেষ হলে আবার চেষ্টা করুন।",
+  BR022: "এই ট্রিপটি এরই মধ্যে আরেকজন রাইডার নিয়ে নিয়েছেন।",
   BR023: "এই অনুরোধটির জন্য আর অ্যালার্ট খোলা নেই।",
-  BR024: "এই অনুরোধে এখন আর রক্তদাতা গ্রহণ করা হচ্ছে না।",
+  BR024: "আপনার একটি ট্রিপ চলছে। সেটি শেষ করে তারপর নতুন ট্রিপ নিন।",
   BR025: "আপনার নিবন্ধিত রক্তের গ্রুপের সাথে মিলছে না।",
   BR026: "আপনার সীমার বাইরে রয়েছেন। দূরত্ব বা সপ্তাহের সীমা বেড়ে নিতে পারেন।",
   BR027: "নিরব সময়ে রয়েছেন। এই সময়ে অ্যালার্ট আসবে না।",
-  BR030: "পিকআপ কোড মেলেনি, অথবা আপনি এখনো পিকআপের নির্ধারিত জায়গায় পৌঁছাননি। ভেন্যুতে গিয়ে আবার চেষ্টা করুন।",
-  BR031: "কাউন্টার কোড মেলেনি। ব্লাড ব্যাংক কাউন্টারের সামনে বসে আবার চেষ্টা করুন।",
-  BR032: "ড্রপ-অফ কোড মেলেনি। ডোনারকে বাসায় পৌঁছে দেওয়ার পর আবার চেষ্টা করুন।",
+  BR030: "রক্তদানের পর ২০ মিনিটের বিশ্রাম শেষ হয়নি। বিশ্রাম শেষ হলে ড্রপ-অফ নিশ্চিত করুন।",
+  BR031: "এই অবস্থায় এই কাজটি করা যাবে না। আগে আগের ধাপটি শেষ করুন।",
+  BR032: "কোডটি মেলেনি। ডোনারের ফোনে থাকা কোডটি আবার দেখে নিন।",
   BR033: "ট্রিপ শুরুর আগে নিরাপত্তা চেকলিস্টের সব ঘর মিলিয়ে নিন।",
   BR034: "রাইডার হিসাবে আপনি বর্তমানে ডিউটিতে নেই।",
   BR035: "আপনার একটি সক্রিয় ট্রিপ চলছে। সেটি শেষ করুন।",
-  BR036: "আপনি এই ট্রিপটি নিতে পারবেন না। ট্রিপটি এখন অন্যের সাথে রয়েছেন।",
+  BR036: "ওই কলটি আগেই বন্ধ হয়েছে।",
   BR037: "রক্তদানের পর ২০ মিনিট বিশ্রাম চলছে। এই সময়ে কোড নেওয়া যাবে না।",
   BR038: "এই কাজটি করার আগে ডোনারের পিকআপ সম্পন্ন হয়েছে কিনা যাচাই করুন।",
   BR039: "কোড ৫ বার ভুল হয়েছে। অ্যাকাউন্ট সাময়িকভাবে লক করা হয়েছে, অপারেশন টিমকে জানান।",
@@ -166,8 +213,10 @@ const BN_ERRORS: Record<string, string> = {
   BR043: "ডোনার পাওয়া যায়নি, হাসপাতালের স্টক থেকে দেওয়া হয়েছে।",
   BR044: "এই স্লিপটি আলাদা মানুষ মিলিয়ে দেখুক।",
   BR045: "মাস্কড চ্যাটে ফোন নম্বর পাঠানো যাবে না। আবেদনপত্রের লিংক দিয়েই কথা বলুন।",
-  BR046: "এই অবস্থায় এই কাজটি করা যাবে না।",
+  BR046: "এই অবস্থায় এই কাজটি করা যাবে না।",
   BR047: "এই অনুরোধের জন্য পর্যাপ্ত স্টক ইউনিট নেই।",
+  BR052: "এই লিংক থেকে ভাড়া সহায়তার অনুরোধ করা যাচ্ছে না। আবার চেষ্টা করুন।",
+  BR053: "এই ট্র্যাকিং লিংকটি অন্য ডিভাইসে খোলা আছে। নিজের ডিভাইস থেকেই খুলুন।",
   code_locked: "কোড ৫ বার ভুল হয়েছে। অ্যাকাউন্ট সাময়িকভাবে লক করা হয়েছে, অপারেশন টিমকে জানান।",
   phone_in_message: "মাস্কড চ্যাটে ফোন নম্বর পাঠানো যাবে না। আবেদনপত্রের লিংক দিয়েই কথা বলুন।",
   insufficient_stock: "এই অনুরোধের জন্য পর্যাপ্ত স্টক ইউনিট নেই।",
@@ -186,10 +235,12 @@ const BN_ERRORS: Record<string, string> = {
   no_circle: "এই অ্যাকাউন্টের কোনো সার্কেল নেই। সার্কেল লিডার অ্যাকাউন্ট দিয়ে সাইন ইন করুন।",
   no_such_user: "এই অ্যাকাউন্টটি নেই।",
   no_account: "এই নম্বরে এখনো কোনো BloodRide অ্যাকাউন্ট নেই।",
-  not_found: "এমন কোনো কিছু পাওয়া যায়নি।",
+  not_found: "এমন কোনো কিছু পাওয়া যায়নি। লিংকটি আবার দেখুন।",
   closed: "এই অনুরোধটি বন্ধ হয়ে গেছে।",
   request_closed: "এই অনুরোধটি স্টক থেকে পূরণ করা যাবে না।",
-  alert_not_found: "এই অ্যালার্টটি নেই।",
+  alert_not_found: "এই অ্যালার্টটি আপনাকে দেওয়া হয়নি, অথবা সময় শেষ হয়ে গেছে।",
+  fare_help_not_requested: "এই আবেদনে ভাড়া সহায়তার অনুরোধ করা হয়নি।",
+  token_owned: "এই ট্র্যাকিং লিংকটি আগেই আপনার অ্যাকাউন্টে যুক্ত হয়েছে।",
   no_donor_yet: "এই অনুরোধটি এখনো কেউ নেননি।",
   no_mission: "এই অনুরোধের সঙ্গে কোনো সক্রিয় ডোনার মিশন নেই।",
   no_active_trip: "এখন কোনো রাইডারের ট্রিপ চালু নেই।",
@@ -228,6 +279,7 @@ const BN_ERRORS: Record<string, string> = {
   weak_password: "কমপক্ষে ৮ অক্ষরের পাসওয়ার্ড দিন।",
   too_many_streams: "লাইভ আপডেট এখন সীমায় পৌঁছেছে, কিছুক্ষণ পর আবার চেষ্টা করুন।",
   sms_failed: "এসএমএস পাঠানো গেল না। একটু পরে আবার চেষ্টা করুন।",
+  sms_not_configured: "এই সার্ভারে এসএমএস পাঠানোর সেবা চালু নেই। অপারেশন টিমকে জানান।",
   push_failed: "নোটিফিকেশন পাঠানো গেল না। আবার চেষ্টা করুন।",
   // what the person typed
   bad_phone: "১১ সংখ্যার মোবাইল নম্বর দিন, যেমন 01712345678।",
@@ -310,14 +362,18 @@ export function enumLabel(group: keyof typeof BN_LABELS, value: string | null | 
 // donor answers about their own body, so they are the last words in this product allowed to appear
 // in a language the donor did not choose. A question someone adds later falls back to its own text.
 const BN_HEALTH_QUESTIONS: Record<string, string> = {
-  too_young_or_light: "আপনার বয়স কি ১৮ বছরের কম বা ৬০ বছরের বেশি, অথবা ওজন ৪৫ কেজির কম?",
-  fever_2w: "গত ২ সপ্তাহে জ্বর, ঠান্ডা অথবা অ্যান্টিবায়োটিক?",
+  // The age and the weight clauses are separate questions now (the two weight thresholds used to
+  // disagree on the same page), so each key says only what it asks.
+  too_young_or_light: "আপনার বয়স কি ১৮ বছরের কম বা ৬০ বছরের বেশি?",
+  recent_fever: "গত ১৪ দিনে জ্বর, সর্দি-কাশি, ডেঙ্গু, টাইফয়েড বা অ্যান্টিবায়োটিক খেয়েছেন?",
+  // Older keys kept so a deployment on the previous seed still speaks Bangla.
+  fever_2w: "গত ২ সপ্তাহে জ্বর, ঠান্ডা অথবা অ্যান্টিবায়োটিক?",
   underweight_50kg: "আপনার ওজন কি এখন ৫০ কেজির কম?",
-  recent_antibiotics_14d: "গত ১৪ দিনে অ্যান্টিবায়োটিক নিয়েছেন, অথবা ডেঙ্গু বা টাইফয়েড হয়েছে?",
-  tattoo_6m: "গত ৬ মাসে ট্যাটু, পিয়ার্সিং, অপারেশন অথবা রক্ত নেওয়া?",
-  low_hb_anemia_history: "কম হিমোগ্লোবিন বা রক্তশূন্যতার কারণে সম্প্রতি রক্তদান থেকে বিরত রাখা হয়েছিল?",
-  ever_hiv: "কখনো বলা হয়েছে যে আপনার এইচআইভি, হেপাটাইটিস বি বা সি, রক্তের রোগ, হৃদরোগ বা ক্যান্সার আছে?",
-  injected_drugs: "কখনো ইনজেকশনে মাদক নিয়েছেন?",
+  recent_antibiotics_14d: "গত ১৪ দিনে অ্যান্টিবায়োটিক নিয়েছেন, অথবা ডেঙ্গু বা টাইফয়েড হয়েছে?",
+  tattoo_6m: "গত ৬ মাসে ট্যাটু, পিয়ার্সিং, অপারেশন অথবা রক্ত নেওয়া?",
+  low_hb_anemia_history: "কম হিমোগ্লোবিন বা রক্তশূন্যতার কারণে সম্প্রতি রক্তদান থেকে বিরত রাখা হয়েছিল?",
+  ever_hiv: "কখনো বলা হয়েছে যে আপনার এইচআইভি, হেপাটাইটিস বি বা সি, রক্তের রোগ, হৃদরোগ বা ক্যান্সার আছে?",
+  injected_drugs: "কখনো ইনজেকশনে মাদক নিয়েছেন?",
 };
 
 export function healthQuestion(qKey: string, question: string, lang: Lang): string {

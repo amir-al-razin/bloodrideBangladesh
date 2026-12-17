@@ -2,6 +2,7 @@
 
 import { Suspense } from "react";
 import { useLang } from "@/lib/i18n";
+import LoadingCards from "@/components/loading";
 import HospitalList from "./hospital-list";
 
 export default function PostersPage() {
@@ -15,7 +16,7 @@ export default function PostersPage() {
           "ইউনাইটেড মেডিকেল কলেজ হাসপাতাল (UMCH) ও প্রতিটি সহযোগী ব্লাড ব্যাংক ওয়ার্ডের জন্য একটি A4 পোস্টার প্রিন্ট করুন। QR কোড স্ক্যান করলেই ওই হাসপাতাল বাছা অবস্থায় আবেদনের ফর্ম খুলবে।",
         )}
       </p>
-      <Suspense fallback={<p className="muted" style={{ marginTop: 20 }}>{tx("Loading hospitals...", "হাসপাতাল লোড হচ্ছে...")}</p>}>
+      <Suspense fallback={<LoadingCards rows={3} label={{ en: "Loading hospitals", bn: "হাসপাতাল লোড হচ্ছে" }} />}>
         <HospitalList />
       </Suspense>
     </main>

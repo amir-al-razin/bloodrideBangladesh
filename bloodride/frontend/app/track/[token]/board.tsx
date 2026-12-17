@@ -9,6 +9,7 @@ import {
   type TrackBoardData,
 } from "@/lib/api";
 import { componentLabelLang, enumLabel, requestModeLabelLang, useLang, errorText } from "@/lib/i18n";
+import LoadingCards from "@/components/loading";
 import Thread from "./thread";
 import Map from "./map";
 
@@ -24,7 +25,7 @@ type PendingCheckout = {
 
 type Step = { title: string; text: string; state: "done" | "now" | "todo" };
 
-function steps(d: TrackBoardData, tx: (en: string, bn: string) => string): Step[] {
+function steps(d: TrackBoardData, lang: "en" | "bn", tx: (en: string, bn: string) => string): Step[] {
   const approved = d.slip_status === "verified";
   const fromStock = Boolean(d.fulfilled_from_stock_at);
   const found = d.accepted > 0;
@@ -45,7 +46,7 @@ function steps(d: TrackBoardData, tx: (en: string, bn: string) => string): Step[
   return [
     {
       title: tx("Request sent", "আবেদন পাঠানো হয়েছে"),
-      text: `${when(d.created_at)} - ${d.hospital}`,
+      text: `${when(d.created_at, lang)} - ${d.hospital}`,
       state: "done",
     },
     {
@@ -53,7 +54,7 @@ function steps(d: TrackBoardData, tx: (en: string, bn: string) => string): Step[
         ? tx("Approved by the hospital", "হাসপাতাল অনুমোদন করেছে")
         : tx("Waiting for the hospital to approve", "হাসপাতালের অনুমোদনের অপেক্ষায়"),
       text: approved
-        ? tx(`Approved ${when(d.approved_at)}. The slip is verified.`, `${when(d.approved_at)} অনুমোদিত। স্লিপ যাচাই করা হয়েছে।`)
+        ? tx(`Approved ${when(d.approved_at, lang)}. The slip is verified.`, `${when(d.approved_at, lang)} অনুমোদিত। স্লিপ যাচাই করা হয়েছে।`)
         : d.escalated_at
           ? tx(
               "Taking longer than usual. The BloodRide Ops team has been alerted and is contacting the blood bank.",
@@ -99,23 +100,43 @@ export default function Board() {
   const [copied, setCopied] = useState(false);
   const [checkout, setCheckout] = useState<PendingCheckout | null>(null);
   const [payBusy, setPayBusy] = useState(false);
-  const [payMsg, setPayMsg] = useState("");
+  const [payMsg, setPayMsg] = useState<{ text: string; warn?: boolean } | null>(null);
+  const [fareHelpBusy, setFareHelpBusy] = useState(false);
 
-  async function startPay(mission_id: number, method: "bkash" | "nagad" | "card" | "charity_fund") {
+  async function requestFareHelp() {
+    setFareHelpBusy(true);
+    setPayMsg(null);
+    try {
+      await post(`/api/track/${token}/request-fare-help`, {});
+      setPayMsg({
+        text: tx(
+          "Campus Charity Fund help requested. BloodRide Ops will review it shortly.",
+          "ক্যাম্পাস চ্যারিটি ফান্ডের সহায়তা চাওয়া হয়েছে। BloodRide অপস টিম শিগগিরই দেখবেন।",
+        ),
+      });
+      setData(await get<TrackBoardData>(`/api/track/${token}`));
+    } catch (e) {
+      setPayMsg({ text: errorText(e, lang), warn: true });
+    } finally {
+      setFareHelpBusy(false);
+    }
+  }
+
+  async function startPay(mission_id: number, method: "bkash" | "nagad" | "card") {
     setPayBusy(true);
-    setPayMsg("");
+    setPayMsg(null);
     try {
       const res = await post<PendingCheckout & { status?: string; fund?: string }>(
         `/api/track/${token}/pay`,
         { mission_id, method },
       );
       if (res.status === "paid") {
-        setPayMsg(
-          tx(
+        setPayMsg({
+          text: tx(
             `Covered by ${res.fund ?? "campus charity fund"} (Tk ${res.amount_bdt}).`,
             `${res.fund ?? "ক্যাম্পাস চ্যারিটি ফান্ড"} থেকে দেওয়া হয়েছে (Tk ${res.amount_bdt})।`,
           ),
-        );
+        });
         setCheckout(null);
         setData(await get<TrackBoardData>(`/api/track/${token}`));
       } else if (res.checkout_url && !res.suggested_trx_id) {
@@ -124,7 +145,7 @@ export default function Board() {
         setCheckout({ ...res, mission_id });
       }
     } catch (e) {
-      setPayMsg(errorText(e, lang));
+      setPayMsg({ text: errorText(e, lang), warn: true });
     } finally {
       setPayBusy(false);
     }
@@ -133,7 +154,7 @@ export default function Board() {
   async function confirmSandbox(status: "paid" | "failed") {
     if (!checkout) return;
     setPayBusy(true);
-    setPayMsg("");
+    setPayMsg(null);
     try {
       await post("/api/payments/webhook", {
         gateway_ref: checkout.gateway_ref,
@@ -142,13 +163,13 @@ export default function Board() {
       });
       setPayMsg(
         status === "paid"
-          ? tx(`Payment confirmed (Tk ${checkout.amount_bdt}).`, `পেমেন্ট নিশ্চিত হয়েছে (Tk ${checkout.amount_bdt})।`)
-          : tx("Payment marked failed. You can try again.", "পেমেন্ট ব্যর্থ হিসাবে চিহ্নিত। আবার চেষ্টা করতে পারেন।"),
+          ? { text: tx(`Payment confirmed (Tk ${checkout.amount_bdt}).`, `পেমেন্ট নিশ্চিত হয়েছে (Tk ${checkout.amount_bdt})।`) }
+          : { text: tx("Payment marked failed. You can try again.", "পেমেন্ট ব্যর্থ হিসাবে চিহ্নিত। আবার চেষ্টা করতে পারেন।"), warn: true },
       );
       setCheckout(null);
       setData(await get<TrackBoardData>(`/api/track/${token}`));
     } catch (e) {
-      setPayMsg(errorText(e, lang));
+      setPayMsg({ text: errorText(e, lang), warn: true });
     } finally {
       setPayBusy(false);
     }
@@ -179,18 +200,36 @@ export default function Board() {
   if (!data) {
     return (
       <main className="container narrow">
-        <p className="muted">{tx("Loading your request...", "আপনার আবেদন লোড হচ্ছে...")}</p>
+        <LoadingCards rows={3} label={{ en: "Loading your request", bn: "আপনার আবেদন লোড হচ্ছে" }} />
       </main>
     );
   }
 
   const cancelled = data.status === "cancelled";
+  const expired = data.status === "expired";
   const rejected = data.slip_status === "rejected";
   const searchOver = data.slip_status === "verified" && data.accepted === 0 && data.rounds >= data.max_rounds && !data.fulfilled_from_stock_at;
 
   async function copyLink() {
-    await navigator.clipboard.writeText(window.location.href);
-    setCopied(true);
+    const href = window.location.href;
+    try {
+      await navigator.clipboard.writeText(href);
+      setCopied(true);
+    } catch {
+      try {
+        const area = document.createElement("textarea");
+        area.value = href;
+        area.style.position = "fixed";
+        area.style.opacity = "0";
+        document.body.appendChild(area);
+        area.select();
+        document.execCommand("copy");
+        document.body.removeChild(area);
+        setCopied(true);
+      } catch {
+        setPayMsg({ text: tx("Copy failed. Copy the address bar link.", "কপি করা যায়নি। অ্যাড্রেস বার থেকে লিংক কপি করুন।"), warn: true });
+      }
+    }
   }
 
   return (
@@ -212,7 +251,7 @@ export default function Board() {
                 )}
               </h1>
               <p className="muted" style={{ fontWeight: 500, marginTop: 4 }}>
-                {data.hospital} - {tx("by", "সময়")} {when(data.needed_by)}
+                {data.hospital} - {tx("by", "সময়")} {when(data.needed_by, lang)}
               </p>
             </div>
           </div>
@@ -238,8 +277,8 @@ export default function Board() {
             <b>{tx("Fulfilled from Hospital Stock", "হাসপাতালের স্টক থেকে পূরণ হয়েছে")}</b>
             <span className="small" style={{ display: "block" }}>
               {tx(
-                `Issued at ${when(data.fulfilled_from_stock_at)}. Please coordinate pickup at the blood bank desk.`,
-                `${when(data.fulfilled_from_stock_at)} ইস্যু করা হয়েছে। ব্লাড ব্যাংক ডেস্ক থেকে সংগ্রহ করুন।`,
+                `Issued at ${when(data.fulfilled_from_stock_at, lang)}. Please coordinate pickup at the blood bank desk.`,
+                `${when(data.fulfilled_from_stock_at, lang)} ইস্যু করা হয়েছে। ব্লাড ব্যাংক ডেস্ক থেকে সংগ্রহ করুন।`,
               )}
             </span>
           </span>
@@ -247,18 +286,24 @@ export default function Board() {
         </div>
       )}
 
-      {rejected || cancelled ? (
+      {rejected || cancelled || expired ? (
         <div className="notice" style={{ marginTop: 20 }}>
-          <b>{tx("The hospital did not approve this request.", "হাসপাতাল এই আবেদনটি অনুমোদন করেনি।")}</b>{" "}
+          <b>
+            {expired
+              ? tx("This blood request has expired.", "এই রক্তের আবেদনের মেয়াদ শেষ হয়ে গেছে।")
+              : cancelled
+                ? tx("This request was cancelled.", "এই আবেদনটি বাতিল করা হয়েছে।")
+                : tx("The hospital did not approve this request.", "হাসপাতাল এই আবেদনটি অনুমোদন করেনি।")}
+          </b>{" "}
           {tx(
-            "If this is a mistake, ask the blood bank desk for a new slip and send the request again.",
-            "ভুল হয়ে থাকলে ব্লাড ব্যাংক ডেস্ক থেকে নতুন স্লিপ নিয়ে আবার আবেদন পাঠান।",
+            "If blood is still needed, ask the blood bank desk for a new slip and send the request again.",
+            "এখনো রক্ত লাগলে ব্লাড ব্যাংক ডেস্ক থেকে নতুন স্লিপ নিয়ে আবার আবেদন পাঠান।",
           )}
         </div>
       ) : (
         <>
           <ol className="timeline card" style={{ marginTop: 20, padding: "24px 24px 4px" }} aria-live="polite">
-            {steps(data, tx).map((s, i) => (
+            {steps(data, lang, tx).map((s, i) => (
               <li key={s.title} className={s.state}>
                 <span className="mark tabular">{s.state === "done" ? "✓" : i + 1}</span>
                 <b>{s.title}</b>
@@ -298,15 +343,42 @@ export default function Board() {
                         {tx(`${d.distance_km} km from the hospital`, `হাসপাতাল থেকে ${d.distance_km} কিমি`)}
                         {d.rider
                           ? tx(` - rider ${d.rider} (${d.rider_plate}) is bringing them`, ` - রাইডার ${d.rider} (${d.rider_plate}) নিয়ে আসছেন`)
-                          : d.travel_mode === "self"
-                            ? tx(" - travelling independently", " - নিজেই আসছেন")
-                            : tx(" - waiting for a rider", " - রাইডারের অপেক্ষায়")}
+                          : d.car_booked_at
+                            ? tx(" - car booked by BloodRide Ops", " - BloodRide অপস গাড়ি বুক করেছে")
+                            : d.voucher_approved_at
+                              ? tx(
+                                  ` - ride voucher approved${d.voucher_max_bdt ? ` (up to Tk ${d.voucher_max_bdt})` : ""}`,
+                                  ` - রাইড ভাউচার অনুমোদিত${d.voucher_max_bdt ? ` (সর্বোচ্চ Tk ${d.voucher_max_bdt})` : ""}`,
+                                )
+                              : d.travel_mode === "self"
+                                ? tx(" - travelling independently", " - নিজেই আসছেন")
+                                : tx(" - waiting for a rider", " - রাইডারের অপেক্ষায়")}
                       </span>
                     </span>
                     <span className="pill-badge">{enumLabel("mission", d.mission_status, lang)}</span>
                   </li>
                 ))}
               </ul>
+              {data.donors.some((d) => d.car_booked_at || d.voucher_approved_at) && (
+                <div className="notice" style={{ marginTop: 12 }}>
+                  {data.donors
+                    .filter((d) => d.car_booked_at || d.voucher_approved_at)
+                    .map((d) => (
+                      <div key={d.mission_id}>
+                        <b>{d.donor}:</b>{" "}
+                        {d.car_booked_at
+                          ? tx(
+                              "No rider nearby - BloodRide Ops booked a car for this donor.",
+                              "কাছে রাইডার না থাকায় BloodRide অপস এই রক্তদাতার জন্য গাড়ি বুক করেছে।",
+                            )
+                          : tx(
+                              `Ops approved a ride voucher${d.voucher_max_bdt ? ` (up to Tk ${d.voucher_max_bdt})` : ""} for this donor.`,
+                              `অপস এই রক্তদাতার জন্য রাইড ভাউচার${d.voucher_max_bdt ? ` (সর্বোচ্চ Tk ${d.voucher_max_bdt})` : ""} অনুমোদন করেছে।`,
+                            )}
+                      </div>
+                    ))}
+                </div>
+              )}
             </section>
           )}
 
@@ -353,9 +425,17 @@ export default function Board() {
                         <button type="button" className="btn ghost sm" disabled={payBusy} onClick={() => startPay(d.mission_id, "card")}>
                           {tx("Pay with Card", "কার্ডে পেমেন্ট")}
                         </button>
-                        <button type="button" className="btn ghost sm" disabled={payBusy} onClick={() => startPay(d.mission_id, "charity_fund")}>
-                          {tx("Campus Charity Fund", "ক্যাম্পাস চ্যারিটি ফান্ড")}
-                        </button>
+                        {data.needs_fare_help ? (
+                          <span className="pill-badge ochre">
+                            {tx("Charity fund requested", "চ্যারিটি ফান্ডে অনুরোধ করা হয়েছে")}
+                          </span>
+                        ) : (
+                          <button type="button" className="btn ghost sm" disabled={fareHelpBusy} onClick={requestFareHelp}>
+                            {fareHelpBusy
+                              ? tx("Requesting...", "অনুরোধ পাঠানো হচ্ছে...")
+                              : tx("Ask Campus Charity Fund", "ক্যাম্পাস চ্যারিটি ফান্ডে সহায়তা চান")}
+                          </button>
+                        )}
                       </div>
                     )}
                   </li>
@@ -379,7 +459,31 @@ export default function Board() {
                   </div>
                 </div>
               )}
-              {payMsg && <p className="notice ok">{payMsg}</p>}
+              {payMsg && (
+                <p className={payMsg.warn ? "notice warn" : "notice ok"} role={payMsg.warn ? "alert" : "status"}>
+                  {payMsg.text}
+                </p>
+              )}
+              {data.donors.some((d) => d.car_booked_at || d.voucher_approved_at) && (
+                <div className="notice" style={{ marginTop: 12 }}>
+                  {data.donors
+                    .filter((d) => d.car_booked_at || d.voucher_approved_at)
+                    .map((d) => (
+                      <div key={d.mission_id}>
+                        <b>{d.donor}:</b>{" "}
+                        {d.car_booked_at
+                          ? tx(
+                              "No rider nearby - BloodRide Ops booked a car for this donor.",
+                              "কাছে রাইডার না থাকায় BloodRide অপস এই রক্তদাতার জন্য গাড়ি বুক করেছে।",
+                            )
+                          : tx(
+                              `Ops approved a ride voucher${d.voucher_max_bdt ? ` (up to Tk ${d.voucher_max_bdt})` : ""} for this donor.`,
+                              `অপস এই রক্তদাতার জন্য রাইড ভাউচার${d.voucher_max_bdt ? ` (সর্বোচ্চ Tk ${d.voucher_max_bdt})` : ""} অনুমোদন করেছে।`,
+                            )}
+                      </div>
+                    ))}
+                </div>
+              )}
             </section>
           )}
 
@@ -448,7 +552,7 @@ export default function Board() {
           {data.donors.length > 0 && (
             <Thread
               token={token}
-              closed={cancelled || rejected}
+              closed={cancelled || rejected || expired}
               donors={data.donors.map((d) => ({ mission_id: d.mission_id, donor: d.donor }))}
             />
           )}

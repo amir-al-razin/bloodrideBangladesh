@@ -5,8 +5,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import SignIn from "@/components/sign-in";
 import AccountSecurity from "@/components/account-security";
 import PinPad from "@/components/pin-pad";
+import LoadingCards from "@/components/loading";
 import { ApiError, get, getMe, post, when } from "@/lib/api";
-import { enumLabel, useLang } from "@/lib/i18n";
+import { enumLabel, errorText, useLang } from "@/lib/i18n";
 import RiderMap from "./rider-map";
 
 // Rider operate cockpit built for bright Dhaka sunlight and one-handed mobile use.
@@ -131,7 +132,7 @@ function formatCountdown(totalSeconds: number): string {
 
 export default function RiderPage() {
   const { lang, tx } = useLang();
-  const [me, setMe] = useState<RiderMe | null>(null);
+  const [me, setMe] = useState<RiderMe | null | undefined>(undefined);
   const [trips, setTrips] = useState<TripsResponse | null>(null);
   const [detail, setDetail] = useState<ActiveTripDetail | null>(null);
   const [payouts, setPayouts] = useState<PayoutsResponse | null>(null);
@@ -146,6 +147,10 @@ export default function RiderPage() {
   const [pinEntry, setPinEntry] = useState("");
   const [check, setCheck] = useState({ helmet: false, phone_charged: false });
   const [busy, setBusy] = useState(false);
+  // Which trip is being taken right now: the button says so while the server computes the route.
+  const [acceptingId, setAcceptingId] = useState<number | null>(null);
+  // The desk number, so a rider with a locked code or a bad pin has somewhere to call.
+  const [opsContact, setOpsContact] = useState<{ name?: string | null; phone?: string | null } | null>(null);
 
   const loadTripsAndDetail = useCallback((lat?: number, lng?: number) => {
     const query = lat != null && lng != null ? `?lat=${encodeURIComponent(lat)}&lng=${encodeURIComponent(lng)}` : "";
@@ -155,6 +160,12 @@ export default function RiderPage() {
         setError("");
         const firstId = t.active[0]?.mission_id;
         if (firstId) {
+          try {
+            const raw = window.localStorage.getItem(`br_rider_checklist_${firstId}`);
+            if (raw) setCheck(JSON.parse(raw) as { helmet: boolean; phone_charged: boolean });
+          } catch {
+            // a corrupted value is the same as no value
+          }
           get<ActiveTripDetail>(`/api/rider/trips/${firstId}`)
             .then(setDetail)
             .catch(() => setDetail(null));
@@ -162,8 +173,8 @@ export default function RiderPage() {
           setDetail(null);
         }
       })
-      .catch((e) => setError(tx(`Could not load trips: ${(e as Error).message}`, `ট্রিপ লোড করা গেল না: ${(e as Error).message}`)));
-  }, [tx]);
+      .catch((e) => setError(errorText(e, lang)));
+  }, [lang]);
 
   const loadRider = useCallback((lat?: number, lng?: number) => {
     get<RiderMe>("/api/rider/me")
@@ -177,6 +188,35 @@ export default function RiderPage() {
       .catch(() => {});
     loadTripsAndDetail(lat, lng);
   }, [loadTripsAndDetail]);
+
+  useEffect(() => {
+    get<{ name?: string | null; phone?: string | null }>("/api/rider/ops-contact")
+      .then(setOpsContact)
+      .catch(() => setOpsContact(null));
+  }, []);
+
+  /**
+   * The open-trip board used to run its load once on mount, so a dispatch that arrived while the
+   * rider had the page open stayed invisible until a manual reload (audit 10B P1-1). On duty, the
+   * board now refreshes itself every 15 seconds, the same cadence the ops desk uses.
+   */
+  useEffect(() => {
+    if (!me?.on_duty) return;
+    const timer = setInterval(() => loadRider(coords?.lat, coords?.lng), 15_000);
+    return () => clearInterval(timer);
+  }, [me?.on_duty, loadRider, coords?.lat, coords?.lng]);
+
+  /** Write the tick through to this device so a reload does not undo a safety check. */
+  function updateCheck(next: { helmet: boolean; phone_charged: boolean }) {
+    setCheck(next);
+    const id = trips?.active[0]?.mission_id;
+    if (!id) return;
+    try {
+      window.localStorage.setItem(`br_rider_checklist_${id}`, JSON.stringify(next));
+    } catch {
+      // private mode: the tick still holds for this page view
+    }
+  }
 
   const load = useCallback(() => {
     getMe()
@@ -318,6 +358,7 @@ export default function RiderPage() {
     setError("");
     setNote("");
     setBusy(true);
+    setAcceptingId(missionId);
     try {
       const r = await post<{ fare_bdt: number; est_km: number | string }>(`/api/rider/trips/${missionId}/accept`);
       setNote(
@@ -329,10 +370,11 @@ export default function RiderPage() {
       setCheck({ helmet: false, phone_charged: false });
       loadRider(coords?.lat, coords?.lng);
     } catch (err) {
-      setError((err as Error).message);
+      setError(errorText(err, lang));
       loadRider(coords?.lat, coords?.lng);
     } finally {
       setBusy(false);
+      setAcceptingId(null);
     }
   }
 
@@ -364,19 +406,27 @@ export default function RiderPage() {
       } else if (err instanceof ApiError && err.code === "rider_too_far") {
         setError(
           tx(
-            `${err.message} (BR046: move within 250 m of the pin and ensure GPS is enabled.)`,
-            `${err.message} (BR046: পিনের ২৫০ মিটারের মধ্যে যান এবং জিপিএস চালু রাখুন।)`,
+            `${errorText(err, lang)} (BR046: within 300 m for pickup, 350 m for drop-off, with GPS on.)`,
+            `${errorText(err, lang)} (BR046: পিকআপে ৩০০ মিটার, ড্রপ-অফে ৩৫০ মিটারের মধ্যে যান এবং জিপিএস চালু রাখুন।)`,
           ),
         );
       } else if (err instanceof ApiError && err.code === "code_mismatch") {
-        setError(tx(`${err.message} Wait for the donor to read all 4 digits again.`, `${err.message} ডোনারকে আবার চারটি সংখ্যা বলতে বলুন।`));
+        setError(tx(`${errorText(err, lang)} Wait for the donor to read all 4 digits again.`, `${errorText(err, lang)} ডোনারকে আবার চারটি সংখ্যা বলতে বলুন।`));
       } else {
-        setError((err as Error).message);
+        setError(errorText(err, lang));
       }
       loadRider(coords?.lat, coords?.lng);
     } finally {
       setBusy(false);
     }
+  }
+
+  if (me === undefined) {
+    return (
+      <main className="container narrow">
+        <LoadingCards rows={3} />
+      </main>
+    );
   }
 
   if (!me) {
@@ -432,8 +482,8 @@ export default function RiderPage() {
             <b>{tx("Location access is blocked", "লোকেশন বন্ধ আছে")}</b>
             <span className="small" style={{ display: "block" }}>
               {tx(
-                "Without GPS, pickup distances cannot sort, live route sharing pauses, and 250 m geofenced code checks (BR046) will fail.",
-                "জিপিএস ছাড়া পিকআপের দূরত্ব সাজানো যাবে না, লাইভ রুট বন্ধ থাকবে, আর ২৫০ মিটারের জিওফেন্স কোড যাচাই (BR046) ব্যর্থ হবে।",
+                "Without GPS, pickup distances cannot sort, live route sharing pauses, and the 300 m pickup / 350 m drop-off code checks (BR046) will fail.",
+                "জিপিএস ছাড়া পিকআপের দূরত্ব সাজানো যাবে না, লাইভ রুট বন্ধ থাকবে, আর পিকআপে ৩০০ মিটার / ড্রপ-অফে ৩৫০ মিটারের কোড যাচাই (BR046) ব্যর্থ হবে।",
               )}
             </span>
           </div>
@@ -538,6 +588,11 @@ export default function RiderPage() {
                     {tx("Call donor", "ডোনারকে কল")}
                   </a>
                 )}
+                {opsContact?.phone && (
+                  <a className="btn secondary" href={`tel:${opsContact.phone}`}>
+                    {tx("Call Ops", "অপস-কে কল করুন")}
+                  </a>
+                )}
                 <button
                   type="button"
                   className="btn secondary"
@@ -606,7 +661,7 @@ export default function RiderPage() {
                   <input
                     type="checkbox"
                     checked={check.helmet}
-                    onChange={(e) => setCheck({ ...check, helmet: e.target.checked })}
+                    onChange={(e) => updateCheck({ ...check, helmet: e.target.checked })}
                   />
                   <span>{tx("Spare helmet ready in box", "ডোনারের জন্য অতিরিক্ত হেলমেট আছে")}</span>
                 </label>
@@ -614,7 +669,7 @@ export default function RiderPage() {
                   <input
                     type="checkbox"
                     checked={check.phone_charged}
-                    onChange={(e) => setCheck({ ...check, phone_charged: e.target.checked })}
+                    onChange={(e) => updateCheck({ ...check, phone_charged: e.target.checked })}
                   />
                   <span>{tx("Phone charged for GPS and route", "ফোন চার্জ আছে, জিপিএস ও রুট চলবে")}</span>
                 </label>
@@ -627,6 +682,11 @@ export default function RiderPage() {
                     try {
                       await post(`/api/rider/trips/${activeTrip.mission_id}/checklist`, check);
                       setNote(tx("Checklist saved. Proceed to donor pickup.", "চেকলিস্ট সংরক্ষিত। ডোনার পিকআপে যান।"));
+                      try {
+                        window.localStorage.removeItem(`br_rider_checklist_${activeTrip.mission_id}`);
+                      } catch {
+                        // nothing to clean up
+                      }
                       loadRider(coords?.lat, coords?.lng);
                     } finally {
                       setBusy(false);
@@ -748,7 +808,7 @@ export default function RiderPage() {
                       setNote(tx(`Return ride unlocked. Leg 2 fare Tk ${r.fare_bdt}.`, `ফেরার রাইড চালু। ২য় ধাপের ভাড়া Tk ${r.fare_bdt}।`));
                       loadRider(coords?.lat, coords?.lng);
                     } catch (err) {
-                      setError((err as Error).message);
+                      setError(errorText(err, lang));
                     } finally {
                       setBusy(false);
                     }
@@ -837,7 +897,9 @@ export default function RiderPage() {
               disabled={!me.on_duty || busy}
               onClick={() => acceptTrip(t.mission_id)}
             >
-              {tx("Take this trip", "ট্রিপটি নিন")}
+              {acceptingId === t.mission_id
+                ? tx("Taking trip...", "ট্রিপ নেওয়া হচ্ছে...")
+                : tx("Take this trip", "ট্রিপটি নিন")}
             </button>
           </article>
         ))}
@@ -853,7 +915,7 @@ export default function RiderPage() {
                 <span>
                   <b>{tx("Leg", "ধাপ")} {entry.leg_no} - {entry.hospital}</b>
                   <span className="small tabular" style={{ display: "block" }}>
-                    {entry.blood_group} - {tx(`Mission #${entry.mission_id}`, `মিশন #${entry.mission_id}`)} - {when(entry.created_at)}
+                    {entry.blood_group} - {tx(`Mission #${entry.mission_id}`, `মিশন #${entry.mission_id}`)} - {when(entry.created_at, lang)}
                   </span>
                 </span>
                 <span className="pill-badge emerald tabular">+Tk {entry.amount_bdt}</span>
