@@ -15,6 +15,8 @@ bloodride/backend/app/routes/donors.py
 bloodride/frontend/app/donor/**
 bloodride/frontend/app/alert/**
 bloodride/mobile/app/src/main/java/bd/bloodride/app/ui/DonorApp.kt
+bloodride/mobile/app/src/main/java/bd/bloodride/app/ui/DonorAlertScreen.kt
+bloodride/mobile/app/src/main/java/bd/bloodride/app/ui/DonorHistory.kt
 ```
 
 Shared ground, anyone may change it:
@@ -39,8 +41,6 @@ bloodride/Caddyfile
 bloodride/.env.example
 bloodride/.dockerignore
 bloodride/.gitignore
-bloodride/Dockerfile.api
-bloodride/Dockerfile.web
 bloodride/backend/Dockerfile
 bloodride/frontend/Dockerfile
 bloodride/backend/.env.example

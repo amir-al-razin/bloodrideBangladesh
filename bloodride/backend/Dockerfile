@@ -1,11 +1,11 @@
-# The API for a real deployment: live Tesseract OCR (English and Bengali), no root, a health check
-# that answers the same question the proxy asks.
+# The API: Python 3.12, non-root uid 10001, health check on /api/health.
 #
-# Why this file exists next to Dockerfile.api: the lab image installs no OCR on purpose (small and
-# fast for a demo). The pilot image reads real requisition slips, so Tesseract and the Bengali
-# traineddata are part of the image. If Tesseract is missing, slip_check.py degrades to "a human
-# reads every slip"; here it must be present, so the build verifies it.
+# By default (INSTALL_OCR=1, used by docker-compose.prod.yml), Tesseract OCR (English and Bengali)
+# is installed so real requisition slips are read automatically. Lab demos (docker-compose.yml)
+# pass INSTALL_OCR=0 for a smaller, faster image; slip_check.py then falls back to manual review.
 FROM python:3.12-slim
+
+ARG INSTALL_OCR=1
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -16,21 +16,27 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 
 # tesseract-ocr-ben is the Bengali traineddata: a Dhaka slip may print the patient's name in Bangla.
-# libpq-dev/libpq5 are for psql (the migrate step) and any client build; postgresql-client gives psql.
+# postgresql-client gives psql for the migrate step; libpq-dev/libpq5 support client builds.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends \
-      tesseract-ocr \
-      tesseract-ocr-eng \
-      tesseract-ocr-ben \
-      libpq-dev \
-      libpq5 \
-      postgresql-client \
-      libgl1 \
-      libglib2.0-0 \
-      tzdata \
- && rm -rf /var/lib/apt/lists/* \
- && tesseract --version | head -1 \
- && tesseract --list-langs
+ && if [ "$INSTALL_OCR" = "1" ]; then \
+      apt-get install -y --no-install-recommends \
+        tesseract-ocr \
+        tesseract-ocr-eng \
+        tesseract-ocr-ben \
+        libpq-dev \
+        libpq5 \
+        postgresql-client \
+        libgl1 \
+        libglib2.0-0 \
+        tzdata \
+      && tesseract --version | head -1 \
+      && tesseract --list-langs; \
+    else \
+      apt-get install -y --no-install-recommends \
+        postgresql-client \
+        tzdata; \
+    fi \
+ && rm -rf /var/lib/apt/lists/*
 
 COPY backend/requirements.txt ./requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
@@ -45,8 +51,8 @@ COPY scripts/db_env.sh scripts/migrate.sh ./scripts/
 # A named volume mounted over a path the image does not have is created root:root, so the API (uid
 # 10001) cannot write there:
 #   uploads  slip photos                    -> root-owned volume means every upload answers 500
-#   .vapid   the web-push signing key pair  -> notify.py writes the key at import, so the process
-#                                             dies before uvicorn binds, and the container crash-loops
+#   .vapid   the web-push signing key pair  -> notify.py generates/loads it lazily and atomically on
+#                                             first use; a root-owned volume causes PermissionError
 RUN useradd --create-home --uid 10001 bloodride \
  && mkdir -p /app/backend/uploads /app/backend/.vapid \
  && chown -R bloodride:bloodride /app
@@ -55,8 +61,7 @@ USER bloodride
 ENV HOST=0.0.0.0 \
     PORT=8000 \
     PGHOST=db \
-    PGPORT=5432 \
-    ENVIRONMENT=production
+    PGPORT=5432
 
 EXPOSE 8000
 

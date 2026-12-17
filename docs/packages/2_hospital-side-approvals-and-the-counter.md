@@ -38,8 +38,6 @@ bloodride/Caddyfile
 bloodride/.env.example
 bloodride/.dockerignore
 bloodride/.gitignore
-bloodride/Dockerfile.api
-bloodride/Dockerfile.web
 bloodride/backend/Dockerfile
 bloodride/frontend/Dockerfile
 bloodride/backend/.env.example

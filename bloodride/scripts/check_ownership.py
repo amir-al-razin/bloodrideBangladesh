@@ -65,7 +65,7 @@ def repo_files() -> list[str]:
         ["git", "ls-files", "--cached", "--others", "--exclude-standard"],
         cwd=ROOT, capture_output=True, text=True, timeout=30, check=False,
     )
-    return sorted({line for line in out.stdout.splitlines() if line.strip()})
+    return sorted({line for line in out.stdout.splitlines() if line.strip() and (ROOT / line).exists()})
 
 
 def report_unowned(packages: dict, shared: list[str]) -> int:

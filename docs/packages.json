@@ -25,9 +25,9 @@
         "bloodride/backend/app/push.py",
         "bloodride/backend/app/ratelimit.py",
         "bloodride/backend/app/route.py",
-        "bloodride/backend/app/search.py",
         "bloodride/backend/app/slip_check.py",
         "bloodride/backend/app/sms.py",
+        "bloodride/backend/app/vapid.py",
         "bloodride/backend/app/routes/__init__.py",
         "bloodride/backend/app/routes/auth.py",
         "bloodride/backend/app/routes/requests.py",
@@ -83,6 +83,7 @@
         "bloodride/backend/app/routes/rider.py",
         "bloodride/frontend/app/rider/**",
         "bloodride/mobile/app/src/main/java/bd/bloodride/app/ui/RiderApp.kt",
+        "bloodride/mobile/app/src/main/java/bd/bloodride/app/ui/RiderTripScreen.kt",
         "bloodride/mobile/app/src/main/java/bd/bloodride/app/data/Location.kt"
       ],
       "title": "Rider: dispatch, trip, and the rider app",
@@ -107,7 +108,9 @@
         "bloodride/backend/app/routes/donors.py",
         "bloodride/frontend/app/donor/**",
         "bloodride/frontend/app/alert/**",
-        "bloodride/mobile/app/src/main/java/bd/bloodride/app/ui/DonorApp.kt"
+        "bloodride/mobile/app/src/main/java/bd/bloodride/app/ui/DonorApp.kt",
+        "bloodride/mobile/app/src/main/java/bd/bloodride/app/ui/DonorAlertScreen.kt",
+        "bloodride/mobile/app/src/main/java/bd/bloodride/app/ui/DonorHistory.kt"
       ],
       "title": "Donor: alerts, health, limits, and the donor app",
       "first_tasks": [
@@ -196,8 +199,6 @@
     "bloodride/.env.example",
     "bloodride/.dockerignore",
     "bloodride/.gitignore",
-    "bloodride/Dockerfile.api",
-    "bloodride/Dockerfile.web",
     "bloodride/backend/Dockerfile",
     "bloodride/frontend/Dockerfile",
     "bloodride/backend/.env.example",

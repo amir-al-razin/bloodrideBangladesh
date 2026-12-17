@@ -41,6 +41,8 @@ services:
     build:
       context: .
       dockerfile: backend/Dockerfile
+      args:
+        INSTALL_OCR: "1"
     environment:
       ENVIRONMENT: production
       DATABASE_URL: postgresql://${POSTGRES_USER:-bloodride}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-bloodride}

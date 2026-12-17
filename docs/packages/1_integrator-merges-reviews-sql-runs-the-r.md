@@ -31,9 +31,9 @@ bloodride/backend/app/payments.py
 bloodride/backend/app/push.py
 bloodride/backend/app/ratelimit.py
 bloodride/backend/app/route.py
-bloodride/backend/app/search.py
 bloodride/backend/app/slip_check.py
 bloodride/backend/app/sms.py
+bloodride/backend/app/vapid.py
 bloodride/backend/app/routes/__init__.py
 bloodride/backend/app/routes/auth.py
 bloodride/backend/app/routes/requests.py
@@ -67,8 +67,6 @@ bloodride/Caddyfile
 bloodride/.env.example
 bloodride/.dockerignore
 bloodride/.gitignore
-bloodride/Dockerfile.api
-bloodride/Dockerfile.web
 bloodride/backend/Dockerfile
 bloodride/frontend/Dockerfile
 bloodride/backend/.env.example

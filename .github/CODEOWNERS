@@ -23,8 +23,6 @@
 /bloodride/.env.example  @amir-al-razin
 /bloodride/.dockerignore  @amir-al-razin
 /bloodride/.gitignore  @amir-al-razin
-/bloodride/Dockerfile.api  @amir-al-razin
-/bloodride/Dockerfile.web  @amir-al-razin
 /bloodride/backend/Dockerfile  @amir-al-razin
 /bloodride/frontend/Dockerfile  @amir-al-razin
 /bloodride/backend/.env.example  @amir-al-razin
@@ -79,9 +77,9 @@
 /bloodride/backend/app/push.py  @amir-al-razin
 /bloodride/backend/app/ratelimit.py  @amir-al-razin
 /bloodride/backend/app/route.py  @amir-al-razin
-/bloodride/backend/app/search.py  @amir-al-razin
 /bloodride/backend/app/slip_check.py  @amir-al-razin
 /bloodride/backend/app/sms.py  @amir-al-razin
+/bloodride/backend/app/vapid.py  @amir-al-razin
 /bloodride/backend/app/routes/__init__.py  @amir-al-razin
 /bloodride/backend/app/routes/auth.py  @amir-al-razin
 /bloodride/backend/app/routes/requests.py  @amir-al-razin
@@ -102,6 +100,7 @@
 /bloodride/backend/app/routes/rider.py  @amir-al-razin
 /bloodride/frontend/app/rider/**  @amir-al-razin
 /bloodride/mobile/app/src/main/java/bd/bloodride/app/ui/RiderApp.kt  @amir-al-razin
+/bloodride/mobile/app/src/main/java/bd/bloodride/app/ui/RiderTripScreen.kt  @amir-al-razin
 /bloodride/mobile/app/src/main/java/bd/bloodride/app/data/Location.kt  @amir-al-razin
 
 # package 4: the donor builder - alerts, health, limits, the donor app   # no handle yet: goes to the integrator
@@ -110,6 +109,8 @@
 /bloodride/frontend/app/donor/**  @amir-al-razin
 /bloodride/frontend/app/alert/**  @amir-al-razin
 /bloodride/mobile/app/src/main/java/bd/bloodride/app/ui/DonorApp.kt  @amir-al-razin
+/bloodride/mobile/app/src/main/java/bd/bloodride/app/ui/DonorAlertScreen.kt  @amir-al-razin
+/bloodride/mobile/app/src/main/java/bd/bloodride/app/ui/DonorHistory.kt  @amir-al-razin
 
 # package 5: the family-and-ops builder - family tracking, the ops desk, the leader console   # no handle yet: goes to the integrator
 /bloodride/backend/app/routes/track.py  @amir-al-razin

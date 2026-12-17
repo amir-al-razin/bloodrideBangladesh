@@ -13,6 +13,7 @@ Only these. CI fails a pull request that touches anything else.
 bloodride/backend/app/routes/rider.py
 bloodride/frontend/app/rider/**
 bloodride/mobile/app/src/main/java/bd/bloodride/app/ui/RiderApp.kt
+bloodride/mobile/app/src/main/java/bd/bloodride/app/ui/RiderTripScreen.kt
 bloodride/mobile/app/src/main/java/bd/bloodride/app/data/Location.kt
 ```
 
@@ -38,8 +39,6 @@ bloodride/Caddyfile
 bloodride/.env.example
 bloodride/.dockerignore
 bloodride/.gitignore
-bloodride/Dockerfile.api
-bloodride/Dockerfile.web
 bloodride/backend/Dockerfile
 bloodride/frontend/Dockerfile
 bloodride/backend/.env.example

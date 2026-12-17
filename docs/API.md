@@ -64,7 +64,6 @@ is not `production`, and answer 404 in a pilot or any other deployment.
 | `GET` `/api/me/profile` | Everything the donor's page shows: group, circle, verdict, limits, counts. |
 | `POST` `/api/me/settings` | Update Settings |
 | `GET` `/api/me/telegram` | Telegram Link |
-| `POST` `/api/me/webpush` | Donors get alerts here; staff get 'new request to approve' here. |
 
 ## Rider
 
@@ -100,7 +99,7 @@ is not `production`, and answer 404 in a pilot or any other deployment.
 | `GET` `/api/ops/calls` | People who pressed 'call me'. This is the one place the two phone numbers sit together, |
 | `POST` `/api/ops/calls/{relay_id}/done` | Call Done |
 | `GET` `/api/ops/cohorts` | Thalassemia recurring transfusion cohorts and their paired staggered donors. |
-| `POST` `/api/ops/cohorts` | Create a thalassemia cohort (with up to 4 paired donors), or trigger scheduling for one. |
+| `POST` `/api/ops/cohorts` | Create a thalassemia cohort (with up to 4 paired donors). |
 | `POST` `/api/ops/cohorts/{cohort_id}/schedule` | Trigger the next scheduled transfusion request for a thalassemia cohort. |
 | `GET` `/api/ops/contacts` | The numbers to ring when a blood bank is late or a rider is stuck. |
 | `POST` `/api/ops/contacts` | Add an on-call phone number to the ops desk list. |
@@ -183,7 +182,6 @@ demo can fast-forward a rest timer or impersonate a role without touching the da
 | `POST` `/api/payments/ipn` | Unified payment confirmation webhook used by sandbox checkout and live SSLCommerz/bKash IPN. |
 | `POST` `/api/payments/webhook` | Unified payment confirmation webhook used by sandbox checkout and live SSLCommerz/bKash IPN. |
 | `GET` `/api/public-config` | What a client needs before it has a session: the address an SMS link should open. |
-| `GET` `/api/push/public-key` | Kept for clients built before the endpoint was renamed. |
 | `GET` `/api/push/status` | How many browsers this account currently has alerts switched on for. |
 | `POST` `/api/push/subscribe` | Store this browser's subscription. The endpoint is the unique token. |
 | `DELETE` `/api/push/subscribe` | Turn browser alerts off. The endpoint is accepted in the query string or the body. |

@@ -21,8 +21,8 @@ docker compose down -v            # stop and throw the data away
 
 | Service | Image | Port | Notes |
 |---|---|---|---|
-| `web` | `Dockerfile.web` | 3000 | Next.js 16 production build, `/api` rewritten to `api:8000` |
-| `api` | `Dockerfile.api` | 8000 | Python 3.12, `TZ=Asia/Dhaka`, runs `scripts/migrate.sh` on boot |
+| `web` | `frontend/Dockerfile` | 3000 | Next.js 16 production build (non-root `node`), `/api` rewritten to `api:8000` |
+| `api` | `backend/Dockerfile` (`INSTALL_OCR=0`) | 8000 | Python 3.12, `TZ=Asia/Dhaka`, `MIGRATE_SEED=1`, runs `scripts/migrate.sh` on boot |
 | `db` | `postgis/postgis:16-3.4` | **5434** | Postgres 16 + PostGIS 3.4, named volume `pgdata` |
 
 The database is on **5434, not 5433**, on purpose: `run.sh` already owns 5433 on a developer laptop.
@@ -53,7 +53,7 @@ On start, `api` runs `scripts/migrate.sh`, which builds from the frozen baseline
 
 ## Things that bit us, so they do not bite you
 
-- **Uploads and `.vapid` ownership.** Both `/app/backend/uploads` and `/app/backend/.vapid` are mounted as named volumes. Docker initializes a fresh named volume from the image directory's ownership, so both `backend/Dockerfile` and `Dockerfile.api` create and `chown` both directories to `bloodride` (uid 10001). Otherwise `notify.py` fails at import with `PermissionError` on `private_key.pem`.
+- **Uploads and `.vapid` ownership.** Both `/app/backend/uploads` and `/app/backend/.vapid` are mounted as named volumes. Docker initializes a fresh named volume from the image directory's ownership, so `backend/Dockerfile` creates and `chown`s both directories to `bloodride` (uid 10001). Otherwise `notify.py` hits `PermissionError` on `private_key.pem`.
 - **Daemon permission errors.** If `docker compose down` answers `permission denied`, restart the host daemon (`sudo systemctl restart docker`).
 - **`API_ORIGIN` is a build argument.** Next.js compiles `/api` rewrites at build time (`API_ORIGIN=http://api:8000`).
 

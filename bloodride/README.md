@@ -105,7 +105,6 @@ bash scripts/explain.sh                          # index before/after, written t
 bash scripts/demo_state.sh                       # four real requests stopped at four different stages
 bash scripts/test.sh                             # the way to run them: rebuilds a throwaway database first
 cd backend && .venv/bin/python -m pytest -q     # run pytest directly: approval rules, overdue fallback, race, 90 days, sign-in...
-bash scripts/api_flow.sh                         # the whole flow through the running site
 psql -h localhost -p 5433 -U postgres -d bloodride -f db/smoke_test.sql   # the flow in SQL, rolled back
 ```
 
@@ -121,7 +120,6 @@ On Windows, use `backend\.venv\Scripts\python` instead of `backend/.venv/bin/pyt
 | `db/routines.sql` | request, search, alert rounds, accept (row lock), approval, sign-in | package 1 |
 | `db/views.sql` | live progress, staff queue | package 1 |
 | `backend/app/routes/` | each route file says which package owns it | packages 2 to 5 |
-| `backend/app/search.py` | the widening search on a timer | package 1 |
 | `backend/app/notify.py` | browser notifications (and Telegram, parked) | package 4 |
 | `frontend/app/` | one folder per page (table above) | packages 2 to 5 |
 | `frontend/app/globals.css` | the design, matching bloodridebd.com | package 5 |
