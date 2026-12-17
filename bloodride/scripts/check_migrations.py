@@ -35,12 +35,28 @@ BASELINE = {
 NAME = re.compile(r"^(\d{4})_[a-z0-9_]+\.sql$")
 
 
-def changed_against(base: str) -> list[str]:
-    out = subprocess.run(["git", "diff", "--name-only", f"origin/{base}...HEAD"],
+def changed_against(base: str, allow_fallback: bool) -> list[str] | None:
+    """The changed files, and the base they were diffed against.
+
+    Falling back to HEAD~1 is fail-open (an earlier commit on the branch can touch a frozen baseline file
+    and nobody sees it), so it needs --allow-fallback and it prints which base won.
+    """
+    remote = f"origin/{base}"
+    out = subprocess.run(["git", "diff", "--name-only", f"{remote}...HEAD"],
+                         cwd=ROOT, capture_output=True, text=True, timeout=30, check=False)
+    if out.returncode == 0:
+        print(f"  diffing against {remote}")
+        return [line for line in out.stdout.splitlines() if line.strip()]
+    if not allow_fallback:
+        print(f"cannot diff against {remote}: that ref does not exist here.", file=sys.stderr)
+        print("  git fetch origin, or pass --allow-fallback to compare with HEAD~1 only.", file=sys.stderr)
+        return None
+    print(f"  {remote} not found: diffing against HEAD~1 instead (--allow-fallback)")
+    out = subprocess.run(["git", "diff", "--name-only", "HEAD~1"],
                          cwd=ROOT, capture_output=True, text=True, timeout=30, check=False)
     if out.returncode != 0:
-        out = subprocess.run(["git", "diff", "--name-only", "HEAD~1"],
-                             cwd=ROOT, capture_output=True, text=True, timeout=30, check=False)
+        print("  no HEAD~1 either: nothing to diff, treating the change set as empty")
+        return []
     return [line for line in out.stdout.splitlines() if line.strip()]
 
 
@@ -50,6 +66,8 @@ def main() -> int:
     parser.add_argument("--base", default="main")
     parser.add_argument("--baseline-declared", action="store_true",
                         help="the pull request says 'Baseline change: <reason>'")
+    parser.add_argument("--allow-fallback", action="store_true",
+                        help="accept HEAD~1 when origin/<base> is missing (a smaller check: say so)")
     args = parser.parse_args()
 
     problems: list[str] = []
@@ -70,7 +88,11 @@ def main() -> int:
             problems.append(f"{file.name}: must end with "
                             f"INSERT INTO schema_version (version) VALUES ('{file.stem}');")
 
-    changed = args.files if args.files is not None else changed_against(args.base)
+    changed = args.files
+    if changed is None:
+        changed = changed_against(args.base, args.allow_fallback)
+        if changed is None:
+            return 2
     touched_baseline = sorted(set(changed) & BASELINE)
     if touched_baseline and not args.baseline_declared:
         problems.append(

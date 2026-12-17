@@ -10,6 +10,10 @@
 # the family and the donor exchange a masked message. Numbers are never printed, because there are none.
 set -euo pipefail
 API=${API_URL:-http://localhost:8000}
+# set -u kills a script that mentions an unset variable. The saturated-data branch below tells the
+# operator to run scripts/reset.sh, and that message used to die on `$ROOT: unbound variable` - the one
+# branch a tired person reaches after twenty runs, crashing instead of explaining.
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
 . "$(dirname "$0")/db_env.sh"
 DB="psql -h $DB_HOST -p $DB_PORT -U $DB_USER -d bloodride -At"
 JAR=$(mktemp -d)

@@ -1,13 +1,43 @@
 # Keep build contexts small and secret-free.
+#
+# Why the secret patterns are this aggressive: the build context is whatever sits next to this file on
+# the operator's laptop, and an image is a file you push. A .env, a VAPID private key, a Firebase
+# service account or a scanned requisition slip must never become a layer. The templates ship
+# (`.env.example`), the filled-in copies do not.
+
+# version control and build noise
 .git
 **/__pycache__
 **/.pytest_cache
+
+# python
 backend/.venv
 backend/.env
 backend/uploads
 backend/.vapid
+
+# node
 frontend/node_modules
 frontend/.next
+
+# not part of either image
 mobile
 docs
 *.md
+
+# every environment file except the committed template
+.env
+.env.*
+**/.env
+**/.env.*
+!**/.env.example
+!.env.example
+
+# keys and service accounts: docs tell operators to leave these in backend/ or mobile/app/
+**/*.pem
+**/*.key
+firebase-service-account*.json
+google-services.json
+
+# a requisition slip is a real patient's document; it is uploaded at run time, never baked in
+blood-requisition-slip-*

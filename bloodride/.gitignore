@@ -2,6 +2,9 @@
 .pgdata/
 backend/uploads/
 
+# the ports run.sh picked for this checkout, so check/status find the right API and website
+.ports
+
 # secrets
 backend/.env
 backend/.vapid/

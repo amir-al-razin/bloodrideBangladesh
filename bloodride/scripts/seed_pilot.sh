@@ -36,6 +36,31 @@ for arg in "$@"; do
   esac
 done
 
+# A pilot database that five real people sign into with a password from a demo script is worse than no
+# pilot: the donor account can accept a request, the staff account can approve slips, and every number is
+# in the runbook. In production mode the password must be a real one. The lab default stays valid, because
+# `bash scripts/seed_pilot.sh` on a laptop is how the pilot is rehearsed. --check changes nothing, so it
+# never refuses: it is how an existing pilot is verified.
+refuse_password() {  # refuse_password <value> <why>
+  echo "PILOT_PASSWORD is $2: $1" >&2
+  echo "  set a real one, e.g. PILOT_PASSWORD=\"$(python3 -c 'import secrets; print(secrets.token_urlsafe(12))')\" bash scripts/seed_pilot.sh" >&2
+  exit 1
+}
+if [ "$CHECK" = "0" ]; then
+  case "$PILOT_PASSWORD" in
+    ""|CHANGE_ME*) refuse_password "'$PILOT_PASSWORD'" "empty or left as the template's CHANGE_ME value" ;;
+  esac
+  if [ "${ENVIRONMENT:-development}" = "production" ]; then
+    case "$PILOT_PASSWORD" in
+      pilot-bloodride-2026|bloodride123|sprint2-login|password|changeme)
+        refuse_password "'$PILOT_PASSWORD'" "a demo password, and ENVIRONMENT=production" ;;
+    esac
+    if [ "${#PILOT_PASSWORD}" -lt 12 ]; then
+      refuse_password "${#PILOT_PASSWORD} characters" "shorter than 12 characters, and ENVIRONMENT=production"
+    fi
+  fi
+fi
+
 psql_() { psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -v ON_ERROR_STOP=1 "$@"; }
 
 if ! psql_ -d postgres -qc 'SELECT 1' > /dev/null 2>&1; then

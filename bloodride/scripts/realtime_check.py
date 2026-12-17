@@ -9,6 +9,7 @@ just the transport, so the number is about the system and not about a laptop's a
 """
 import http.client
 import json
+import os
 import sys
 import threading
 import time
@@ -18,6 +19,13 @@ import urllib.request
 API = sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8000"
 BASE = urllib.parse.urlparse(API)
 HOST, PORT = BASE.hostname, BASE.port or 80
+
+# The database is wherever scripts/db_env.sh says it is, not always 5433: with the container stack it is
+# 5434, and in CI it is another host entirely. A hard-coded port here made this script a check that only
+# worked on one laptop, which is why it was never part of the gate.
+DB_HOST = os.getenv("PGHOST") or os.getenv("DB_HOST") or "localhost"
+DB_PORT = os.getenv("PGPORT") or os.getenv("DB_PORT") or "5433"
+DB_USER = os.getenv("PGUSER") or os.getenv("DB_USER") or "postgres"
 
 
 def login(phone: str, password: str) -> str:
@@ -41,7 +49,7 @@ def live_trip(cookie: str) -> tuple[str, int]:
 def main() -> None:
     import subprocess
     pair = subprocess.run(
-        ["psql", "-h", "localhost", "-p", "5433", "-U", "postgres", "-d", "bloodride", "-Atc",
+        ["psql", "-h", DB_HOST, "-p", DB_PORT, "-U", DB_USER, "-d", "bloodride", "-Atc",
          "SELECT r.tracking_token || '|' || u.phone || '|' || m.mission_id FROM mission m "
          "JOIN blood_request r USING (request_id) JOIN app_user u ON u.user_id = m.rider_id "
          "WHERE m.rider_id IS NOT NULL AND m.status IN ('en_route','at_hospital','resting','returning') "

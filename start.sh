@@ -25,19 +25,43 @@ while [ -L "$SOURCE" ]; do
 done
 ROOT=$(cd -P "$(dirname "$SOURCE")" && pwd)
 COMPOSE=(docker compose -f "$ROOT/bloodride/docker-compose.yml" --project-directory "$ROOT/bloodride")
-URL=http://localhost:3000
 
 say() { printf '\n%s\n' "$*"; }
 
+# `bloodride dev` (bloodride/run.sh) picks the first free port, so a stuck container or another project
+# can never block the day. That only works if everything else reads the same ports: run.sh records them
+# in bloodride/.ports (gitignored), and this script, preflight.sh, contract_check.sh and web_check.sh
+# all resolve them the same way. An explicit API_URL/WEB_URL always wins.
+PORTS_FILE=$ROOT/bloodride/.ports
+port_of() {  # port_of <NAME> <default>
+  local name=$1 fallback=$2 found=""
+  if [ -f "$PORTS_FILE" ]; then
+    found=$(grep -E "^${name}=" "$PORTS_FILE" 2>/dev/null | tail -1 | cut -d= -f2)
+  fi
+  case "$found" in
+    ''|*[!0-9]*) echo "$fallback" ;;
+    *)           echo "$found" ;;
+  esac
+}
+API_URL=${API_URL:-http://localhost:$(port_of API_PORT 8000)}
+WEB_URL=${WEB_URL:-http://localhost:$(port_of WEB_PORT 3000)}
+URL=$WEB_URL
+export API_URL WEB_URL          # so `check` and the scripts it runs probe the same ports
+
 wait_healthy() {
-  for _ in $(seq 1 60); do
-    if curl -sS --max-time 2 -o /dev/null http://localhost:8000/api/health; then
-      say "api is up"
+  # 240 seconds, not 120: a cold machine builds two images, runs 17 migrations and seeds 3,000 donors
+  # before /api/health first answers, and telling the operator it is broken while it is still working is
+  # the failure mode this budget exists to remove.
+  for _ in $(seq 1 120); do
+    if curl -sS --max-time 2 -o /dev/null "$API_URL/api/health"; then
+      say "api is up on $API_URL"
       return 0
     fi
     sleep 2
   done
-  say "the api did not come up. Look at: ${COMPOSE[*]} logs api"
+  say "the api did not come up after 240 s. The last 40 log lines:"
+  "${COMPOSE[@]}" logs --tail=40 api 2>&1 | sed 's/^/  /' || true
+  say "full log: ${COMPOSE[*]} logs -f api"
   return 1
 }
 
@@ -47,7 +71,7 @@ case "${1:-status}" in
     if [ "${1}" = "demo" ]; then export MIGRATE_SEED=1; fi
     "${COMPOSE[@]}" up -d --build || exit 1
     wait_healthy || exit 1
-    say "open $URL  ·  demo logins are in AGENTS.md"
+    say "open $URL  -  demo logins are in AGENTS.md"
     ;;
   dev)
     exec bash "$ROOT/bloodride/run.sh" "${@:2}"
@@ -90,11 +114,17 @@ for number, pkg in sorted(spec['packages'].items()):
     say "Then: bloodride dev      (to run it)   or   bloodride demo (containers)"
     ;;
   status)
+    say "ports"
+    say "  api  $API_URL"
+    say "  web  $WEB_URL"
+    if [ -f "$PORTS_FILE" ]; then
+      say "  (read from bloodride/.ports, written by bloodride dev; API_URL and WEB_URL override it)"
+    fi
     say "containers"
     "${COMPOSE[@]}" ps 2>/dev/null || true
     say "services"
-    curl -sS --max-time 2 -o /dev/null -w "  api  %{http_code}\n" http://localhost:8000/api/health || echo "  api  down"
-    curl -sS --max-time 2 -o /dev/null -w "  web  %{http_code}\n" "$URL" || echo "  web  down"
+    curl -sS --max-time 2 -o /dev/null -w "  api  %{http_code}\n" "$API_URL/api/health" || echo "  api  down"
+    curl -sS --max-time 2 -o /dev/null -w "  web  %{http_code}\n" "$WEB_URL" || echo "  web  down"
     ;;
   stop|down)
     if ! "${COMPOSE[@]}" down "${@:2}"; then

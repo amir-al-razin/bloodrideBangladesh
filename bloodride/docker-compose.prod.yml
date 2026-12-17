@@ -10,6 +10,11 @@
 #   * ENVIRONMENT=production: the API refuses to boot with a default SESSION_SECRET or OTP debugging
 #   * Tesseract (eng + ben) is inside the API image, so slips are read for real
 #   * no published database or API port: only the proxy (80/443) is reachable from outside
+#   * LINK_SECRET and POSTGRES_PASSWORD and SESSION_SECRET are required: compose refuses to start
+#     without them, instead of booting a deployment that signs links with an empty key
+#   * COOKIE_SECURE has no default in this file: set false for SITE_ADDRESS=:80 (plain HTTP), true for
+#     a real domain. A Secure cookie on http:// is dropped by the browser and sign-in silently does
+#     nothing, which is the most expensive kind of deploy-day bug
 
 name: bloodride-prod
 
@@ -45,11 +50,23 @@ services:
       FRONTEND_URL: ${PUBLIC_URL:-http://localhost}
       CORS_ORIGINS: ${CORS_ORIGINS:-${PUBLIC_URL:-http://localhost}}
       SESSION_SECRET: ${SESSION_SECRET:?set a random 32+ character SESSION_SECRET}
-      # true is the safe default (HTTPS). Set COOKIE_SECURE=false only for SITE_ADDRESS=:80
-      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      # LINK_SECRET signs the donor link codes (notify.py). An empty signing key is a public key: anyone
+      # could compute a valid code for any donor id and bind their own Telegram chat to that donor's
+      # alerts. So it is required, not defaulted: compose refuses to start without it.
+      LINK_SECRET: ${LINK_SECRET:?set LINK_SECRET in .env.prod (32+ random characters)}
+      # No hard-coded default: .env.prod decides. Empty means config.py derives it, and in production
+      # that derivation is Secure=true, which is right for a real domain and wrong for SITE_ADDRESS=:80
+      # (the browser silently drops a Secure cookie on http://, so sign-in does nothing at all). The
+      # template ships COOKIE_SECURE=false next to SITE_ADDRESS=:80, and says so in one line.
+      COOKIE_SECURE: ${COOKIE_SECURE:-}
       TRUST_PROXY_HEADERS: "true"
+      # one timezone for logs and timestamps; the team works in Dhaka (UTC+6)
+      TZ: Asia/Dhaka
+      # public origin as the browser sees it: it goes into SMS text and payment return URLs
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-${PUBLIC_URL:-http://localhost}}
       # SMS: sandbox by default; ssl_wireless or bulksmsbd for real texts
       SMS_PROVIDER: ${SMS_PROVIDER:-sandbox}
+      # forced false: the API refuses to boot in production with OTP debugging on
       SMS_DEBUG_RETURN_OTP: "false"
       SSLWIRELESS_API_TOKEN: ${SSLWIRELESS_API_TOKEN:-}
       SSLWIRELESS_SID: ${SSLWIRELESS_SID:-}
@@ -57,20 +74,43 @@ services:
       BULKSMSBD_SENDER_ID: ${BULKSMSBD_SENDER_ID:-}
       OTP_TTL_SECONDS: ${OTP_TTL_SECONDS:-300}
       OTP_RESEND_SECONDS: ${OTP_RESEND_SECONDS:-60}
-      # push: sandbox (structured log) or fcm (Firebase HTTP v1)
+      OTP_MAX_ATTEMPTS: ${OTP_MAX_ATTEMPTS:-5}
+      # push: sandbox (structured log) or fcm (Firebase HTTP v1). FCM_SERVICE_ACCOUNT_JSON is a path
+      # inside the container: the ./secrets directory below is mounted at /run/secrets.
       PUSH_PROVIDER: ${PUSH_PROVIDER:-sandbox}
       FCM_PROJECT_ID: ${FCM_PROJECT_ID:-}
       FCM_SERVICE_ACCOUNT_JSON: ${FCM_SERVICE_ACCOUNT_JSON:-}
-      # payments: sandbox, sslcommerz or bkash
-      PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-sandbox}
-      MIGRATE_SEED: "0"
+      # web push (VAPID). Generated once, then kept: regenerating them silently breaks every
+      # PushSubscription that was signed with the old pair.
       VAPID_SUBJECT: ${VAPID_SUBJECT:-mailto:ops@bloodride.example.org}
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      # the escalation worker: 60 s tick, widen the search, then stall the request for a human
+      ESCALATION_ENABLED: ${ESCALATION_ENABLED:-true}
+      ESCALATION_INTERVAL_SECONDS: ${ESCALATION_INTERVAL_SECONDS:-60}
+      ESCALATION_WIDEN_MINUTES: ${ESCALATION_WIDEN_MINUTES:-8}
+      ESCALATION_STALL_MINUTES: ${ESCALATION_STALL_MINUTES:-20}
+      # payments: sandbox, sslcommerz or bkash. The credentials below are what payments.py reads; without
+      # them PAYMENT_PROVIDER=sslcommerz answers 500 on the family's pay button.
+      PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-sandbox}
+      SSLCOMMERZ_STORE_ID: ${SSLCOMMERZ_STORE_ID:-}
+      SSLCOMMERZ_STORE_PASSWD: ${SSLCOMMERZ_STORE_PASSWD:-}
+      SSLCOMMERZ_LIVE: ${SSLCOMMERZ_LIVE:-0}
+      BKASH_APP_KEY: ${BKASH_APP_KEY:-}
+      BKASH_APP_SECRET: ${BKASH_APP_SECRET:-}
+      BKASH_LIVE: ${BKASH_LIVE:-0}
+      # a slip is at most MAX_SLIP_BYTES (5 MB); Caddy allows 6 MB, and the two are meant to stay paired
+      MAX_SLIP_BYTES: ${MAX_SLIP_BYTES:-5242880}
+      MIGRATE_SEED: "0"
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-}
-      LINK_SECRET: ${LINK_SECRET:-}
     volumes:
       - uploads:/app/backend/uploads
       - vapid:/app/backend/.vapid
+      # optional: drop firebase-service-account.json (and anything else secret) into
+      # bloodride/secrets/ and point FCM_SERVICE_ACCOUNT_JSON at /run/secrets/<file name>.
+      # A directory that does not exist is created empty, so this costs nothing when it is unused.
+      - ${SECRETS_DIR:-./secrets}:/run/secrets:ro
     depends_on:
       db:
         condition: service_healthy

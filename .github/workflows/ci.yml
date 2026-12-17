@@ -10,7 +10,10 @@ jobs:
   ownership:
     # Six people, each with an AI, will all edit a shared file "just quickly" unless something red
     # says no. This reads the package from the pull request body and fails on any file out of bounds.
-    if: github.event_name == 'pull_request'
+    #
+    # It runs on push to main as well, on purpose: from wave 6 to wave 10 this job only ran on pull
+    # requests, so 107 files landed on main with no owner and nobody saw it. The push run is the
+    # post-merge alarm.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -19,7 +22,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: every file in the repository has an owner
+        # the claim docs/packages.json makes, as a command: 0 files with no owner
+        run: python3 bloodride/scripts/check_ownership.py --unowned
       - name: which package is this?
+        if: github.event_name == 'pull_request'
         id: package
         env:
           BODY: ${{ github.event.pull_request.body }}
@@ -31,6 +38,7 @@ jobs:
           fi
           echo "number=$number" >> "$GITHUB_OUTPUT"
       - name: is every changed file inside that package?
+        if: github.event_name == 'pull_request'
         run: python3 bloodride/scripts/check_ownership.py --package "${{ steps.package.outputs.number }}" --files-from-git main
       - name: is the SQL a migration, and is the baseline untouched?
         env:
@@ -80,14 +88,75 @@ jobs:
           cd .. && DATABASE_URL=$TEST_BASE_URL CONTRACT_API=http://localhost:8000 bash scripts/contract_check.sh
 
   config:
-    # two files decide how the system runs, and both are easy to break with a careless edit
+    # the SQL rules are cheap to check and expensive to break
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: the compose file parses
-        run: docker compose -f bloodride/docker-compose.yml config --quiet
       - name: every SQL migration records itself, and the baseline is untouched
         run: python3 bloodride/scripts/check_migrations.py --files
+
+  stack:
+    # The hospital artefact is these five files: two compose files, two Dockerfiles, one Caddyfile.
+    # None of them was ever parsed or built here, which is how a production API image that could not
+    # start (a named volume over a directory the image never created) stayed green in CI.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: the lab compose file parses
+        run: docker compose -f bloodride/docker-compose.yml config --quiet
+
+      - name: the production compose file parses with an environment file
+        run: |
+          cp bloodride/.env.example /tmp/env.prod
+          docker compose --env-file /tmp/env.prod -f bloodride/docker-compose.prod.yml config --quiet
+
+      - name: the production compose refuses to start without its secrets
+        # no environment file: LINK_SECRET, POSTGRES_PASSWORD and SESSION_SECRET are required, and a
+        # deployment that signs donor link codes with an empty key must not be able to boot.
+        run: |
+          if docker compose -f bloodride/docker-compose.prod.yml config --quiet 2>/dev/null; then
+            echo "::error::the prod compose parsed with no environment: LINK_SECRET and friends must be required"
+            exit 1
+          fi
+
+      - name: the proxy configuration validates
+        run: |
+          docker run --rm \
+            -v "$PWD/bloodride/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            -e SITE_ADDRESS=:80 \
+            caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+
+      - name: build the pilot API image and the website image
+        run: |
+          docker build -f bloodride/backend/Dockerfile -t br-ci-api bloodride
+          docker build -f bloodride/frontend/Dockerfile -t br-ci-web bloodride
+
+      - name: no environment file, key, or service account is baked into the API image
+        run: |
+          listing=$(docker run --rm --entrypoint sh br-ci-api -c 'ls -a /app/backend')
+          printf '%s\n' "$listing"
+          for bad in .env .env.local .env.prod; do
+            if printf '%s\n' "$listing" | grep -qx -- "$bad"; then
+              echo "::error::the API image contains $bad"
+              exit 1
+            fi
+          done
+          leaks=$(docker run --rm --entrypoint sh br-ci-api -c \
+            'find /app \( -name "*.pem" -o -name "*.key" -o -name "firebase-service-account*.json" \) -print')
+          if [ -n "$leaks" ]; then
+            echo "::error::a key or service account is baked into the API image: $leaks"
+            exit 1
+          fi
+
+      - name: the API imports as uid 10001 with a fresh .vapid volume
+        # The production compose mounts a named volume at /app/backend/.vapid, and notify.py writes the
+        # key at import time. If the image does not create and chown that directory, the volume is
+        # root-owned and the API dies before uvicorn binds: this is the check that would have caught it.
+        run: |
+          docker volume create br-ci-vapid
+          docker run --rm -v br-ci-vapid:/app/backend/.vapid --entrypoint python \
+            br-ci-api -c "import os, app.notify; print('notify imported as uid', os.getuid())"
 
   website:
     runs-on: ubuntu-latest
@@ -104,6 +173,10 @@ jobs:
       - name: types are part of the contract
         working-directory: bloodride/frontend
         run: npx tsc --noEmit
+      - name: lint
+        # eslint-config-next is installed and configured; not running it is a rule set nobody follows
+        working-directory: bloodride/frontend
+        run: npm run lint
       - name: build
         working-directory: bloodride/frontend
         run: npm run build

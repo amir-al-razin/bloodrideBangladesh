@@ -43,10 +43,28 @@ skip() { RESULTS="$RESULTS
   SKIP  $1"
   SKIPPED=$((SKIPPED + 1)); }
 
-api_up() { curl -sS --max-time 2 -o /dev/null "http://localhost:8000/api/health" 2>/dev/null; }
-web_up() { curl -sS --max-time 2 -o /dev/null "http://localhost:3000" 2>/dev/null; }
+# The ports, resolved the same way as `bloodride status`: API_URL/WEB_URL if set, else the two ports
+# `bloodride dev` recorded in bloodride/.ports, else the conventional 8000/3000. A port-blind gate is a
+# gate that says "start the stack first" to someone whose stack is running.
+PORTS_FILE=$ROOT/.ports
+port_of() {  # port_of <NAME> <default>
+  local name=$1 fallback=$2 found=""
+  if [ -f "$PORTS_FILE" ]; then
+    found=$(grep -E "^${name}=" "$PORTS_FILE" 2>/dev/null | tail -1 | cut -d= -f2)
+  fi
+  case "$found" in
+    ''|*[!0-9]*) echo "$fallback" ;;
+    *)           echo "$found" ;;
+  esac
+}
+API_URL=${API_URL:-http://localhost:$(port_of API_PORT 8000)}
+WEB_URL=${WEB_URL:-http://localhost:$(port_of WEB_PORT 3000)}
+api_up() { curl -sS --max-time 2 -o /dev/null "$API_URL/api/health" 2>/dev/null; }
+web_up() { curl -sS --max-time 2 -o /dev/null "$WEB_URL" 2>/dev/null; }
 
 echo "preflight for $ROOT"
+echo "  api $API_URL"
+echo "  web $WEB_URL"
 
 step "migrations have the right shape and the baseline is untouched" \
      "$PYTHON" "$ROOT/scripts/check_migrations.py" --files
@@ -57,14 +75,16 @@ step "all database and API rules hold on a throwaway database" bash "$ROOT/scrip
 
 if [ "$FULL" = "1" ]; then
   if api_up; then
-    step "the JSON every screen reads still has its keys" bash "$ROOT/scripts/contract_check.sh"
+    step "the JSON every screen reads still has its keys" \
+         env CONTRACT_API="$API_URL" bash "$ROOT/scripts/contract_check.sh"
   else
-    skip "the JSON contracts (start ./run.sh first)"
+    skip "the JSON contracts (no API on $API_URL; start it with: bloodride dev)"
   fi
   # the page walk needs BOTH services: a page with a dead API behind it fails for the wrong reason,
   # and a red check that means "you did not start the server" teaches people to ignore red.
   if api_up && web_up && command -v agent-browser >/dev/null; then
-    step "every page renders with no console error" bash "$ROOT/scripts/web_check.sh"
+    step "every page renders with no console error" \
+         env API_URL="$API_URL" WEB_URL="$WEB_URL" bash "$ROOT/scripts/web_check.sh"
   else
     skip "the page walk (start it first: bloodride dev, or bloodride demo)"
   fi

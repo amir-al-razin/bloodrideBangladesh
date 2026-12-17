@@ -32,6 +32,9 @@ services:
       DATABASE_URL: postgresql://postgres@db:5432/bloodride
       FRONTEND_URL: http://localhost:3000
       MIGRATE_SEED: ${MIGRATE_SEED:-0}
+      # one timezone for the container's logs and timestamps: the team works in Dhaka, and a log line
+      # that disagrees with the clock on the wall costs ten minutes every time it happens
+      TZ: Asia/Dhaka
     depends_on:
       db:
         condition: service_healthy
@@ -39,6 +42,12 @@ services:
       - "8000:8000"
     volumes:
       - uploads:/app/backend/uploads
+      # the web-push signing key pair. Without this volume the pair lives in the container's writable
+      # layer, so every `up --build` generates a new one and every stored PushSubscription becomes
+      # unusable: push then fails with a 401/403 that only appears in the API log. The image creates
+      # /app/backend/.vapid and chowns it to uid 10001, or this volume would be root-owned and
+      # notify.py would fail at import, before uvicorn binds.
+      - vapid:/app/backend/.vapid
 
   web:
     restart: unless-stopped
@@ -58,3 +67,4 @@ services:
 volumes:
   pgdata:
   uploads:
+  vapid:

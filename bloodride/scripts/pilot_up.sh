@@ -60,6 +60,22 @@ print_table() {
 EOF
 }
 
+# .env.prod is a KEY=value file, not a shell script: do not `source` it (a password with a space or a
+# '#' would run commands or be truncated). Read the keys we actually hand to the seed instead.
+env_value() {  # env_value <FILE> <NAME>
+  sed -n "s/^${2}=//p" "$1" 2>/dev/null | tail -1 | sed 's/^"//; s/"$//'
+}
+apply_env_file() {
+  local file=$1 key value
+  for key in PILOT_PASSWORD PILOT_DONOR_PHONE PILOT_RIDER_PHONE PILOT_STAFF_PHONE \
+             PILOT_LEADER_PHONE PILOT_OPS_PHONE PILOT_MUST_CHANGE \
+             POSTGRES_USER POSTGRES_DB PUBLIC_URL; do
+    value=$(env_value "$file" "$key")
+    [ -n "$value" ] && export "$key=$value"
+  done
+  return 0
+}
+
 case "$MODE" in
   check)
     bash "$ROOT/scripts/seed_pilot.sh" --check
@@ -73,15 +89,46 @@ case "$MODE" in
       echo "  cp $ROOT/.env.example $ENVFILE" >&2
       exit 1
     fi
+    # the pilot accounts come from the same file the stack reads, or the runbook prints credentials
+    # that do not work: an operator who sets PILOT_PASSWORD in .env.prod must get that password.
+    apply_env_file "$ENVFILE"
+    PILOT_PASSWORD=${PILOT_PASSWORD:-$(env_value "$ENVFILE" PILOT_PASSWORD)}
+    PILOT_PASSWORD=${PILOT_PASSWORD:-pilot-bloodride-2026}
+    # the same rule scripts/seed_pilot.sh applies, because this path writes the pilot rows too
+    if [ "${ENVIRONMENT:-production}" = "production" ]; then
+      case "$PILOT_PASSWORD" in
+        ""|CHANGE_ME*|pilot-bloodride-2026|bloodride123|sprint2-login)
+          echo "PILOT_PASSWORD is a demo or template value, and this is the production stack." >&2
+          echo "  Set a real 12+ character password in $ENVFILE (PILOT_PASSWORD=...) and run this again." >&2
+          exit 1 ;;
+      esac
+      [ "${#PILOT_PASSWORD}" -ge 12 ] || {
+        echo "PILOT_PASSWORD is shorter than 12 characters, and this is the production stack." >&2
+        exit 1
+      }
+    fi
     echo "== building and starting the production stack (Caddy + Tesseract OCR)"
     docker compose --env-file "$ENVFILE" -f "$ROOT/docker-compose.prod.yml" up -d --build
     echo "== waiting for the API health check"
-    for _ in $(seq 1 40); do
-      if curl -fsS --max-time 2 "http://localhost/api/health" > /dev/null 2>&1; then
+    # Ask the API container itself, not http://localhost/: with SITE_ADDRESS=a-real-domain Caddy answers
+    # a Host: localhost request with 404, so the old probe ran its whole budget and then continued in
+    # silence, telling the operator nothing. 120 seconds covers a cold build's first boot and migrations.
+    healthy=0
+    for _ in $(seq 1 60); do
+      if docker compose --env-file "$ENVFILE" -f "$ROOT/docker-compose.prod.yml" exec -T api \
+           python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)" \
+           > /dev/null 2>&1; then
+        healthy=1
         break
       fi
       sleep 2
     done
+    if [ "$healthy" != "1" ]; then
+      echo "the api did not answer /api/health after 120 s. Last 40 lines:" >&2
+      docker compose --env-file "$ENVFILE" -f "$ROOT/docker-compose.prod.yml" logs --tail=40 api >&2 || true
+      exit 1
+    fi
+    echo "   api is healthy"
     # the production database started empty: put the one hospital, donor and rider in it
     donors=$(docker compose --env-file "$ENVFILE" -f "$ROOT/docker-compose.prod.yml" exec -T db \
       psql -U "${POSTGRES_USER:-bloodride}" -d "${POSTGRES_DB:-bloodride}" -Atc \

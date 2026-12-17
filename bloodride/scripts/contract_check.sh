@@ -68,6 +68,25 @@ need "donor inbox" "$($C -b "$JAR/donor" "$API/api/me/alerts")" \
      mission_status arrival_code pickup_code dropoff_code component request_mode rest_minutes_left rider_card hospital_lat hospital_lng rider_lat rider_lng
 [ -n "$REQ" ] && must_not "one alert (donor app)" "$($C -b "$JAR/donor" "$API/api/alerts/$REQ")" requester_phone
 
+# a donor may read the masked thread of a request they were asked about, and no other. The family's
+# messages are about a patient; a donor who was never alerted has no business in that thread.
+OTHER_REQ=$($PSQL "SELECT r.request_id FROM blood_request r
+                    WHERE NOT EXISTS (SELECT 1 FROM donor_alert a
+                                        JOIN app_user u ON u.user_id = a.donor_id
+                                       WHERE a.request_id = r.request_id AND u.phone = '$DONOR')
+                    ORDER BY r.request_id DESC LIMIT 1")
+if [ -n "$OTHER_REQ" ]; then
+  THREAD_HTTP=$($C -o "$JAR/thread.json" -w '%{http_code}' -b "$JAR/donor" \
+                 "$API/api/alerts/$OTHER_REQ/messages")
+  if [ "$THREAD_HTTP" = "403" ]; then
+    pass "another donor's thread is refused (HTTP 403)"
+  else
+    fail "another donor's thread is refused: HTTP $THREAD_HTTP $(head -c 160 "$JAR/thread.json")"
+  fi
+else
+  fail "another donor's thread is refused (no request this donor was not alerted on)"
+fi
+
 # ---- rider app
 login rider "$RIDER" sprint2-login
 need "rider home" "$($C -b "$JAR/rider" "$API/api/rider/me")" full_name plate_no on_duty rider_type
@@ -76,6 +95,105 @@ need "rider trips" "$TRIPS_JSON" active open
 must_not "rider trips (no pickup_code)" "$TRIPS_JSON" pickup_code
 must_not "rider trips (no dropoff_code)" "$TRIPS_JSON" dropoff_code
 must_not "rider trips (no arrival_code)" "$TRIPS_JSON" arrival_code
+
+# ---- the donor's number: on the rider's payload only between accept and pickup
+# Two sides, because either one alone is a promise nobody made:
+#   * present while the trip is en_route and pickup is not confirmed, or the rider cannot call a donor
+#     who cannot find the gate, and the three digits on the booking are useless;
+#   * absent the moment pickup is confirmed, or a number outlives the one moment it was allowed for.
+# The trip is created here when the demo data has none, so the check can never pass by skipping. It
+# leaves one request behind, exactly like scripts/demo_state.sh, and it never deletes anything.
+live_mission() {
+  $PSQL "SELECT m.mission_id || '|' || u.phone FROM mission m JOIN app_user u ON u.user_id = m.rider_id
+          WHERE m.rider_id IS NOT NULL AND m.status = 'en_route' AND m.pickup_at IS NULL
+          ORDER BY m.mission_id DESC LIMIT 1"
+}
+
+make_live_mission() {
+  local circle code rid donor phone mission rider
+  circle=$($PSQL "SELECT community_id FROM community WHERE kind = 'institution' ORDER BY community_id LIMIT 1")
+  code=$($PSQL "SELECT code FROM community_invite WHERE community_id = $circle AND kind = 'family' LIMIT 1")
+  [ -n "$circle" ] && [ -n "$code" ] || return 0
+  python3 - "$JAR/contract-slip.png" <<'SLIP'
+import struct, sys, uuid, zlib
+def chunk(tag, data):
+    return struct.pack('>I', len(data)) + tag + data + struct.pack('>I', zlib.crc32(tag + data))
+png = (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', 2, 2, 8, 2, 0, 0, 0))
+       + chunk(b'IDAT', zlib.compress(b'\x00\xff\x00\x00\x00\x00\x00\x00\xff\xff\xff\xff\xff\xff\xff\xff'))
+       + chunk(b'IEND', b''))
+open(sys.argv[1], 'wb').write(png + uuid.uuid4().bytes)
+SLIP
+  rid=$($C -X POST "$API/api/requests" \
+        -F hospital_id=1 -F full_name="Contract Check" -F phone="018$(( RANDOM % 90000000 + 10000000 ))" \
+        -F blood_group=AB- -F bags_needed=1 -F urgency=urgent \
+        -F needed_by="$(date -d '+6 hours' +%Y-%m-%dT%H:%M)" \
+        -F community_id="$circle" -F community_code="$code" \
+        -F "slip=@$JAR/contract-slip.png;type=image/png" \
+      | python3 -c "import json,sys; print(json.load(sys.stdin)['request_id'])" 2>/dev/null)
+  [ -n "$rid" ] || return 0
+  login staff 01500000001 bloodride123
+  $C -b "$JAR/staff" -X POST "$API/api/staff/requests/$rid/approve" >/dev/null
+  donor=$($PSQL "SELECT a.donor_id FROM donor_alert a
+                  WHERE a.request_id = $rid
+                    AND EXISTS (SELECT 1 FROM health_verdict hv
+                                 WHERE hv.donor_id = a.donor_id AND hv.verdict = 'can_donate')
+                    AND NOT EXISTS (SELECT 1 FROM mission m WHERE m.donor_id = a.donor_id
+                          AND m.status NOT IN ('completed','cancelled','failed_screening'))
+                  ORDER BY a.round_no, a.distance_km LIMIT 1")
+  [ -n "$donor" ] || return 0
+  phone=$($PSQL "SELECT phone FROM app_user WHERE user_id = $donor")
+  case "$phone" in
+    018000000*) login "donor-$rid" "$phone" bloodride123 ;;
+    *)          login "donor-$rid" "$phone" sprint2-login ;;
+  esac
+  $C -b "$JAR/donor-$rid" -X POST "$API/api/alerts/$rid/accept" -H 'Content-Type: application/json' -d '{}' >/dev/null
+  mission=$($PSQL "SELECT mission_id FROM mission WHERE request_id = $rid ORDER BY mission_id DESC LIMIT 1")
+  [ -n "$mission" ] || return 0
+  rider=$($PSQL "SELECT u.phone FROM rider r JOIN app_user u ON u.user_id = r.user_id
+                  WHERE r.on_duty
+                    AND NOT EXISTS (SELECT 1 FROM mission m WHERE m.rider_id = r.user_id
+                          AND m.status NOT IN ('completed','cancelled','failed_screening'))
+                  ORDER BY r.user_id LIMIT 1")
+  [ -n "$rider" ] || return 0
+  login "rider-$mission" "$rider" sprint2-login
+  $C -b "$JAR/rider-$mission" -X POST "$API/api/rider/trips/$mission/accept" >/dev/null
+  $C -b "$JAR/rider-$mission" -X POST "$API/api/rider/trips/$mission/checklist" \
+     -H 'Content-Type: application/json' -d '{"helmet":true,"phone_charged":true}' >/dev/null
+  echo "$mission|$rider"
+}
+
+PAIR=$(live_mission)
+[ -n "$PAIR" ] || PAIR=$(make_live_mission)
+if [ -z "$PAIR" ]; then
+  fail "a trip before pickup (the donor's call number)"
+  echo "        no trip in hand and no alertable donor left. Run: bash scripts/reset.sh"
+else
+  CALL_MISSION=${PAIR%%|*}
+  CALL_RIDER=${PAIR#*|}
+  login call-rider "$CALL_RIDER" sprint2-login
+  TRIP_BEFORE=$($C -b "$JAR/call-rider" "$API/api/rider/trips/$CALL_MISSION")
+  need "rider trip before pickup (the donor's call number)" "$TRIP_BEFORE" donor_phone
+  # the pickup needs the rider within 300 m and the checklist ticked, so do what a rider does
+  COORDS=$($PSQL "SELECT round(ST_Y(d.home_location::geometry)::numeric, 6) || ' ' ||
+                         round(ST_X(d.home_location::geometry)::numeric, 6)
+                    FROM mission m JOIN donor d ON d.user_id = m.donor_id
+                   WHERE m.mission_id = $CALL_MISSION")
+  if [ -n "$COORDS" ]; then
+    $C -b "$JAR/call-rider" -X POST "$API/api/rider/me/location" -H 'Content-Type: application/json' \
+       -d "{\"lat\":${COORDS% *},\"lng\":${COORDS#* }}" >/dev/null
+  fi
+  PICKUP_CODE=$($PSQL "SELECT btrim(pickup_code) FROM mission WHERE mission_id = $CALL_MISSION")
+  PICKUP_HTTP=$($C -o "$JAR/pickup.json" -w '%{http_code}' -b "$JAR/call-rider" \
+                  -X POST "$API/api/rider/trips/$CALL_MISSION/pickup" \
+                  -H 'Content-Type: application/json' -d "{\"code\":\"$PICKUP_CODE\"}")
+  if [ "$PICKUP_HTTP" = "200" ]; then
+    pass "the pickup went through (HTTP 200)"
+  else
+    fail "the pickup went through: HTTP $PICKUP_HTTP $(head -c 160 "$JAR/pickup.json")"
+  fi
+  TRIP_AFTER=$($C -b "$JAR/call-rider" "$API/api/rider/trips/$CALL_MISSION")
+  must_not "rider trip after pickup (the call number is gone)" "$TRIP_AFTER" donor_phone
+fi
 
 # ---- hospital side
 login staff 01500000001 bloodride123

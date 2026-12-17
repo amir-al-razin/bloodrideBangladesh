@@ -5,18 +5,57 @@
 
 # shared ground: anyone may change it, the integrator reviews
 /docs/**  @amir-al-razin
-/bloodride/README.md  @amir-al-razin
-/bloodride/mobile/README.md  @amir-al-razin
+/course/**  @amir-al-razin
 /README.md  @amir-al-razin
 /PROJECT.md  @amir-al-razin
 /PLAN_PHASE1.md  @amir-al-razin
+/AGENTS.md  @amir-al-razin
 /.github/**  @amir-al-razin
-/course/**  @amir-al-razin
-/bloodride/db/migrations/**  @amir-al-razin
-/bloodride/backend/tests/**  @amir-al-razin
+/.gitattributes  @amir-al-razin
+/.gitignore  @amir-al-razin
+/start.sh  @amir-al-razin
+/bloodride/run.sh  @amir-al-razin
+/bloodride/run.cmd  @amir-al-razin
+/bloodride/run.ps1  @amir-al-razin
 /bloodride/docker-compose.yml  @amir-al-razin
+/bloodride/docker-compose.prod.yml  @amir-al-razin
+/bloodride/Caddyfile  @amir-al-razin
+/bloodride/.env.example  @amir-al-razin
+/bloodride/.dockerignore  @amir-al-razin
+/bloodride/.gitignore  @amir-al-razin
 /bloodride/Dockerfile.api  @amir-al-razin
 /bloodride/Dockerfile.web  @amir-al-razin
+/bloodride/backend/Dockerfile  @amir-al-razin
+/bloodride/frontend/Dockerfile  @amir-al-razin
+/bloodride/backend/.env.example  @amir-al-razin
+/bloodride/backend/requirements.txt  @amir-al-razin
+/bloodride/backend/run.py  @amir-al-razin
+/bloodride/PILOT_RUNBOOK.md  @amir-al-razin
+/bloodride/TECH_STACK.md  @amir-al-razin
+/bloodride/README.md  @amir-al-razin
+/bloodride/db/migrations/**  @amir-al-razin
+/bloodride/backend/tests/**  @amir-al-razin
+/bloodride/frontend/components/**  @amir-al-razin
+/bloodride/frontend/lib/**  @amir-al-razin
+/bloodride/frontend/public/**  @amir-al-razin
+/bloodride/frontend/app/layout.tsx  @amir-al-razin
+/bloodride/frontend/app/page.tsx  @amir-al-razin
+/bloodride/frontend/app/globals.css  @amir-al-razin
+/bloodride/frontend/app/icon.svg  @amir-al-razin
+/bloodride/frontend/app/manifest.ts  @amir-al-razin
+/bloodride/frontend/app/maplibre-worker.mjs/**  @amir-al-razin
+/bloodride/frontend/app/faq/**  @amir-al-razin
+/bloodride/frontend/app/flow/**  @amir-al-razin
+/bloodride/frontend/package.json  @amir-al-razin
+/bloodride/frontend/package-lock.json  @amir-al-razin
+/bloodride/frontend/tsconfig.json  @amir-al-razin
+/bloodride/frontend/next.config.ts  @amir-al-razin
+/bloodride/frontend/eslint.config.mjs  @amir-al-razin
+/bloodride/frontend/.gitignore  @amir-al-razin
+/bloodride/frontend/AGENTS.md  @amir-al-razin
+/bloodride/frontend/DESIGN.md  @amir-al-razin
+/bloodride/frontend/PRODUCT.md  @amir-al-razin
+/bloodride/mobile/**  @amir-al-razin
 
 # package 1: the integrator - merges pull requests, reviews every piece of SQL, runs the release   # no handle yet: goes to the integrator
 /bloodride/db/schema.sql  @amir-al-razin
@@ -26,6 +65,29 @@
 /bloodride/db/roles.sql  @amir-al-razin
 /bloodride/db/seed.sql  @amir-al-razin
 /bloodride/db/build.sh  @amir-al-razin
+/bloodride/db/pilot_seed.sql  @amir-al-razin
+/bloodride/db/smoke_test.sql  @amir-al-razin
+/bloodride/backend/app/__init__.py  @amir-al-razin
+/bloodride/backend/app/auth.py  @amir-al-razin
+/bloodride/backend/app/config.py  @amir-al-razin
+/bloodride/backend/app/db.py  @amir-al-razin
+/bloodride/backend/app/escalation.py  @amir-al-razin
+/bloodride/backend/app/events.py  @amir-al-razin
+/bloodride/backend/app/main.py  @amir-al-razin
+/bloodride/backend/app/notify.py  @amir-al-razin
+/bloodride/backend/app/payments.py  @amir-al-razin
+/bloodride/backend/app/push.py  @amir-al-razin
+/bloodride/backend/app/ratelimit.py  @amir-al-razin
+/bloodride/backend/app/route.py  @amir-al-razin
+/bloodride/backend/app/search.py  @amir-al-razin
+/bloodride/backend/app/slip_check.py  @amir-al-razin
+/bloodride/backend/app/sms.py  @amir-al-razin
+/bloodride/backend/app/routes/__init__.py  @amir-al-razin
+/bloodride/backend/app/routes/auth.py  @amir-al-razin
+/bloodride/backend/app/routes/requests.py  @amir-al-razin
+/bloodride/backend/app/routes/push.py  @amir-al-razin
+/bloodride/backend/app/routes/devices.py  @amir-al-razin
+/bloodride/backend/app/routes/dev_sandbox.py  @amir-al-razin
 /.github/**  @amir-al-razin
 /AGENTS.md  @amir-al-razin
 /docs/packages.json  @amir-al-razin
@@ -33,6 +95,8 @@
 # package 2: the hospital-side builder - approvals and the counter   # no handle yet: goes to the integrator
 /bloodride/backend/app/routes/staff.py  @amir-al-razin
 /bloodride/frontend/app/staff/**  @amir-al-razin
+/bloodride/frontend/app/poster/**  @amir-al-razin
+/bloodride/frontend/app/posters/**  @amir-al-razin
 
 # package 3: the rider builder - dispatch, the trip, the rider app   # no handle yet: goes to the integrator
 /bloodride/backend/app/routes/rider.py  @amir-al-razin
@@ -51,10 +115,13 @@
 /bloodride/backend/app/routes/track.py  @amir-al-razin
 /bloodride/backend/app/routes/ops.py  @amir-al-razin
 /bloodride/backend/app/routes/leader.py  @amir-al-razin
+/bloodride/backend/app/routes/admin.py  @amir-al-razin
 /bloodride/frontend/app/track/**  @amir-al-razin
 /bloodride/frontend/app/ops/**  @amir-al-razin
 /bloodride/frontend/app/certificate/**  @amir-al-razin
 /bloodride/frontend/app/leader/**  @amir-al-razin
+/bloodride/frontend/app/request/**  @amir-al-razin
+/bloodride/frontend/app/admin/**  @amir-al-razin
 
 # package 6: the adversary - breaks it on purpose and turns each break into a check   # no handle yet: goes to the integrator
 /bloodride/scripts/**  @amir-al-razin

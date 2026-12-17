@@ -10,7 +10,8 @@ FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
-    TESSERACT_CMD=/usr/bin/tesseract
+    TESSERACT_CMD=/usr/bin/tesseract \
+    TZ=Asia/Dhaka
 
 WORKDIR /app
 
@@ -26,6 +27,7 @@ RUN apt-get update \
       postgresql-client \
       libgl1 \
       libglib2.0-0 \
+      tzdata \
  && rm -rf /var/lib/apt/lists/* \
  && tesseract --version | head -1 \
  && tesseract --list-langs
@@ -39,9 +41,14 @@ COPY db/ ./db/
 COPY scripts/db_env.sh scripts/migrate.sh ./scripts/
 
 # never root, and never a secret baked into a layer: every credential comes from the environment.
-# uploads must exist and be owned by the runtime user, or the named volume it mounts over is root-owned.
+# Every directory a named volume is mounted over must exist here and be owned by the runtime user.
+# A named volume mounted over a path the image does not have is created root:root, so the API (uid
+# 10001) cannot write there:
+#   uploads  slip photos                    -> root-owned volume means every upload answers 500
+#   .vapid   the web-push signing key pair  -> notify.py writes the key at import, so the process
+#                                             dies before uvicorn binds, and the container crash-loops
 RUN useradd --create-home --uid 10001 bloodride \
- && mkdir -p /app/backend/uploads \
+ && mkdir -p /app/backend/uploads /app/backend/.vapid \
  && chown -R bloodride:bloodride /app
 USER bloodride
 

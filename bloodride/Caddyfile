@@ -6,19 +6,36 @@
 # Why one origin: the browser talks to this proxy only. /api goes to FastAPI, everything else to
 # Next.js, so there is no CORS in the browser and the session cookie is first-party.
 #
+# Why the log snippet: the tracking token in /api/track/<token>/... is the family's private link, so
+# it is the request's secret. Caddy logs the URI twice (the access line and any proxy error line), so
+# the filter is written once as a snippet and imported into both loggers.
+#
 # Why the SSE block: reverse proxies buffer by default. A buffered Server-Sent Events stream looks
-# like a frozen tracking page, so flush_interval -1 turns buffering off for exactly those two paths.
+# like a frozen tracking page, so flush_interval -1 turns buffering off for exactly those two paths,
+# and `encode` is told to skip them (compression has to flush per event, which is the same latency
+# by another route, and it makes `curl -N` on the stream unreadable).
+(redact-tracking-token) {
+	format filter {
+		wrap console
+		request>uri regexp "^/api/track/([^/?#]+)(.*)$" "/api/track/{redacted}${2}"
+	}
+}
 
 {
 	admin off
 	# ACME account address. Harmless for :80, required before a real domain goes live.
 	email {$ACME_EMAIL:ops@bloodride.example.org}
+	# the default logger: lifecycle messages and the proxy's own error lines
+	log {
+		import redact-tracking-token
+	}
 }
 
 {$SITE_ADDRESS::80} {
-	encode zstd gzip
-
-	# a slip photo is at most 5 MB; 6 MB leaves room for the multipart envelope and nothing else
+	# A slip photo is capped by MAX_SLIP_BYTES in the API (5 MB, see .env.example). The proxy allows
+	# 6 MB so the multipart envelope fits and the API - not Caddy - answers a too-large slip with its
+	# own JSON 413. Raise both together: above 6 MB the client gets a plain-text 413 from here that the
+	# request form cannot explain.
 	request_body {
 		max_size 6MB
 	}
@@ -32,19 +49,32 @@
 		}
 	}
 
-	# 2. the API
+	# 2. the API, compressed. The event streams never reach this block: the @sse handle above already
+	#    claimed them, which is how compression stays off the one response that must not buffer. A single
+	#    site-level `encode` cannot express "everything except text/event-stream" (response matchers have
+	#    no `not`), so the two compressed handles are explicit.
 	handle /api/* {
+		encode zstd gzip
 		reverse_proxy api:8000
 	}
 
 	# 3. the website (Next.js forwards /api too, but the proxy answers first)
 	handle {
+		encode zstd gzip
 		reverse_proxy web:3000
 	}
 
-	# The API sets these as well; repeating the important ones here means a page served by Next.js
-	# cannot lose them. HSTS is added by Caddy automatically on an HTTPS site.
+	# Security headers. The API sets the same four for its own JSON; repeating them here means a page
+	# served by Next.js cannot lose them.
+	#
+	# The Content-Security-Policy is a real one, not a placeholder, and it is written around the map:
+	# MapLibre GL v6 builds its worker from a `blob:` URL and fetches the style, tiles, glyphs and
+	# sprites from tiles.openfreemap.org (frontend/components/vector-map.tsx). Break either of those
+	# and the tracking map silently becomes the "map failed" fallback. 'unsafe-inline' is here because
+	# Next.js ships inline bootstrap scripts and MapLibre injects inline styles; a nonce-based policy
+	# needs middleware that generates the nonce per request, which is a future change, not this one.
 	header {
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tiles.openfreemap.org; connect-src 'self' https://tiles.openfreemap.org; worker-src 'self' blob:; font-src 'self' data:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
 		X-Content-Type-Options nosniff
 		X-Frame-Options DENY
 		Referrer-Policy strict-origin-when-cross-origin
@@ -52,8 +82,17 @@
 		-Server
 	}
 
+	# HSTS only on a TLS connection. Caddy does not add it by itself (an earlier comment here claimed
+	# it did, and `caddy adapt` showed no header at all). On :80 it is omitted on purpose: a browser
+	# that is told to upgrade localhost is a support call, and HSTS over plain HTTP is ignored anyway.
+	@tls protocol https
+	header @tls Strict-Transport-Security "max-age=31536000; includeSubDomains"
+
+	# Access logs, with the family tracking token removed. The token is the family's private link: it
+	# must not be readable in a log a teammate can open, for the same reason the API never echoes it
+	# back. Everything else in the URI is kept.
 	log {
 		output stdout
-		format console
+		import redact-tracking-token
 	}
 }

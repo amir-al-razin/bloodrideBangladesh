@@ -11,6 +11,11 @@ import urllib.request
 BASE = "http://localhost:8000"
 OUT = pathlib.Path(__file__).resolve().parent.parent.parent / "docs" / "API.md"
 
+# The dev-sandbox routes are real routes that are absent from the only deployment that matters
+# (main.py mounts them only when ENVIRONMENT is not production). They get their own section, never mixed
+# into "Everything else", so an integrator can see at a glance what 404s in production.
+DEV_GROUP = "Development only (404 in production)"
+
 GROUPS = [
     ("Family (no account)", "/api/requests", "/api/hospitals", "/api/communities"),
     ("Hospital staff", "/api/staff"),
@@ -20,6 +25,7 @@ GROUPS = [
     ("Circle leader", "/api/leader"),
     ("Family tracking (private link)", "/api/track"),
     ("Accounts", "/api/auth"),
+    (DEV_GROUP, "/api/dev"),
     ("Everything else", "/api"),
 ]
 
@@ -52,12 +58,23 @@ def main() -> None:
         "Every route lives under `/api` and answers JSON. Sign-in is a cookie (`br_session`); the family",
         "pages need no account and use a private tracking link instead.",
         "",
+        "Routes in the **Development only** section are mounted by `app/main.py` only when `ENVIRONMENT`",
+        "is not `production`, and answer 404 in a pilot or any other deployment.",
+        "",
     ]
     order = [name for name, *_ in GROUPS]
     for name in order:
         if name not in rows:
             continue
-        lines += [f"## {name}", "", "| Route | What it does |", "|---|---|"]
+        lines += [f"## {name}", ""]
+        if name == DEV_GROUP:
+            lines += [
+                "The demo tools. `app/main.py` mounts this router only when `ENVIRONMENT` is not",
+                "`production`, so every one of these answers **404** in a pilot deployment. They exist so a",
+                "demo can fast-forward a rest timer or impersonate a role without touching the database.",
+                "",
+            ]
+        lines += ["| Route | What it does |", "|---|---|"]
         lines += [f"| {route} | {what} |" for route, what in rows[name]]
         lines.append("")
     OUT.write_text("\n".join(lines))

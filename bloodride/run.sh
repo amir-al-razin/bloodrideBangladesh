@@ -19,6 +19,10 @@ free_port() {  # free_port <first try>
 API_PORT=$(free_port 8000)
 WEB_PORT=$(free_port 3000)
 export PORT=$API_PORT API_ORIGIN=http://127.0.0.1:$API_PORT
+# Record the choice, so preflight.sh, contract_check.sh, web_check.sh and `start.sh status` look at
+# the server that is actually running. Without this, a busy 8000/3000 turns the gate into "the stack is
+# not running" forever, on a healthy stack. bloodride/.ports is gitignored.
+printf 'API_PORT=%s\nWEB_PORT=%s\n' "$API_PORT" "$WEB_PORT" > "$ROOT/.ports"
 
 echo "== Database (PostGIS in Docker, port 5433)"
 if ! docker ps -a --format '{{.Names}}' | grep -qx bloodride-db; then
@@ -51,4 +55,5 @@ trap 'kill $API $WEB 2>/dev/null' EXIT INT TERM
 echo
 echo "Open http://localhost:$WEB_PORT   (demo password for all sample accounts: bloodride123)"
 echo "API on :$API_PORT, website on :$WEB_PORT. If a container already owns 8000 or 3000, that is why."
+echo "Recorded in bloodride/.ports: bloodride check and bloodride status read the same two ports."
 wait
