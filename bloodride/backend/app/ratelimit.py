@@ -3,13 +3,20 @@
 Why in process memory and not Redis: one API container serves this pilot, and a limiter that needs
 a second service to be up is a limiter that silently stops working the day that service is down.
 The trade is documented: with two API replicas each replica counts separately, so the effective
-limit is (limit x replicas). Move to Redis before scaling out.
+limit is (limit x replicas). Move to Redis before scaling out. What this module must never do is
+grow without a bound, so the bucket map is an OrderedDict with a hard ceiling and a sweep.
 
 The rules are keyed by what the attacker has to change to get a new bucket:
-  * login             IP + phone   (15 / 60 s)  a spray from one IP and a spray at one number
+  * login             IP + phone   (15 / 60 s)  a spray from one address and a spray at one number
+                      IP           (30 / 60 s)  ...and a spray across many numbers from one address
   * OTP request       phone        ( 5 / 300 s) a real phone cannot receive more anyway
                       IP           (15 / 300 s) a script cannot mass-text the country
+  * OTP verify        phone        (10 / 300 s) guessing a six-digit code is not a strategy
+                      IP           (30 / 60 s)
   * new request       IP           (10 / 600 s) a family sends one slip, not ten
+  * family payment    IP           ( 5 / 600 s) a card-testing script is the reason this exists
+  * gateway webhook   IP           (60 / 60 s)  a gateway retries; it does not flood
+  * push token        IP           (20 / 60 s)  registering a subscription is cheap but not free
   * PIN entry         IP           (20 / 60 s)  the database lockout (BR039) is the real gate
 
 The numbers and windows are read from app.config on every call, so a test (or an operator with a
@@ -17,9 +24,10 @@ different environment) can change them without re-importing the module.
 """
 from __future__ import annotations
 
+import ipaddress
 import json
 import time
-from collections import defaultdict, deque
+from collections import OrderedDict, deque
 from dataclasses import dataclass
 
 from fastapi import Request
@@ -44,8 +52,10 @@ class Hit:
 
 
 # The window buckets. Keys are (scope value, rule name), so a login attempt and an OTP request from
-# the same address never eat each other's budget.
-_BUCKETS: dict[tuple[str, str], deque[float]] = defaultdict(deque)
+# the same address never eat each other's budget. Ordered so the least recently used is the first
+# to go when the map hits its ceiling: an attacker rotating addresses cannot grow it forever.
+_BUCKETS: OrderedDict[tuple[str, str], deque[float]] = OrderedDict()
+_MAX_BUCKETS = 50_000
 
 
 def _exact_rules(method: str, path: str) -> tuple[Rule, ...] | None:
@@ -53,24 +63,34 @@ def _exact_rules(method: str, path: str) -> tuple[Rule, ...] | None:
         return None
     if path == "/api/auth/login":
         return (Rule("auth.login", config.RATE_LIMIT_LOGIN, config.RATE_LIMIT_LOGIN_WINDOW,
-                     "ip_phone", True),)
+                     "ip_phone", True),
+                Rule("auth.login_ip", 30, 60.0, "ip"))
     if path == "/api/auth/signup":
         return (Rule("auth.signup", 15, 60.0, "ip"),)
     if path == "/api/auth/otp/request":
         return (Rule("otp.phone", config.RATE_LIMIT_OTP_PHONE, config.RATE_LIMIT_OTP_WINDOW,
                      "phone", True),
                 Rule("otp.ip", config.RATE_LIMIT_OTP_IP, config.RATE_LIMIT_OTP_WINDOW, "ip"))
+    if path == "/api/auth/otp/verify":
+        return (Rule("otp.verify.phone", 10, 300.0, "phone", True),
+                Rule("otp.verify.ip", 30, 60.0, "ip"))
     if path == "/api/requests":
         return (Rule("requests.ip", config.RATE_LIMIT_REQUESTS, config.RATE_LIMIT_REQUESTS_WINDOW,
                      "ip"),)
+    if path in ("/api/payments/webhook", "/api/payments/ipn"):
+        return (Rule("payments.webhook.ip", 60, 60.0, "ip"),)
+    if path in ("/api/devices/push-token", "/api/push/subscribe"):
+        return (Rule("push.register.ip", 20, 60.0, "ip"),)
     return None
 
 
-# suffix rules: the identity is in the path (a mission id), the bucket is the address
+# suffix rules: the identity is in the path (a mission id, a tracking token), the bucket is the address
 def _suffix_rules(method: str, path: str) -> tuple[Rule, ...] | None:
     if method != "POST":
         return None
     pin = Rule("pin.ip", config.RATE_LIMIT_CODE_ENTRY, config.RATE_LIMIT_CODE_ENTRY_WINDOW, "ip")
+    if path.endswith("/pay"):
+        return (Rule("track.pay.ip", 5, 600.0, "ip"),)
     if path.endswith("/messages"):
         return (Rule("messages.ip", 30, 60.0, "ip"),)
     if path.endswith("/call-me"):
@@ -86,16 +106,57 @@ def match_rule(method: str, path: str):
     return _exact_rules(method, path) or _suffix_rules(method, path)
 
 
+def _trusted_networks() -> tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...]:
+    """TRUSTED_PROXY_CIDRS, parsed once per call. A bad entry is ignored, not fatal: a typo in one
+    line must not take the API down."""
+    networks = []
+    for raw in config.TRUSTED_PROXY_CIDRS:
+        try:
+            networks.append(ipaddress.ip_network(raw, strict=False))
+        except ValueError:
+            continue
+    return tuple(networks)
+
+
+def _address(raw: str | None):
+    try:
+        return ipaddress.ip_address((raw or "").strip().strip("[]"))
+    except ValueError:
+        return None
+
+
+def _forwarded_ip(request: Request, trusted) -> str:
+    """The rightmost address in X-Forwarded-For that is not one of our own proxies.
+
+    A proxy appends, so the list reads "client, proxy1, proxy2". Walking from the right and
+    stopping at the first untrusted hop gives the real client even when the client forges the left
+    end of the header. With no TRUSTED_PROXY_CIDRS configured the previous behaviour is kept (the
+    leftmost entry), because that is what a single-proxy laptop setup assumes.
+    """
+    entries = [p.strip() for p in (request.headers.get("x-forwarded-for") or "").split(",") if p.strip()]
+    peer = request.client.host if request.client else ""
+    if not entries:
+        return (request.headers.get("x-real-ip") or "").strip() or peer or "unknown"
+    if not trusted:
+        return entries[0]
+    chain = entries + ([peer] if peer else [])
+    for candidate in reversed(chain):
+        address = _address(candidate)
+        if address is None:
+            continue
+        if any(address in network for network in trusted):
+            continue
+        return candidate
+    return entries[0]
+
+
 def client_ip(request: Request) -> str:
     """The caller's address. X-Forwarded-For is honoured only when TRUST_PROXY_HEADERS is on,
     because without a proxy in front any client can send that header and forge its identity."""
     if config.TRUST_PROXY_HEADERS:
-        forwarded = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
+        forwarded = _forwarded_ip(request, _trusted_networks())
         if forwarded:
             return forwarded
-        real_ip = (request.headers.get("x-real-ip") or "").strip()
-        if real_ip:
-            return real_ip
         cf = (request.headers.get("cf-connecting-ip") or "").strip()
         if cf:
             return cf
@@ -121,6 +182,26 @@ def _bucket_key(scope: str, ip: str, phone: str) -> str | None:
     return f"{ip}|{phone or 'unknown'}"
 
 
+def _evict(now: float) -> None:
+    """Keep the map bounded. First drop windows that can no longer hold anything, then, if the
+    ceiling is still exceeded, drop the least recently used buckets. Both are O(n) worst case but
+    run only when the map is already at its ceiling."""
+    if len(_BUCKETS) <= _MAX_BUCKETS:
+        return
+    longest = max(
+        (config.RATE_LIMIT_LOGIN_WINDOW, config.RATE_LIMIT_OTP_WINDOW, config.RATE_LIMIT_REQUESTS_WINDOW,
+         config.RATE_LIMIT_CODE_ENTRY_WINDOW, 600.0),
+    )
+    for key in list(_BUCKETS.keys()):
+        bucket = _BUCKETS[key]
+        while bucket and now - bucket[0] > longest:
+            bucket.popleft()
+        if not bucket:
+            _BUCKETS.pop(key, None)
+    while len(_BUCKETS) > _MAX_BUCKETS:
+        _BUCKETS.popitem(last=False)
+
+
 def check(method: str, path: str, ip: str, phone: str = "") -> Hit | None:
     """Record one hit and report the rule that is now over its limit, if any."""
     if not config.RATE_LIMIT_ENABLED:
@@ -129,11 +210,14 @@ def check(method: str, path: str, ip: str, phone: str = "") -> Hit | None:
     if not rules:
         return None
     now = time.monotonic()
+    _evict(now)
     for rule in rules:
         key = _bucket_key(rule.scope, ip, phone)
         if not key:
             continue
-        bucket = _BUCKETS[(key, rule.name)]
+        bucket = _BUCKETS.get((key, rule.name))
+        if bucket is None:
+            continue
         while bucket and now - bucket[0] > rule.window:
             bucket.popleft()
         if len(bucket) >= rule.limit:
@@ -142,14 +226,26 @@ def check(method: str, path: str, ip: str, phone: str = "") -> Hit | None:
     # only count a request that was allowed, so a blocked client does not extend its own window
     for rule in rules:
         key = _bucket_key(rule.scope, ip, phone)
-        if key:
-            _BUCKETS[(key, rule.name)].append(now)
+        if not key:
+            continue
+        bucket = _BUCKETS.get((key, rule.name))
+        if bucket is None:
+            if len(_BUCKETS) >= _MAX_BUCKETS:
+                _evict(now)
+            bucket = _BUCKETS[(key, rule.name)] = deque()
+        bucket.append(now)
+        _BUCKETS.move_to_end((key, rule.name))
     return None
 
 
 def reset_rate_limits() -> None:
     """Empty every window. Used by tests and by an operator who needs to unblock a demo."""
     _BUCKETS.clear()
+
+
+def bucket_count() -> int:
+    """How many windows are being held. A test asserts the ceiling, an operator can watch it."""
+    return len(_BUCKETS)
 
 
 def _message(rule: Rule) -> str:
@@ -159,6 +255,10 @@ def _message(rule: Rule) -> str:
         return "Too many code attempts. Wait a minute and try again."
     if rule.name.startswith("requests"):
         return "Too many requests from this connection. Wait ten minutes and try again."
+    if rule.name.startswith("track.pay"):
+        return "Too many payment attempts. Wait ten minutes and try again."
+    if rule.name.startswith("push.register"):
+        return "Too many notification registrations from this connection. Wait a minute."
     return "Too many attempts. Wait a minute and try again."
 
 

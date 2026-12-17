@@ -4,10 +4,14 @@ Python only reads the text. The decision (auto_verified or needs_review) is made
 database by auto_check_slip(), so the rule lives in one place.
 If Tesseract is not installed, the text is empty and every slip goes to admin review.
 """
+import io
 import logging
 import shutil
 
 from PIL import Image, ImageOps
+
+MAX_IMAGE_PIXELS = 25_000_000
+Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
 
 from .config import TESSERACT_CMD
 
@@ -38,6 +42,20 @@ else:
 
 def ocr_available() -> bool:
     return bool(TESSERACT)
+
+
+def validate_image_dimensions(data: bytes) -> tuple[bool, str | None]:
+    """Read only the image header and reject decompression bombs (> 25M pixels) before decoding."""
+    try:
+        with Image.open(io.BytesIO(data)) as img:
+            w, h = img.size
+            if w <= 0 or h <= 0 or w * h > MAX_IMAGE_PIXELS:
+                return False, "Image dimensions exceed 25 megapixels"
+            return True, None
+    except Image.DecompressionBombError:
+        return False, "Image dimensions exceed 25 megapixels"
+    except Exception:
+        return False, "The uploaded file is not a valid image"
 
 
 def compute_dhash(path: str) -> str | None:

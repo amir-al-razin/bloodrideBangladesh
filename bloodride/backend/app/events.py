@@ -86,7 +86,10 @@ class LiveBoardBroadcaster:
             listen = None
             try:
                 listen = await psycopg.AsyncConnection.connect(
-                    dsn, autocommit=True, row_factory=dict_row, connect_timeout=5
+                    dsn, autocommit=True, row_factory=dict_row, connect_timeout=5,
+                    # Same clock as the pool: a listener that inserts nothing still runs whatever
+                    # default the database would use, and Dhaka is the only date that matters here.
+                    options="-c statement_timeout=15000 -c timezone=Asia/Dhaka",
                 )
                 await listen.execute("LISTEN live_board")
                 while True:

@@ -87,6 +87,7 @@ async def accept(request_id: int, body: dict | None = None, user: dict = Depends
                 "BR007": (409, "already_responded", "You already answered this request"),
                 "BR006": (409, "request_closed", "This request is already closed"),
                 "BR004": (404, "alert_not_found", "This alert is not yours"),
+                "BR015": (403, "phone_blocked", "This account is blocked"),
             }
             if exc.sqlstate in messages:
                 status, error, message = messages[exc.sqlstate]
@@ -189,10 +190,28 @@ async def share_location(request_id: int, body: dict, user: dict = Depends(donor
     return {"shared": True}
 
 
+async def _assert_on_request(conn, request_id: int, user_id: int) -> None:
+    cur = await conn.execute(
+        """SELECT 1 FROM blood_request r
+            WHERE r.request_id = %s AND r.requester_id = %s
+           UNION ALL
+           SELECT 1 FROM donor_alert a
+            WHERE a.request_id = %s AND a.donor_id = %s
+           LIMIT 1""",
+        (request_id, user_id, request_id, user_id),
+    )
+    if not await cur.fetchone():
+        raise HTTPException(
+            403,
+            {"error": "not_on_request", "message": "Only the family and the donors on this request can read here"},
+        )
+
+
 @router.get("/{request_id}/messages")
 async def thread(request_id: int, user: dict = Depends(donor_user)):
     """The masked thread with the family. No number is ever in it."""
     async with db.pool.connection() as conn:
+        await _assert_on_request(conn, request_id, user["user_id"])
         cur = await conn.execute(
             """SELECT m.message_id, m.from_role, m.full_name, m.body, m.created_at
                  FROM v_request_messages m

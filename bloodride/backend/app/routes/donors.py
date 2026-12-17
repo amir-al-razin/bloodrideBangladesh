@@ -2,14 +2,20 @@
 elsewhere", who saw my number, alerts, and the alert channels. Owner: the donor builder.
 Everything under /api/me works on the account in the session cookie.
 """
+import base64
+import binascii
 import json
-from datetime import date
+from datetime import date, datetime
+from urllib.parse import urlparse
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from .. import db, notify
 from ..auth import any_user, donor_user
+
+_DHAKA_TZ = ZoneInfo("Asia/Dhaka")
 
 router = APIRouter(prefix="/api")
 
@@ -58,7 +64,7 @@ async def _donor_exists(conn, donor_id: int) -> None:
 
 @router.get("/push/public-key")
 async def push_public_key():
-    return {"public_key": notify.VAPID_PUBLIC_KEY}
+    return {"public_key": notify.vapid_public_key()}
 
 
 @router.get("/health/questions")
@@ -265,9 +271,10 @@ async def donor_history(user: dict = Depends(donor_user)):
 async def report_donation(body: SelfReport, user: dict = Depends(donor_user)):
     donor_id = user["user_id"]
     """'I donated elsewhere': a self-reported donation. trg_set_next_eligible starts the 90-day wait."""
-    if body.donated_on > date.today():
+    today = datetime.now(_DHAKA_TZ).date()
+    if body.donated_on > today:
         raise HTTPException(422, {"error": "bad_date", "message": "The donation date can’t be in the future"})
-    if (date.today() - body.donated_on).days > 365:
+    if (today - body.donated_on).days > 365:
         raise HTTPException(422, {"error": "bad_date", "message": "Only donations from the last 12 months are needed"})
     async with db.tx() as conn:
         await _donor_exists(conn, donor_id)
@@ -292,9 +299,29 @@ async def answer_health(body: HealthAnswers, user: dict = Depends(donor_user)):
     return {"verdict": row["p_verdict"]}
 
 
+def _b64url_decode(raw: str) -> bytes:
+    padding = "=" * (-len(raw) % 4)
+    return base64.urlsafe_b64decode(raw + padding)
+
+
+def _validate_webpush_subscription(sub: PushSubscription) -> None:
+    parsed = urlparse((sub.endpoint or "").strip())
+    if parsed.scheme != "https" or not parsed.netloc or len(sub.endpoint) > 2048:
+        raise HTTPException(422, {"error": "bad_subscription", "message": "Push endpoint must be an https URL"})
+    keys = sub.keys or {}
+    try:
+        p256dh = _b64url_decode(str(keys.get("p256dh") or ""))
+        auth = _b64url_decode(str(keys.get("auth") or ""))
+    except (binascii.Error, ValueError) as exc:
+        raise HTTPException(422, {"error": "bad_subscription", "message": "Invalid web push keys"}) from exc
+    if len(p256dh) != 65 or p256dh[0] != 0x04 or len(auth) != 16:
+        raise HTTPException(422, {"error": "bad_subscription", "message": "Invalid web push key lengths"})
+
+
 @router.post("/me/webpush", status_code=201)
 async def save_push_subscription(sub: PushSubscription, user: dict = Depends(any_user)):
     """Donors get alerts here; staff get 'new request to approve' here."""
+    _validate_webpush_subscription(sub)
     donor_id = user["user_id"]
     async with db.tx() as conn:
         await conn.execute(
@@ -360,7 +387,7 @@ async def record_check_in(donation_id: int, body: dict, user: dict = Depends(don
     async with db.tx() as conn:
         try:
             cur = await conn.execute("CALL record_check_in(%s::int, %s::int, %s, %s, NULL)",
-                                     (donation_id, user["user_id"], feeling, body.get("note")))
+                                     (donation_id, user["user_id"], feeling, None))
             row = await cur.fetchone()
         except Exception as exc:                              # noqa: BLE001 - mapped below
             if getattr(exc, "sqlstate", None) == "BR034":

@@ -55,7 +55,8 @@ async def snapshot(conn, token: str) -> dict | None:
     if not board:
         return None
     rcur = await conn.execute(
-        "SELECT component, request_mode, fulfilled_from_stock_at FROM blood_request WHERE request_id = %s",
+        """SELECT component, request_mode, fulfilled_from_stock_at, needs_fare_help
+             FROM blood_request WHERE request_id = %s""",
         (board["request_id"],))
     rmeta = await rcur.fetchone()
     if rmeta:
@@ -64,7 +65,7 @@ async def snapshot(conn, token: str) -> dict | None:
         """SELECT m.mission_id,
                   split_part(btrim(u.full_name), ' ', 1) AS donor,
                   a.distance_km, m.status AS mission_status,
-                  m.travel_mode, m.fare_payer, m.voucher_approved_at, m.voucher_max_bdt,
+                  m.travel_mode, m.fare_payer, m.car_booked_at, m.voucher_approved_at, m.voucher_max_bdt,
                   split_part(btrim(r2.full_name), ' ', 1) AS rider,
                   rd.plate_no AS rider_plate,
                   m.pickup_code IS NOT NULL AS codes_ready,
@@ -242,6 +243,24 @@ async def report_donor(token: str, body: dict):
     return {"recorded": True, "reports": out["p_reports"]}
 
 
+@router.post("/{token}/request-fare-help")
+async def request_fare_help(token: str):
+    """Family asks the BloodRide team / campus fund to help cover the rider fare."""
+    async with db.tx() as conn:
+        cur = await conn.execute(
+            """UPDATE blood_request
+                  SET needs_fare_help = true
+                WHERE tracking_token = %s
+               RETURNING request_id, needs_fare_help""",
+            (token,),
+        )
+        row = await cur.fetchone()
+        if not row:
+            raise HTTPException(404, {"error": "not_found", "message": "No request with this link"})
+        await conn.execute("SELECT pg_notify('live_board', %s)", (str(row["request_id"]),))
+    return {"request_id": row["request_id"], "needs_fare_help": bool(row["needs_fare_help"])}
+
+
 @router.post("/{token}/pay", status_code=201)
 async def start_payment(token: str, body: dict):
     """Family initiates payment for a mission's rider fare (bKash / Card / Nagad / Campus Charity Fund).
@@ -252,7 +271,7 @@ async def start_payment(token: str, body: dict):
 
     async with db.tx() as conn:
         cur = await conn.execute(
-            """SELECT r.request_id, r.requester_id, u.full_name, u.phone,
+            """SELECT r.request_id, r.requester_id, r.needs_fare_help, u.full_name, u.phone,
                       m.mission_id, m.fare_payer
                  FROM blood_request r
                  JOIN app_user u ON u.user_id = r.requester_id
@@ -269,6 +288,9 @@ async def start_payment(token: str, body: dict):
         mission_id = row["mission_id"]
 
         if method == "charity_fund":
+            if not row["needs_fare_help"]:
+                raise HTTPException(409, {"error": "fare_help_not_requested",
+                                          "message": "Ask for fare help first before using the charity fund"})
             fcur = await conn.execute(
                 "SELECT fund_id, name FROM charity_fund WHERE balance_bdt >= 80 ORDER BY balance_bdt DESC LIMIT 1")
             fund = await fcur.fetchone()
@@ -282,6 +304,9 @@ async def start_payment(token: str, body: dict):
             except psycopg.Error as exc:
                 if exc.sqlstate == "BR042":
                     raise HTTPException(409, {"error": "already_sponsored", "message": "This ride is already covered"}) from exc
+                if exc.sqlstate == "BR053":
+                    raise HTTPException(409, {"error": "fare_help_not_requested",
+                                              "message": "Ask for fare help first before using the charity fund"}) from exc
                 raise
             ref = payments.make_gateway_ref(mission_id)
             await conn.execute(
@@ -313,7 +338,8 @@ async def start_payment(token: str, body: dict):
             raise
 
     callback_url = f"{FRONTEND_URL}/api/payments/webhook"
-    return payments.start_checkout(
+    return await asyncio.to_thread(
+        payments.start_checkout,
         mission_id=mission_id,
         amount_bdt=pres["p_amount_bdt"],
         method=method,

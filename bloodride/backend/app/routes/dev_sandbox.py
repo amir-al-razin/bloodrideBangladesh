@@ -51,10 +51,17 @@ FALLBACK_PNG = bytes.fromhex(
     "000049454e44ae426082")
 
 
-def _is_production() -> bool:
+_LOCKED_ENVIRONMENTS = {"prod", "production", "staging", "pilot"}
+
+
+def production_locked() -> bool:
     """Read at call time, not import time: a test (or an operator) can flip it without a restart."""
     environment = (config.ENVIRONMENT or "").strip().lower()
-    return bool(config.IS_PRODUCTION) or environment == "production"
+    return bool(config.IS_PRODUCTION) or environment in _LOCKED_ENVIRONMENTS
+
+
+def _is_production() -> bool:
+    return production_locked()
 
 
 def _require_dev_mode() -> None:

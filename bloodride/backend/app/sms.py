@@ -13,6 +13,7 @@ db/migrations/0016_production_pilot_hardening.sql, so a second endpoint cannot f
 from __future__ import annotations
 
 import hashlib
+import hmac
 import logging
 import secrets
 import uuid
@@ -32,15 +33,26 @@ def generate_code() -> str:
 
 
 def code_hash(code: str) -> str:
-    return hashlib.sha256(code.strip().encode()).hexdigest()
+    """A peppered digest, never a bare SHA-256 of a six-digit number.
+
+    A six-digit space is one million values, so an unsalted digest is reversible with a lookup table
+    in a second. The pepper lives in SESSION_SECRET. Both the issuing call and the verifying call go
+    through this function, and 0016's issue_phone_otp / verify_phone_otp only ever compare the two
+    strings, so nothing in the database had to change (AUDIT 10A P3-17).
+    """
+    pepper = (config.SESSION_SECRET or "").encode()
+    return hmac.new(pepper, code.strip().encode(), hashlib.sha256).hexdigest()
 
 
 def mask_phone(phone: str) -> str:
-    """01711***111: enough for an operator to recognise the number in a log, not enough to dial."""
+    """0171****678: the operator's four-digit prefix and the last three, nothing to dial.
+
+    The old 01711***111 left five digits and only hid three (AUDIT 10A P3-1).
+    """
     phone = (phone or "").strip()
-    if len(phone) <= 6:
+    if len(phone) < 10:
         return "***"
-    return f"{phone[:5]}***{phone[-3:]}"
+    return f"{phone[:4]}****{phone[-3:]}"
 
 
 def dev_otp_allowed(environment: str | None = None, debug_flag: bool | None = None) -> bool:
@@ -51,8 +63,29 @@ def dev_otp_allowed(environment: str | None = None, debug_flag: bool | None = No
 
 
 def provider() -> str:
-    return config.SMS_PROVIDER if config.SMS_PROVIDER in (
-        "sandbox", "ssl_wireless", "bulksmsbd") else "sandbox"
+    """sandbox, ssl_wireless, bulksmsbd, or invalid. An unrecognised name is NOT sandbox: a typo in
+    SMS_PROVIDER has to show up in /api/health instead of silently sending nothing (AUDIT 10A P1-3)."""
+    if config.SMS_PROVIDER in config.SMS_PROVIDERS:
+        return config.SMS_PROVIDER
+    return "invalid"
+
+
+def configured() -> bool:
+    """Can this process actually deliver an SMS right now?"""
+    name = provider()
+    if name == "ssl_wireless":
+        return bool(config.SSLWIRELESS_API_TOKEN and config.SSLWIRELESS_SID)
+    if name == "bulksmsbd":
+        return bool(config.BULKSMSBD_API_KEY)
+    if name == "sandbox":
+        return not config.IS_PRODUCTION
+    return False
+
+
+def _misconfigured() -> dict:
+    """What a caller gets when nothing left the server. Never {"sent": true}."""
+    log.error("[sms] SMS_PROVIDER=%r cannot deliver in this environment", config.SMS_PROVIDER)
+    return {"sent": False, "provider": provider(), "error": "sms_provider_misconfigured"}
 
 
 async def _send_sandbox(phone: str, text: str, purpose: str) -> dict:
@@ -96,6 +129,8 @@ async def send_alert(phone: str, text: str, request_id: int, round_no: int) -> d
     except httpx.HTTPError as exc:
         log.warning("[sms:%s] %s network error: %s", name, mask_phone(phone), exc)
         return {"sent": False, "provider": name, "error": "sms_provider_unreachable"}
+    if name == "invalid" or (name != "sandbox" and config.IS_PRODUCTION):
+        return _misconfigured()
     result = await _send_sandbox(phone, text, "donor_alert")
     await _record_outbox(phone, text, request_id, round_no)
     return result
@@ -175,7 +210,10 @@ async def dispatch(phone: str, code: str, purpose: str) -> dict:
     except httpx.HTTPError as exc:
         log.warning("[sms:%s] %s network error: %s", name, mask_phone(phone), exc)
         return {"sent": False, "provider": name, "error": "sms_provider_unreachable"}
-    # sandbox, or a live provider with no credentials yet: behave like a sandbox and say so
+    if name == "invalid" or (name != "sandbox" and config.IS_PRODUCTION):
+        # In production a missing carrier is an outage that must be visible, not a fake success.
+        return _misconfigured()
+    # sandbox, or a live provider with no credentials in development: behave like a sandbox and say so
     return await _send_sandbox(phone, text, purpose)
 
 
@@ -214,6 +252,7 @@ async def request_otp(phone: str, purpose: str) -> dict:
         "expires_in_seconds": config.OTP_TTL_SECONDS,
         "resend_in_seconds": config.OTP_RESEND_SECONDS,
         "provider": delivery.get("provider", provider()),
+        "error": delivery.get("error"),
         "phone": mask_phone(phone),
         "otp_id": row["otp_id"],
         "_code": code,                    # private: the route pops this before answering

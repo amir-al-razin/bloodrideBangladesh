@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse
 
 from .. import db
 from ..auth import staff_user
-from ..config import UPLOAD_DIR
+from ..config import ALERT_RADII_KM, UPLOAD_DIR
 from .requests import COMPONENTS, GROUPS, start_alert_round, start_circle_round
 
 router = APIRouter(prefix="/api/staff")
@@ -34,6 +34,7 @@ async def queue(user: dict = Depends(staff_user)):
                        s.patient_uhid AS slip_patient_uhid, s.doctor_verified,
                        s.near_duplicate_of, s.dedup_conflict_of,
                        r.component, r.request_mode, r.patient_uhid,
+                       r.search_round AS rounds, r.last_widened_at,
                        coalesce(st.units_available, 0) AS stock_units_available
                   FROM v_slip_review_queue q
                   JOIN requisition_slip s ON s.slip_id = q.slip_id
@@ -49,6 +50,8 @@ async def queue(user: dict = Depends(staff_user)):
         rows = await cur.fetchall()
     for r in rows:
         r.pop("image_path", None)
+        rnd = int(r.get("rounds") or 0)
+        r["radius_km"] = ALERT_RADII_KM[max(0, min(rnd, len(ALERT_RADII_KM)) - 1)] if ALERT_RADII_KM else None
     return json.loads(json.dumps(rows, default=str))
 
 
@@ -118,6 +121,41 @@ async def approve(request_id: int, user: dict = Depends(staff_user)):
 async def reject(request_id: int, user: dict = Depends(staff_user)):
     """Reject the slip. No donor is ever alerted for it."""
     return await _decide(request_id, user, False)
+
+
+@router.post("/requests/{request_id}/cancel")
+async def cancel_request(request_id: int, user: dict = Depends(staff_user)):
+    """Cancel an open/searching/filled request for this hospital."""
+    async with db.tx() as conn:
+        await _slip_of(conn, request_id, user)
+        cur = await conn.execute(
+            "SELECT status FROM blood_request WHERE request_id = %s FOR UPDATE",
+            (request_id,),
+        )
+        req = await cur.fetchone()
+        if not req:
+            raise HTTPException(404, {"error": "not_found", "message": "No such request"})
+        if req["status"] in ("closed", "cancelled", "expired"):
+            raise HTTPException(409, {"error": "request_closed", "message": "This request is already closed"})
+        in_prog = await conn.execute(
+            """SELECT 1 FROM mission
+                WHERE request_id = %s AND status IN ('at_hospital', 'resting', 'returning', 'completed')
+                LIMIT 1""",
+            (request_id,),
+        )
+        if await in_prog.fetchone():
+            raise HTTPException(409, {"error": "mission_in_progress",
+                                      "message": "A donor is already at the hospital or completed"})
+        await conn.execute(
+            "UPDATE mission SET status = 'cancelled' WHERE request_id = %s AND status IN ('reserved', 'en_route')",
+            (request_id,),
+        )
+        await conn.execute(
+            "UPDATE blood_request SET status = 'cancelled' WHERE request_id = %s",
+            (request_id,),
+        )
+        await conn.execute("SELECT pg_notify('live_board', %s)", (str(request_id),))
+    return {"cancelled": True, "request_id": request_id}
 
 
 @router.get("/stock")
@@ -220,18 +258,19 @@ async def fulfill_stock(request_id: int, body: dict | None = None, user: dict = 
 @router.get("/counter")
 async def counter(user: dict = Depends(staff_user)):
     """Every donor on the way, at the counter, or resting at this hospital."""
-    where, args = _scope(user, "hospital_id")
+    where, args = _scope(user, "v.hospital_id")
     async with db.pool.connection() as conn:
         cur = await conn.execute(
-            f"""SELECT mission_id, request_id,
-                       split_part(btrim(donor_name), ' ', 1) AS donor_first_name,
-                       blood_group, status, travel_mode,
-                       car_booked_at, pickup_at, donated_at, rest_minutes_left, fare_leg1, fare_leg2,
-                       hospital
-                  FROM v_live_missions
-                 WHERE (status IN ('en_route', 'at_hospital', 'resting', 'returning')
-                        OR (status = 'reserved' AND travel_mode = 'self')) AND {where}
-                 ORDER BY last_move DESC""", args)
+            f"""SELECT v.mission_id, v.request_id,
+                       split_part(btrim(v.donor_name), ' ', 1) AS donor_first_name,
+                       v.blood_group, v.status, v.travel_mode,
+                       v.car_booked_at, v.pickup_at, v.donated_at, v.rest_minutes_left, v.fare_leg1, v.fare_leg2,
+                       v.hospital, m.code_locked_at, m.code_attempts
+                  FROM v_live_missions v
+                  JOIN mission m ON m.mission_id = v.mission_id
+                 WHERE (v.status IN ('en_route', 'at_hospital', 'resting', 'returning')
+                        OR (v.status = 'reserved' AND v.travel_mode = 'self')) AND {where}
+                 ORDER BY v.last_move DESC""", args)
         return json.loads(json.dumps(await cur.fetchall(), default=str))
 
 
@@ -339,7 +378,7 @@ def _counter_error(exc: psycopg.Error) -> HTTPException:
         return HTTPException(409, {"error": "code_mismatch",
                                    "message": "That code does not match the donor's phone"})
     if exc.sqlstate == "BR031":
-        return HTTPException(409, {"error": "wrong_stage", "message": str(exc).split(": ", 1)[-1]})
+        return HTTPException(409, {"error": "wrong_stage", "message": "This mission is not at the right stage"})
     if exc.sqlstate in ("BR021", "BR035"):
         return HTTPException(404, {"error": "not_found", "message": "That mission is not yours"})
-    return HTTPException(400, {"error": exc.sqlstate, "message": str(exc)})
+    return HTTPException(400, {"error": "counter_action_failed", "message": "Could not update mission at the counter"})

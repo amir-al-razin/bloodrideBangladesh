@@ -7,6 +7,8 @@ after a staff member approves it (routes/staff.py), then search.py widens the se
 import asyncio
 import hashlib
 import logging
+import os
+import uuid
 
 import psycopg
 from datetime import datetime, timedelta, timezone
@@ -223,42 +225,64 @@ async def create_request(
         # a renamed executable or a PDF fails here, before the hash, the disk or the database
         raise HTTPException(400, {"error": "bad_slip",
                                   "message": "The uploaded file is not a valid JPEG, PNG, or WebP image"})
+    ok_dims, dim_msg = slip_check.validate_image_dimensions(data)
+    if not ok_dims:
+        raise HTTPException(422, {"error": "slip_too_large_pixels", "message": dim_msg})
 
     digest = hashlib.sha256(data).hexdigest()
     ext = {"image/png": ".png", "image/webp": ".webp", "image/gif": ".gif"}.get(slip.content_type, ".jpg")
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     path = UPLOAD_DIR / f"{digest}{ext}"
+    part_path = UPLOAD_DIR / f"{digest}.{uuid.uuid4().hex}.part"
+    part_path.write_bytes(data)
 
-    async with db.tx() as conn:
-        cur = await conn.execute(
-            "CALL submit_request(%s::int, %s, %s, %s, %s::int, %s, %s::timestamptz, %s, %s, %s::int, %s)",
-            (hospital_id, full_name.strip(), phone, blood_group, bags_needed, urgency, when,
-             str(path), digest, community_id, (community_code or "").strip().upper() or None))
-        created = await cur.fetchone()
-        await conn.execute(
-            """UPDATE blood_request
-                  SET component = %s, request_mode = %s, patient_uhid = %s,
-                      needs_fare_help = %s
-                WHERE request_id = %s""",
-            (component_clean, mode_clean, uhid_clean, bool(needs_fare_help), created["p_request_id"]))
-    path.write_bytes(data)                     # only after the database accepted it (not a reused slip)
+    try:
+        async with db.tx() as conn:
+            cur = await conn.execute(
+                "CALL submit_request(%s::int, %s, %s, %s, %s::int, %s, %s::timestamptz, %s, %s, %s::int, %s)",
+                (hospital_id, full_name.strip(), phone, blood_group, bags_needed, urgency, when,
+                 str(path), digest, community_id, (community_code or "").strip().upper() or None))
+            created = await cur.fetchone()
+            await conn.execute(
+                """UPDATE blood_request
+                      SET component = %s, request_mode = %s, patient_uhid = %s,
+                          needs_fare_help = %s
+                    WHERE request_id = %s""",
+                (component_clean, mode_clean, uhid_clean, bool(needs_fare_help), created["p_request_id"]))
+        os.replace(part_path, path)
+    except Exception:
+        part_path.unlink(missing_ok=True)
+        raise
 
     request_id, token = created["p_request_id"], created["p_token"]
 
     # automated slip verification: perceptual near-duplicate hash + OCR + BMDC lookup + doctor/date dedup
-    dhash = await asyncio.to_thread(slip_check.compute_dhash, str(path))
-    text = await asyncio.to_thread(slip_check.read_slip, str(path))
-    async with db.tx() as conn:
-        cur = await conn.execute(
-            """SELECT c.check_status, c.failed_checks, c.near_duplicate_of,
-                      c.doctor_verified, c.dedup_conflict_of
-                 FROM blood_request r, verify_slip_automated(r.slip_id, %s::text, %s::text) c
-                WHERE r.request_id = %s""", (text, dhash, request_id))
-        check = await cur.fetchone()
-        if check and check["check_status"] == "auto_verified":
-            await conn.execute(
-                "UPDATE blood_request SET standby_pinged_at = now() WHERE request_id = %s",
-                (request_id,))
+    check = {
+        "check_status": "needs_review",
+        "failed_checks": [],
+        "near_duplicate_of": None,
+        "doctor_verified": False,
+        "dedup_conflict_of": None,
+    }
+    try:
+        dhash = await asyncio.to_thread(slip_check.compute_dhash, str(path))
+        text = await asyncio.to_thread(slip_check.read_slip, str(path))
+        async with db.tx() as conn:
+            cur = await conn.execute(
+                """SELECT c.check_status, c.failed_checks, c.near_duplicate_of,
+                          c.doctor_verified, c.dedup_conflict_of
+                     FROM blood_request r, verify_slip_automated(r.slip_id, %s::text, %s::text) c
+                    WHERE r.request_id = %s""", (text, dhash, request_id))
+            row = await cur.fetchone()
+            if row:
+                check = row
+            if check["check_status"] == "auto_verified":
+                await conn.execute(
+                    "UPDATE blood_request SET standby_pinged_at = now() WHERE request_id = %s",
+                    (request_id,))
+    except Exception as exc:                       # noqa: BLE001
+        logger.warning("request %s: automated slip check failed, falling back to needs_review: %s",
+                       request_id, exc)
 
     background(notify.staff_new_request(request_id))
     if check and check["check_status"] == "auto_verified":

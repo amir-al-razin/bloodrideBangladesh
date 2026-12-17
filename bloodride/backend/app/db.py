@@ -22,7 +22,7 @@ pool = AsyncConnectionPool(
     kwargs={
         "row_factory": dict_row,
         "connect_timeout": 5,
-        "options": "-c statement_timeout=15000",
+        "options": "-c statement_timeout=15000 -c timezone=Asia/Dhaka",
     },
     check=AsyncConnectionPool.check_connection,
 )
@@ -49,6 +49,16 @@ NAMED_ERRORS = {
     "BR048": (403, "Verify this phone number with a one-time code before signing in"),
     "BR050": (403, "The current password is not correct"),
     "BR051": (422, "Choose a password of at least 8 characters that is not a shared demo password"),
+    "BR052": (409, "That payment status change is not allowed"),
+    "BR053": (409, "The family did not ask a charity fund to cover this ride"),
+}
+
+# A constraint name or a column name is a map of the schema, so it never reaches a client. These
+# three classes of database error answer with a fixed sentence instead of the server's own text.
+_GENERIC_INPUT_ERRORS = {
+    "23514": "One of the values sent is not allowed",
+    "22P02": "One of the values sent is not in the expected format",
+    "23503": "That record refers to something that does not exist",
 }
 
 
@@ -63,7 +73,7 @@ def http_error(err: psycopg.Error) -> HTTPException:
         return HTTPException(409, {"error": "slip_reused",
                                    "message": "This slip photo was already used for another request"})
     if code in ("23514", "22P02", "23503"):
-        return HTTPException(422, {"error": "invalid_input", "message": err.diag.message_primary})
+        return HTTPException(422, {"error": "invalid_input", "message": _GENERIC_INPUT_ERRORS[code]})
     raise err
 
 

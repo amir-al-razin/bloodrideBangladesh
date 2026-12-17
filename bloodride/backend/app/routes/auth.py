@@ -32,7 +32,7 @@ class Login(BaseModel):
 class Signup(BaseModel):
     full_name: str = Field(min_length=2, max_length=80)
     phone: str
-    password: str = Field(min_length=6, max_length=100)
+    password: str = Field(min_length=8, max_length=100)
     blood_group: str
     lat: float = Field(ge=20.5, le=26.7)          # inside Bangladesh
     lng: float = Field(ge=88.0, le=92.7)
@@ -109,6 +109,9 @@ async def signup(body: Signup, response: Response):
             if exc.sqlstate == "BR014":
                 raise HTTPException(409, {"error": "phone_taken",
                                           "message": "That number already has an account"}) from exc
+            if exc.sqlstate == "BR015":
+                raise HTTPException(403, {"error": "phone_blocked",
+                                          "message": "This number is blocked"}) from exc
             raise
         # The questionnaire is answered at sign-up, and only the verdict is kept.
         await conn.execute("CALL set_health_verdict(%s::int, %s::text[], NULL)", (uid, body.health_yes))
@@ -132,6 +135,9 @@ async def request_otp(body: OtpRequest):
              "retry_after": retry_after},
             headers={"Retry-After": str(retry_after)})
     if not result.get("sent"):
+        if result.get("error") == "sms_provider_misconfigured":
+            raise HTTPException(503, {"error": "sms_not_configured",
+                                      "message": "SMS delivery is not configured on this server."})
         raise HTTPException(503, {"error": "sms_failed",
                                   "message": "The SMS could not be sent. Try again in a moment."})
     result.pop("otp_id", None)
@@ -174,7 +180,11 @@ async def verify_otp(body: OtpVerify, response: Response):
 
 # ---------------------------------------------------------------- password changes
 @router.post("/change-password")
-async def change_password(body: ChangePassword, user: dict = Depends(any_user)):
+async def change_password(
+    body: ChangePassword,
+    user: dict = Depends(any_user),
+    br_session: str | None = Cookie(None),
+):
     """Set a real password. The current one is required, the shared demo ones are refused."""
     new = body.new_password
     if len(new) < 8:
@@ -186,8 +196,8 @@ async def change_password(body: ChangePassword, user: dict = Depends(any_user)):
         raise HTTPException(422, {"error": "weak_password",
                                   "message": "The new password must be different from the current one"})
     async with db.tx() as conn:
-        cur = await conn.execute("SELECT change_password(%s, %s, %s) AS changed",
-                                 (user["user_id"], body.current_password, new))
+        cur = await conn.execute("SELECT change_password(%s, %s, %s, %s) AS changed",
+                                 (user["user_id"], body.current_password, new, br_session))
         row = await cur.fetchone()
     return {"changed": bool(row["changed"]), "must_change_password": False,
             "phone_verified": bool(user.get("phone_verified"))}

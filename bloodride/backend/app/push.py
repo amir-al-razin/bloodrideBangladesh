@@ -54,7 +54,55 @@ def _record_sandbox(entry: dict) -> None:
 
 
 def provider() -> str:
-    return "fcm" if config.PUSH_PROVIDER == "fcm" else "sandbox"
+    """fcm, sandbox, or invalid. An unrecognised name is NOT quietly treated as a working provider:
+    a typo in PUSH_PROVIDER must be visible in /api/health, not silently drop every notification."""
+    if config.PUSH_PROVIDER == "fcm":
+        return "fcm"
+    if config.PUSH_PROVIDER == "sandbox":
+        return "sandbox"
+    return "invalid"
+
+
+def configured() -> bool:
+    """Can this process actually deliver a push right now? A sandbox cannot in production."""
+    name = provider()
+    if name == "fcm":
+        return bool(config.FCM_PROJECT_ID and config.FCM_SERVICE_ACCOUNT_JSON)
+    if name == "sandbox":
+        return not config.IS_PRODUCTION
+    return False
+
+
+# A browser endpoint and an app token are cheap to create, so an account could pile them up. The
+# oldest are deactivated (never deleted: the history is how a duplicate is diagnosed).
+_TOKEN_CAPS = ((("webpush", "web"), 5), (("android", "ios"), 10))
+
+
+async def _cap_tokens(conn, user_id: int) -> int:
+    """Keep at most 5 browser subscriptions and 10 app tokens per account."""
+    retired = 0
+    for platforms, cap in _TOKEN_CAPS:
+        cur = await conn.execute(
+            """UPDATE device_push_token SET is_active = false
+                WHERE token_id IN (
+                    SELECT token_id FROM device_push_token
+                     WHERE user_id = %s AND is_active AND platform = ANY(%s)
+                     ORDER BY last_seen_at DESC, token_id DESC
+                     OFFSET %s)""",
+            (user_id, list(platforms), cap))
+        retired += cur.rowcount
+    return retired
+
+
+async def _deactivate(token: str) -> None:
+    """A push service said this endpoint is gone (403/404/410): stop counting it as active."""
+    try:
+        async with db.tx() as conn:
+            await conn.execute(
+                "UPDATE device_push_token SET is_active = false WHERE token = %s AND is_active",
+                (token,))
+    except Exception as exc:                   # noqa: BLE001 - pruning is best effort
+        log.warning("[push] could not deactivate a dead token: %s", exc)
 
 
 def schedule(coro) -> None:
@@ -102,6 +150,7 @@ async def register_token(user_id: int, token: str, platform: str, app_flavor: st
                RETURNING token_id, user_id, platform, token, app_flavor, is_active, last_seen_at""",
             (user_id, platform, token.strip(), app_flavor, p256dh, auth))
         row = await cur.fetchone()
+        await _cap_tokens(conn, user_id)
     return _json(row)
 
 
@@ -210,12 +259,10 @@ async def _fcm_send(token: str, title: str, body: str, data: dict | None = None)
     except httpx.HTTPError as exc:
         log.warning("[push:fcm] send failed: %s", exc)
         return False
-    if response.status_code == 404:
-        # the token is dead (uninstalled or expired): stop counting it as active
-        log.info("[push:fcm] stale token, deactivating")
-        async with db.tx() as conn:
-            await conn.execute("UPDATE device_push_token SET is_active = false WHERE token = %s",
-                               (token,))
+    if response.status_code in (403, 404, 410):
+        # the token is dead (uninstalled, expired, or the project moved): stop counting it as active
+        log.info("[push:fcm] stale token (%s), deactivating", response.status_code)
+        await _deactivate(token)
         return False
     if response.status_code >= 300:
         log.warning("[push:fcm] send failed: %s %s", response.status_code, response.text[:200])
@@ -235,7 +282,11 @@ async def _webpush_send(device: dict, title: str, body: str, url: str,
     thread: a slow push service must not hold the event loop."""
     from . import notify
     payload = {"title": title, "body": body, "url": url, "data": data or {}}
-    return await asyncio.to_thread(notify._send_push, _subscription(device), payload)
+    sent, status = await asyncio.to_thread(notify._send_push_status, _subscription(device), payload)
+    if not sent and status in (403, 404, 410):
+        log.info("[push:webpush] stale subscription (%s), deactivating", status)
+        await _deactivate(device["token"])
+    return sent
 
 
 # ---------------------------------------------------------------- delivery
@@ -245,7 +296,16 @@ async def send_to_user(user_id: int, title: str, body: str, url: str,
     """Push one message to every active device of one person. Returns counts, never raises.
     Android uses FCM; a browser PWA uses Web Push on the same row set, so one call covers both."""
     devices = await tokens_for_user(user_id, flavors)
-    if provider() == "sandbox":
+    if provider() == "sandbox" and config.IS_PRODUCTION:
+        # A production container with no push provider must say so, not pretend it delivered.
+        log.warning("[push] refusing a sandbox send in production (user=%s)", user_id)
+        return {"provider": "sandbox", "devices": len(devices), "sent": 0,
+                "error": "push_provider_misconfigured"}
+    if provider() in ("sandbox", "invalid"):
+        if provider() == "invalid":
+            log.warning("[push] PUSH_PROVIDER=%r is not recognised", config.PUSH_PROVIDER)
+            return {"provider": "invalid", "devices": len(devices), "sent": 0,
+                    "error": "push_provider_misconfigured"}
         for device in devices:
             _record_sandbox({"user_id": user_id, "platform": device["platform"], "url": url,
                              "title": title, "body": body, "data": data or {}})
@@ -323,7 +383,7 @@ async def rider_dispatch(mission_id: int) -> dict:
         sent = 0
         for user_id in recipients:
             result = await send_to_user(
-                user_id, title, body, f"{config.FRONTEND_URL}/rider",
+                user_id, title, body, f"{config.PUBLIC_BASE_URL}/rider",
                 flavors=("rider",),
                 data={"mission_id": mission_id, "type": "rider_dispatch"},
             )

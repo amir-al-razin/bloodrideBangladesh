@@ -18,7 +18,7 @@ from pydantic import BaseModel
 
 from .. import db, events, push
 from ..auth import any_user
-from ..route import is_external_osrm, offset_donor_origin, road_route
+from ..route import privacy_origin, road_route
 
 router = APIRouter(prefix="/api/rider")
 
@@ -116,6 +116,9 @@ async def trips(lat: float | None = None, lng: float | None = None, user: dict =
                 WHERE m.rider_id = %s AND m.status NOT IN ('completed', 'cancelled', 'failed_screening')""",
             (me_,))
         mine = await cur.fetchall()
+        for r in mine:
+            if r.get("donor_phone") is None:
+                r.pop("donor_phone", None)
 
         cur = await conn.execute(
             f"""SELECT m.mission_id, r.blood_group, r.urgency, h.name AS hospital,
@@ -193,6 +196,8 @@ async def trip(mission_id: int, user: dict = Depends(rider_user)):
     if not row:
         raise HTTPException(404, {"error": "not_found",
                                   "message": "That trip is not yours, or it is no longer active"})
+    if row.get("donor_phone") is None:
+        row.pop("donor_phone", None)
     return _json(row)
 
 
@@ -215,10 +220,10 @@ async def accept(mission_id: int, user: dict = Depends(rider_user)):
 
     async with db.tx() as conn:
         cur = await conn.execute(
-            """SELECT ST_Y(coalesce(m.pickup_location,
-                                    donor_effective_location(d.home_location, d.current_location, d.current_location_at))::geometry) AS d_lat,
-                      ST_X(coalesce(m.pickup_location,
-                                    donor_effective_location(d.home_location, d.current_location, d.current_location_at))::geometry) AS d_lng,
+            """SELECT ST_Y(donor_effective_location(d.home_location, d.current_location,
+                                                   d.current_location_at)::geometry) AS d_lat,
+                      ST_X(donor_effective_location(d.home_location, d.current_location,
+                                                   d.current_location_at)::geometry) AS d_lng,
                       ST_Y(h.location::geometry) AS h_lat, ST_X(h.location::geometry) AS h_lng
                  FROM mission m JOIN donor d ON d.user_id = m.donor_id
                  JOIN blood_request r USING (request_id) JOIN hospital h USING (hospital_id)
@@ -226,9 +231,9 @@ async def accept(mission_id: int, user: dict = Depends(rider_user)):
         ends = await cur.fetchone()
     route, minutes = (None, None)
     if ends:
-        from_lat, from_lng = ends["d_lat"], ends["d_lng"]
-        if is_external_osrm():
-            from_lat, from_lng = offset_donor_origin(from_lat, from_lng, ends["h_lat"], ends["h_lng"])
+        # The donor's consented pickup pin is never sent to a routing server, and a third-party
+        # server gets a ~1 km cell instead of the home (AUDIT 10A P1-6).
+        from_lat, from_lng = privacy_origin(ends["d_lat"], ends["d_lng"])
         route, minutes = await asyncio.to_thread(road_route, from_lat, from_lng, ends["h_lat"], ends["h_lng"])
         if route:
             async with db.tx() as conn:
@@ -394,24 +399,44 @@ async def where_i_am(body: Location, user: dict = Depends(rider_user)):
     return {"at": _json(row["p_at"])}
 
 
+@router.get("/ops-contact")
+async def ops_contact(user: dict = Depends(rider_user)):
+    """The number a rider is told to ring ("contact BloodRide ops") - until now no screen had one
+    (AUDIT 10B P3-6). Only the on-call list, never a donor or a family number."""
+    async with db.pool.connection() as conn:
+        cur = await conn.execute(
+            "SELECT role, name, phone FROM ops_contact ORDER BY sort, role")
+        contacts = await cur.fetchall()
+    return _json({"contacts": contacts, "available": bool(contacts)})
+
+
 @router.get("/trips/{mission_id}/events")
 async def trip_events(mission_id: int, request: Request, user: dict = Depends(rider_user)):
     """Live status stream for an active trip using the shared LiveBoardBroadcaster."""
     async with db.pool.connection() as conn:
         cur = await conn.execute(
-            "SELECT request_id, status FROM mission WHERE mission_id = %s AND rider_id = %s",
+            "SELECT request_id, status, rider_id, pickup_at FROM mission WHERE mission_id = %s AND rider_id = %s",
             (mission_id, user["user_id"]))
         row = await cur.fetchone()
     if not row:
         raise HTTPException(404, {"error": "not_found", "message": "That trip is not yours"})
     request_id = str(row["request_id"])
-    initial_status = row["status"]
+
+    def frame(mission: dict) -> str:
+        return "data: " + json.dumps({
+            "mission_id": mission_id,
+            "status": mission["status"],
+            "rider_id": mission["rider_id"],
+            "pickup_at": _json(mission["pickup_at"]),
+        }) + "\n\n"
+
+    initial = {"status": row["status"], "rider_id": row["rider_id"], "pickup_at": row["pickup_at"]}
+    last = (initial["status"], initial["rider_id"], initial["pickup_at"])
     q = events.broadcaster.subscribe(request_id)
 
     async def stream():
         try:
-            yield f"data: {json.dumps({'mission_id': mission_id, 'status': initial_status})}\n\n"
-            last_status = initial_status
+            yield frame(initial)
             while not await request.is_disconnected():
                 try:
                     await asyncio.wait_for(q.get(), timeout=15.0)
@@ -419,12 +444,18 @@ async def trip_events(mission_id: int, request: Request, user: dict = Depends(ri
                         q.get_nowait()
                     async with db.pool.connection() as conn2:
                         cur2 = await conn2.execute(
-                            "SELECT status FROM mission WHERE mission_id = %s", (mission_id,))
+                            "SELECT status, rider_id, pickup_at FROM mission WHERE mission_id = %s",
+                            (mission_id,))
                         r2 = await cur2.fetchone()
-                    if r2 and r2["status"] != last_status:
-                        last_status = r2["status"]
-                        yield f"data: {json.dumps({'mission_id': mission_id, 'status': last_status})}\n\n"
-                        if last_status in ("completed", "cancelled", "failed_screening"):
+                    if not r2:
+                        continue
+                    # A released claim (rider_id back to NULL) or a confirmed pickup changes what
+                    # the cockpit must show, even when the status string does not (AUDIT 10B P2-4).
+                    now_key = (r2["status"], r2["rider_id"], r2["pickup_at"])
+                    if now_key != last:
+                        last = now_key
+                        yield frame(r2)
+                        if r2["status"] in ("completed", "cancelled", "failed_screening"):
                             break
                 except asyncio.TimeoutError:
                     yield ": heartbeat\n\n"

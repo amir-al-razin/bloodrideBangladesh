@@ -82,10 +82,16 @@ async def remove_member(user_id: int, user: dict = Depends(leader_user)):
         cur = await conn.execute(
             """DELETE FROM community_member
                 WHERE user_id = %s
-                  AND community_id = (SELECT community_id FROM app_user WHERE user_id = %s)""",
+                  AND community_id = (SELECT community_id FROM app_user WHERE user_id = %s)
+               RETURNING community_id""",
             (user_id, user["user_id"]))
-        if cur.rowcount == 0:
+        row = await cur.fetchone()
+        if not row:
             raise HTTPException(404, {"error": "not_in_circle", "message": "That person is not in your circle"})
+        await conn.execute(
+            "UPDATE app_user SET community_id = NULL WHERE user_id = %s AND community_id = %s",
+            (user_id, row["community_id"]),
+        )
     return {"removed": True}
 
 
@@ -122,3 +128,26 @@ async def create_invite(body: dict, user: dict = Depends(leader_user)):
                 raise HTTPException(403, {"error": "not_allowed", "message": "You cannot create invites for this circle"}) from exc
             raise
     return {"code": res["p_code"], "community_id": int(cid), "kind": kind, "uses": uses, "days": days}
+
+
+@router.delete("/invites/{code}")
+async def revoke_invite(code: str, user: dict = Depends(leader_user)):
+    """Revoke an invite code belonging to the leader's circle."""
+    code_clean = code.strip().upper()
+    async with db.tx() as conn:
+        if user["account_type"] == "admin":
+            cur = await conn.execute(
+                "DELETE FROM community_invite WHERE code = %s RETURNING code",
+                (code_clean,),
+            )
+        else:
+            cur = await conn.execute(
+                """DELETE FROM community_invite
+                    WHERE code = %s
+                      AND community_id = (SELECT community_id FROM app_user WHERE user_id = %s)
+                   RETURNING code""",
+                (code_clean, user["user_id"]),
+            )
+        if not await cur.fetchone():
+            raise HTTPException(404, {"error": "invite_not_found", "message": "No such invite code for your circle"})
+    return {"revoked": True, "code": code_clean}

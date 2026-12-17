@@ -26,7 +26,7 @@ class Hospital(BaseModel):
 class Staff(BaseModel):
     full_name: str = Field(min_length=2, max_length=80)
     phone: str
-    password: str = Field(min_length=6, max_length=100)
+    password: str = Field(min_length=8, max_length=100)
     hospital_id: int
 
 
@@ -125,4 +125,11 @@ async def block(body: Block):
         if cur.rowcount == 0 and body.blocked:            # never used BloodRide yet: block it in advance
             await conn.execute("INSERT INTO app_user (full_name, phone, account_type, is_blocked)"
                                " VALUES ('Blocked number', %s, 'guest', true)", (phone,))
+        elif body.blocked:
+            await conn.execute(
+                "UPDATE donor SET is_available = false WHERE user_id IN (SELECT user_id FROM app_user WHERE phone = %s)",
+                (phone,))
+            await conn.execute(
+                "DELETE FROM user_session WHERE user_id IN (SELECT user_id FROM app_user WHERE phone = %s)",
+                (phone,))
     return {"phone": phone, "blocked": body.blocked}
