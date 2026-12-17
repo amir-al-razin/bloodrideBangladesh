@@ -13,14 +13,13 @@ import {
   useSyncExternalStore,
 } from "react";
 import { usePathname } from "next/navigation";
-import { ApiError, componentLabel, formatApiError, requestModeLabel } from "@/lib/api";
+import { ApiError, MONTHS_BN, componentLabel, formatApiError, requestModeLabel } from "@/lib/api";
 
 export type Lang = "en" | "bn";
 
 export type Bilingual = { en: string; bn: string };
 
 const STORAGE_KEY = "bloodride_lang";
-const LEGACY_KEY = "br_lang";
 
 type LanguageContextValue = {
   lang: Lang;
@@ -39,8 +38,15 @@ const listeners = new Set<() => void>();
 
 function readLang(): Lang {
   try {
-    const stored = window.localStorage.getItem(STORAGE_KEY) ?? window.localStorage.getItem(LEGACY_KEY);
-    return stored === "bn" ? "bn" : "en";
+    const current = window.localStorage.getItem(STORAGE_KEY);
+    if (current === "bn" || current === "en") return current;
+    const legacy = window.localStorage.getItem("br_lang");
+    if (legacy === "bn" || legacy === "en") {
+      window.localStorage.setItem(STORAGE_KEY, legacy);
+      window.localStorage.removeItem("br_lang");
+      return legacy;
+    }
+    return "en";
   } catch {
     return "en";
   }
@@ -56,7 +62,6 @@ function subscribeLang(callback: () => void) {
 function writeLang(next: Lang) {
   try {
     window.localStorage.setItem(STORAGE_KEY, next);
-    window.localStorage.setItem(LEGACY_KEY, next);
   } catch {
     // private mode: the choice still holds for this page view
   }
@@ -372,11 +377,8 @@ const BN_HEALTH_QUESTIONS: Record<string, string> = {
   // The age and the weight clauses are separate questions now (the two weight thresholds used to
   // disagree on the same page), so each key says only what it asks.
   too_young_or_light: "আপনার বয়স কি ১৮ বছরের কম বা ৬০ বছরের বেশি?",
-  recent_fever: "গত ১৪ দিনে জ্বর, সর্দি-কাশি, ডেঙ্গু, টাইফয়েড বা অ্যান্টিবায়োটিক খেয়েছেন?",
-  // Older keys kept so a deployment on the previous seed still speaks Bangla.
   fever_2w: "গত ২ সপ্তাহে জ্বর, ঠান্ডা অথবা অ্যান্টিবায়োটিক?",
   underweight_50kg: "আপনার ওজন কি এখন ৫০ কেজির কম?",
-  recent_antibiotics_14d: "গত ১৪ দিনে অ্যান্টিবায়োটিক নিয়েছেন, অথবা ডেঙ্গু বা টাইফয়েড হয়েছে?",
   tattoo_6m: "গত ৬ মাসে ট্যাটু, পিয়ার্সিং, অপারেশন অথবা রক্ত নেওয়া?",
   low_hb_anemia_history: "কম হিমোগ্লোবিন বা রক্তশূন্যতার কারণে সম্প্রতি রক্তদান থেকে বিরত রাখা হয়েছিল?",
   ever_hiv: "কখনো বলা হয়েছে যে আপনার এইচআইভি, হেপাটাইটিস বি বা সি, রক্তের রোগ, হৃদরোগ বা ক্যান্সার আছে?",
@@ -388,7 +390,6 @@ export function healthQuestion(qKey: string, question: string, lang: Lang): stri
   return BN_HEALTH_QUESTIONS[qKey] ?? question;
 }
 
-const BN_MONTHS = ["জানু", "ফেব্রু", "মার্চ", "এপ্রিল", "মে", "জুন", "জুলাই", "আগস্ট", "সেপ্টে", "অক্টো", "নভে", "ডিসে"];
 const BN_MONTHS_LONG = ["জানুয়ারি", "ফেব্রুয়ারি", "মার্চ", "এপ্রিল", "মে", "জুন", "জুলাই", "আগস্ট", "সেপ্টেম্বর", "অক্টোবর", "নভেম্বর", "ডিসেম্বর"];
 
 /** "17 Dec, 07:38" stays exactly that in English; in Bangla the month speaks Bangla. */
@@ -396,7 +397,7 @@ export function monthName(date: Date, lang: Lang, long = false): string {
   if (lang !== "bn") {
     return date.toLocaleDateString("en-GB", long ? { month: "long" } : { month: "short" }).replace(/\.$/, "");
   }
-  return (long ? BN_MONTHS_LONG : BN_MONTHS)[date.getMonth()] ?? BN_MONTHS[date.getMonth()];
+  return (long ? BN_MONTHS_LONG : MONTHS_BN)[date.getMonth()] ?? MONTHS_BN[date.getMonth()];
 }
 
 /**

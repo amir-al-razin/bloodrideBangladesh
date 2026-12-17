@@ -35,7 +35,6 @@ export function SiteHeader() {
           <span>BloodRide BD</span>
         </Link>
         <nav className="nav" aria-label={tx("Primary navigation", "প্রধান নেভিগেশন")}>
-          <Link href="/flow" className="nav-pill hide-sm">{tx("System flow", "সিস্টেম ফ্লো")}</Link>
           <Link href="/faq" className="nav-pill hide-sm">{tx("FAQ", "সচরাচর প্রশ্ন")}</Link>
           <Link href="/request" className="nav-pill hide-sm">{tx("Request blood", "রক্তের আবেদন")}</Link>
           <Link href="/staff" className="nav-pill hide-sm">{tx("Hospital staff", "হাসপাতাল স্টাফ")}</Link>

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { ApiError, get, post, when } from "@/lib/api";
+import { ApiError, formatCountdown, get, post, when } from "@/lib/api";
 import { componentLabelLang, enumLabel, errorText, requestModeLabelLang, useLang } from "@/lib/i18n";
 import HealthCheck from "./health-check";
 import Thread from "./thread";
@@ -68,22 +68,6 @@ const MISSION_BADGE: Record<string, [string, string, string]> = {
   cancelled: ["Cancelled", "বাতিল", ""],
   failed_screening: ["Not today", "আজ নয়", ""],
 };
-
-function formatComponent(val: string | null | undefined, lang: "en" | "bn"): string {
-  const key = val ? (COMPONENT_ALIAS[val.toLowerCase()] ?? val.toLowerCase()) : null;
-  return componentLabelLang(key, lang);
-}
-
-function formatMode(val: string | null | undefined, lang: "en" | "bn"): string {
-  return requestModeLabelLang(val, lang);
-}
-
-function formatCountdown(totalSeconds: number): string {
-  const s = Math.max(0, Math.floor(totalSeconds));
-  const m = Math.floor(s / 60);
-  const rem = s % 60;
-  return `${String(m).padStart(2, "0")}:${String(rem).padStart(2, "0")}`;
-}
 
 export default function AlertView() {
   const { requestId } = useParams<{ requestId: string }>();
@@ -305,8 +289,8 @@ export default function AlertView() {
         <span className={`pill-badge ${a.urgency === "emergency" ? "crimson" : a.urgency === "urgent" ? "ochre" : ""}`}>
           {URGENCY[a.urgency] ? tx(URGENCY[a.urgency][0], URGENCY[a.urgency][1]) : a.urgency}
         </span>
-        <span className="pill-badge ink">{formatComponent(a.component, lang)}</span>
-        <span className="pill-badge">{formatMode(a.request_mode, lang)}</span>
+        <span className="pill-badge ink">{componentLabelLang(a.component ? (COMPONENT_ALIAS[a.component.toLowerCase()] ?? a.component.toLowerCase()) : null, lang)}</span>
+        <span className="pill-badge">{requestModeLabelLang(a.request_mode, lang)}</span>
         {a.source_circle && (
           <span className="pill-badge emerald">
             {tx(`From your ${a.source_circle} community`, `আপনার ${a.source_circle} কমিউনিটি থেকে`)}
@@ -317,8 +301,8 @@ export default function AlertView() {
       {/* Request Summary */}
       <dl className="card facts" style={{ marginTop: 4 }}>
         <dt>{tx("Needed by", "কখন প্রয়োজন")}</dt><dd className="tabular">{when(a.needed_by, lang)}</dd>
-        <dt>{tx("Component", "উপাদান")}</dt><dd>{formatComponent(a.component, lang)}</dd>
-        <dt>{tx("Request mode", "ধরন")}</dt><dd>{formatMode(a.request_mode, lang)}</dd>
+        <dt>{tx("Component", "উপাদান")}</dt><dd>{componentLabelLang(a.component ? (COMPONENT_ALIAS[a.component.toLowerCase()] ?? a.component.toLowerCase()) : null, lang)}</dd>
+        <dt>{tx("Request mode", "ধরন")}</dt><dd>{requestModeLabelLang(a.request_mode, lang)}</dd>
         <dt>{tx("Bags", "ব্যাগ")}</dt>
         <dd className="tabular">
           {tx(`${a.bags_filled} of ${a.bags_needed} found`, `${a.bags_needed}টির মধ্যে ${a.bags_filled}টি পাওয়া গেছে`)}

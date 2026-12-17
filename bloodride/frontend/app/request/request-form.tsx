@@ -80,6 +80,7 @@ export default function RequestForm() {
   }, [tx]);
 
   useEffect(() => {
+    if (process.env.NODE_ENV === "production" && process.env.NEXT_PUBLIC_DEV_SANDBOX !== "1") return;
     let alive = true;
     fetch("/api/dev/state", { cache: "no-store" })
       .then((res) => (res.ok ? res.json() : null))

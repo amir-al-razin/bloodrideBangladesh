@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { ApiError, get, post } from "@/lib/api";
+import { ApiError, formatClockTime, get, post } from "@/lib/api";
 import { errorText, useLang } from "@/lib/i18n";
 
 // The masked thread, donor side. No phone number is ever allowed in chat (BR045).
@@ -83,7 +83,7 @@ export default function Thread({ requestId, closed = false }: { requestId: numbe
                   {m.from_role === "donor" ? tx("You", "আপনি") : tx("The family", "পরিবার")}
                 </span>
                 <span className="small tabular">
-                  {new Date(m.created_at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}
+                  {formatClockTime(m.created_at)}
                 </span>
               </div>
               <p style={{ marginTop: 6 }}>{m.body}</p>

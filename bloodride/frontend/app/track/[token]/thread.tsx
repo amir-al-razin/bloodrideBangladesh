@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { get, post } from "@/lib/api";
+import { formatClockTime, get, post } from "@/lib/api";
 import { useLang, errorText } from "@/lib/i18n";
 
 // The masked thread on the family's page. Nobody sees a phone number.
@@ -91,7 +91,7 @@ export default function Thread({
             }}
           >
             <span className="small tabular" style={{ display: "block", fontWeight: 600 }}>
-              {m.from_role === "family" ? tx("You", "আপনি") : m.full_name} - {new Date(m.created_at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}
+              {m.from_role === "family" ? tx("You", "আপনি") : m.full_name} - {formatClockTime(m.created_at)}
             </span>
             <div style={{ marginTop: 2 }}>{m.body}</div>
           </li>

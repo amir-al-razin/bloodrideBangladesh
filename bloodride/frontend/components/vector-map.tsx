@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLang } from "@/lib/i18n";
+import type { LeafletController } from "./leaflet-fallback";
 import {
   AttributionControl,
   LngLatBounds,
@@ -39,80 +40,6 @@ export type VectorMapProps = {
 };
 
 const OPENFREEMAP_STYLE = "https://tiles.openfreemap.org/styles/positron";
-const ESRI_LIGHT_GRAY_URL =
-  "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}";
-
-type LeafletLayer = {
-  addTo: (m: LeafletMap) => LeafletLayer;
-  remove?: () => void;
-};
-
-type LeafletMarker = {
-  addTo: (m: LeafletMap) => LeafletMarker;
-  setLatLng: (at: [number, number]) => LeafletMarker;
-  setIcon: (icon: object) => LeafletMarker;
-  getElement: () => HTMLElement | null;
-  remove: () => void;
-};
-
-type LeafletMap = {
-  setView: (at: [number, number], z?: number) => LeafletMap;
-  fitBounds: (bounds: object, opts?: object) => LeafletMap;
-  remove: () => void;
-};
-
-type LeafletGlobal = {
-  map: (el: HTMLElement, opts: object) => LeafletMap;
-  tileLayer: (url: string, opts: object) => LeafletLayer;
-  polyline: (points: [number, number][], opts: object) => LeafletLayer;
-  marker: (at: [number, number], opts: object) => LeafletMarker;
-  divIcon: (opts: object) => object;
-  latLngBounds: (points: [number, number][]) => object;
-};
-
-function getWindowLeaflet(): LeafletGlobal | undefined {
-  return (window as unknown as { L?: LeafletGlobal }).L;
-}
-
-function loadLeaflet(): Promise<LeafletGlobal> {
-  const existingL = getWindowLeaflet();
-  if (existingL) return Promise.resolve(existingL);
-  return new Promise((resolve, reject) => {
-    if (!document.getElementById("leaflet-css")) {
-      const css = document.createElement("link");
-      css.id = "leaflet-css";
-      css.rel = "stylesheet";
-      css.href = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css";
-      document.head.appendChild(css);
-    }
-    const existing = document.getElementById("leaflet-js") as HTMLScriptElement | null;
-    if (existing) {
-      existing.addEventListener("load", () => {
-        const l = getWindowLeaflet();
-        if (l) resolve(l);
-        else reject(new Error("Leaflet unavailable"));
-      });
-      existing.addEventListener("error", () => reject(new Error("Leaflet failed to load")));
-      return;
-    }
-    const script = document.createElement("script");
-    script.id = "leaflet-js";
-    script.src = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js";
-    script.async = true;
-    script.onload = () => {
-      const l = getWindowLeaflet();
-      if (l) resolve(l);
-      else reject(new Error("Leaflet unavailable"));
-    };
-    script.onerror = () => reject(new Error("Leaflet failed to load"));
-    document.head.appendChild(script);
-    setTimeout(() => {
-      const l = getWindowLeaflet();
-      if (l) resolve(l);
-      else reject(new Error("Leaflet timed out"));
-    }, 8000);
-  });
-}
 
 function hasWebGLSupport(): boolean {
   if (typeof window === "undefined" || typeof document === "undefined") return false;
@@ -128,12 +55,12 @@ function hasWebGLSupport(): boolean {
   }
 }
 
-function prefersReducedMotion(): boolean {
+export function prefersReducedMotion(): boolean {
   if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-function computeBearing(fromLat: number, fromLng: number, toLat: number, toLng: number): number | null {
+export function computeBearing(fromLat: number, fromLng: number, toLat: number, toLng: number): number | null {
   if (Math.abs(fromLat - toLat) < 1e-6 && Math.abs(fromLng - toLng) < 1e-6) return null;
   const toRad = (deg: number) => (deg * Math.PI) / 180;
   const lat1 = toRad(fromLat);
@@ -212,7 +139,7 @@ function getFitBoundsPadding(width: number) {
     : { top: 88, bottom: 52, left: 104, right: 104 };
 }
 
-function buildHospitalElement(name: string, bloodGroup?: string, hospitalWord = "Hospital"): HTMLElement {
+export function buildHospitalElement(name: string, bloodGroup?: string, hospitalWord = "Hospital"): HTMLElement {
   const wrap = document.createElement("div");
   wrap.className = "vm-pin-wrap";
   wrap.title = name;
@@ -239,7 +166,7 @@ function buildHospitalElement(name: string, bloodGroup?: string, hospitalWord = 
   return wrap;
 }
 
-function buildPickupElement(labelText?: string, fallback = "Donor pickup"): HTMLElement {
+export function buildPickupElement(labelText?: string, fallback = "Donor pickup"): HTMLElement {
   const wrap = document.createElement("div");
   wrap.className = "vm-pin-wrap";
 
@@ -256,7 +183,7 @@ function buildPickupElement(labelText?: string, fallback = "Donor pickup"): HTML
   return wrap;
 }
 
-function buildRiderElement(labelText?: string): {
+export function buildRiderElement(labelText?: string): {
   wrap: HTMLElement;
   arrow: HTMLElement;
   labelEl: HTMLElement | null;
@@ -377,15 +304,7 @@ export default function VectorMap({
   const riderRafRef = useRef<number | null>(null);
   const boundsFittedMultiRef = useRef(false);
 
-  const leafletMapRef = useRef<LeafletMap | null>(null);
-  const leafletGlobalRef = useRef<LeafletGlobal | null>(null);
-  const leafletRouteLayersRef = useRef<LeafletLayer[]>([]);
-  const leafletHospitalRef = useRef<LeafletMarker | null>(null);
-  const leafletPickupRef = useRef<LeafletMarker | null>(null);
-  const leafletRiderRef = useRef<LeafletMarker | null>(null);
-  const leafletRiderPosRef = useRef<{ lat: number; lng: number } | null>(null);
-  const leafletRafRef = useRef<number | null>(null);
-  const leafletFitDoneRef = useRef(false);
+  const leafletControllerRef = useRef<LeafletController | null>(null);
 
   const [useFallback, setUseFallback] = useState(false);
   const [fallbackFailed, setFallbackFailed] = useState(false);
@@ -675,72 +594,20 @@ export default function VectorMap({
     labels,
   ]);
 
-  // Graceful non-WebGL Esri Leaflet fallback
+  // Lazy-loaded non-WebGL Esri Leaflet fallback
   useEffect(() => {
     if (!useFallback) return;
     let cancelled = false;
-    loadLeaflet()
-      .then((L) => {
+    import("./leaflet-fallback")
+      .then(({ mountLeafletFallback }) => {
         if (cancelled || !containerRef.current) return;
-        leafletGlobalRef.current = L;
-        const cur = latestRef.current;
-        const map = L.map(containerRef.current, {
-          zoomControl: true,
-          attributionControl: true,
-          zoomSnap: 0.5,
+        return mountLeafletFallback(containerRef.current, latestRef.current).then((ctrl) => {
+          if (cancelled) {
+            ctrl.destroy();
+            return;
+          }
+          leafletControllerRef.current = ctrl;
         });
-        L.tileLayer(ESRI_LIGHT_GRAY_URL, {
-          maxZoom: 19,
-          attribution: "&copy; Esri",
-        }).addTo(map);
-
-        leafletMapRef.current = map;
-        leafletFitDoneRef.current = false;
-
-        if (cur.route && cur.route.length >= 2) {
-          const halo = L.polyline(cur.route, { color: "#ffffff", weight: 10, opacity: 1, lineCap: "round" }).addTo(map);
-          const main = L.polyline(cur.route, { color: "#0a0d12", weight: 5.5, opacity: 1, lineCap: "round" }).addTo(map);
-          leafletRouteLayersRef.current = [halo, main];
-        }
-
-        const hospHtml = buildHospitalElement(cur.hospital.name, cur.hospital.bloodGroup, cur.labels.hospital).outerHTML;
-        leafletHospitalRef.current = L.marker([cur.hospital.lat, cur.hospital.lng], {
-          icon: L.divIcon({ className: "", html: hospHtml, iconSize: [180, 56], iconAnchor: [90, 56] }),
-          keyboard: false,
-        }).addTo(map);
-
-        if (cur.pickup) {
-          const pickupHtml = buildPickupElement(cur.pickup.label, cur.labels.pickup).outerHTML;
-          leafletPickupRef.current = L.marker([cur.pickup.lat, cur.pickup.lng], {
-            icon: L.divIcon({ className: "", html: pickupHtml, iconSize: [150, 52], iconAnchor: [75, 52] }),
-            keyboard: false,
-          }).addTo(map);
-        }
-
-        if (cur.rider) {
-          const riderHtml = buildRiderElement(cur.rider.label).wrap.outerHTML;
-          leafletRiderRef.current = L.marker([cur.rider.lat, cur.rider.lng], {
-            icon: L.divIcon({
-              className: "",
-              html: riderHtml,
-              iconSize: [160, cur.rider.label ? 64 : 36],
-              iconAnchor: [80, cur.rider.label ? 64 : 18],
-            }),
-            keyboard: false,
-          }).addTo(map);
-          leafletRiderPosRef.current = { lat: cur.rider.lat, lng: cur.rider.lng };
-        }
-
-        const pts: [number, number][] = [[cur.hospital.lat, cur.hospital.lng]];
-        if (cur.pickup) pts.push([cur.pickup.lat, cur.pickup.lng]);
-        if (cur.rider) pts.push([cur.rider.lat, cur.rider.lng]);
-        if (cur.route && cur.route.length >= 2) pts.push(...cur.route);
-        if (pts.length > 1) {
-          map.fitBounds(L.latLngBounds(pts), { padding: [48, 48], maxZoom: 15.5 });
-          leafletFitDoneRef.current = true;
-        } else {
-          map.setView([cur.hospital.lat, cur.hospital.lng], 14.5);
-        }
       })
       .catch(() => {
         if (!cancelled) setFallbackFailed(true);
@@ -748,113 +615,15 @@ export default function VectorMap({
 
     return () => {
       cancelled = true;
-      if (leafletRafRef.current != null) cancelAnimationFrame(leafletRafRef.current);
-      leafletRafRef.current = null;
-      leafletRouteLayersRef.current = [];
-      leafletHospitalRef.current = null;
-      leafletPickupRef.current = null;
-      leafletRiderRef.current = null;
-      leafletRiderPosRef.current = null;
-      leafletGlobalRef.current = null;
-      leafletMapRef.current?.remove();
-      leafletMapRef.current = null;
+      leafletControllerRef.current?.destroy();
+      leafletControllerRef.current = null;
     };
   }, [useFallback]);
 
   // Sync updates into Leaflet fallback
   useEffect(() => {
     if (!useFallback) return;
-    const map = leafletMapRef.current;
-    const L = leafletGlobalRef.current;
-    if (!map || !L) return;
-
-    for (const layer of leafletRouteLayersRef.current) {
-      layer.remove?.();
-    }
-    leafletRouteLayersRef.current = [];
-    if (route && route.length >= 2) {
-      const halo = L.polyline(route, { color: "#ffffff", weight: 10, opacity: 1, lineCap: "round" }).addTo(map);
-      const main = L.polyline(route, { color: "#0a0d12", weight: 5.5, opacity: 1, lineCap: "round" }).addTo(map);
-      leafletRouteLayersRef.current = [halo, main];
-    }
-
-    if (leafletHospitalRef.current) {
-      leafletHospitalRef.current.setLatLng([hospital.lat, hospital.lng]);
-    }
-
-    if (pickup) {
-      const pickupHtml = buildPickupElement(pickup.label, labels.pickup).outerHTML;
-      if (leafletPickupRef.current) {
-        leafletPickupRef.current.setLatLng([pickup.lat, pickup.lng]);
-      } else {
-        leafletPickupRef.current = L.marker([pickup.lat, pickup.lng], {
-          icon: L.divIcon({ className: "", html: pickupHtml, iconSize: [150, 52], iconAnchor: [75, 52] }),
-          keyboard: false,
-        }).addTo(map);
-      }
-    } else if (leafletPickupRef.current) {
-      leafletPickupRef.current.remove();
-      leafletPickupRef.current = null;
-    }
-
-    if (!rider) {
-      if (leafletRafRef.current != null) cancelAnimationFrame(leafletRafRef.current);
-      leafletRiderRef.current?.remove();
-      leafletRiderRef.current = null;
-      leafletRiderPosRef.current = null;
-    } else if (!leafletRiderRef.current) {
-      const riderHtml = buildRiderElement(rider.label).wrap.outerHTML;
-      leafletRiderRef.current = L.marker([rider.lat, rider.lng], {
-        icon: L.divIcon({
-          className: "",
-          html: riderHtml,
-          iconSize: [160, rider.label ? 64 : 36],
-          iconAnchor: [80, rider.label ? 64 : 18],
-        }),
-        keyboard: false,
-      }).addTo(map);
-      leafletRiderPosRef.current = { lat: rider.lat, lng: rider.lng };
-    } else {
-      const prev = leafletRiderPosRef.current ?? { lat: rider.lat, lng: rider.lng };
-      const target = { lat: rider.lat, lng: rider.lng };
-      const bearing = computeBearing(prev.lat, prev.lng, target.lat, target.lng);
-      const marker = leafletRiderRef.current;
-      const arrow = marker.getElement()?.querySelector(".vm-pin-arrow") as HTMLElement | null;
-      if (arrow && bearing != null) {
-        arrow.style.transform = `rotate(${bearing}deg)`;
-      }
-
-      if (leafletRafRef.current != null) cancelAnimationFrame(leafletRafRef.current);
-      if (prefersReducedMotion() || (prev.lat === target.lat && prev.lng === target.lng)) {
-        marker.setLatLng([target.lat, target.lng]);
-        leafletRiderPosRef.current = target;
-      } else {
-        const started = performance.now();
-        const duration = 900;
-        const step = (now: number) => {
-          const t = Math.min(1, (now - started) / duration);
-          const ease = 1 - Math.pow(1 - t, 3);
-          const lat = prev.lat + (target.lat - prev.lat) * ease;
-          const lng = prev.lng + (target.lng - prev.lng) * ease;
-          marker.setLatLng([lat, lng]);
-          leafletRiderPosRef.current = { lat, lng };
-          if (t < 1) leafletRafRef.current = requestAnimationFrame(step);
-          else leafletRafRef.current = null;
-        };
-        leafletRafRef.current = requestAnimationFrame(step);
-      }
-    }
-
-    if (!leafletFitDoneRef.current) {
-      const pts: [number, number][] = [[hospital.lat, hospital.lng]];
-      if (pickup) pts.push([pickup.lat, pickup.lng]);
-      if (rider) pts.push([rider.lat, rider.lng]);
-      if (route && route.length >= 2) pts.push(...route);
-      if (pts.length > 1) {
-        map.fitBounds(L.latLngBounds(pts), { padding: [48, 48], maxZoom: 15.5 });
-        leafletFitDoneRef.current = true;
-      }
-    }
+    leafletControllerRef.current?.update({ hospital, rider, pickup, route, labels });
   }, [useFallback, hospital, rider, pickup, route, routeKey, labels]);
 
   if (fallbackFailed) {

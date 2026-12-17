@@ -1,10 +1,18 @@
 import type { Metadata, Viewport } from "next";
+import type { ComponentType } from "react";
 import { DM_Sans, Hind_Siliguri, IBM_Plex_Mono, Sora } from "next/font/google";
-import DevSandboxBar from "@/components/dev-sandbox-bar";
 import Pwa from "@/components/pwa";
 import { SiteFooter, SiteHeader } from "@/components/site-chrome";
 import { LanguageProvider } from "@/lib/i18n";
 import "./globals.css";
+
+const SHOW_DEV_SANDBOX =
+  process.env.NODE_ENV !== "production" || process.env.NEXT_PUBLIC_DEV_SANDBOX === "1";
+
+const DevSandboxBar: ComponentType = SHOW_DEV_SANDBOX
+  ? // eslint-disable-next-line @typescript-eslint/no-require-imports -- dev-only module must be dead-code-eliminated in prod
+    (require("@/components/dev-sandbox-bar") as { default: ComponentType }).default
+  : () => null;
 
 // Pure Tonal Sora: Sora headings, DM Sans UI/body, IBM Plex Mono numerals, Hind Siliguri Bengali.
 const sora = Sora({ subsets: ["latin"], weight: ["600", "700"], variable: "--font-sora" });

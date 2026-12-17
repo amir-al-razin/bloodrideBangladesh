@@ -12,6 +12,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { errorText, useLang } from "@/lib/i18n";
+import "./dev-sandbox.css";
 
 type DevTrip = {
   trip_id: number;

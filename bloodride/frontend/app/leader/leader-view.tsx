@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import SignIn from "@/components/sign-in";
 import { del, get, getMe, post, when, type LeaderInviteResponse, type Me } from "@/lib/api";
+import { copyToClipboard } from "@/lib/clipboard";
 import { enumLabel, useLang, errorText } from "@/lib/i18n";
 
 // The circle leader's console.
@@ -84,13 +85,7 @@ export default function LeaderView() {
    * works there, and the button itself carries the feedback.
    */
   async function copyCode(code: string) {
-    let ok = false;
-    try {
-      await navigator.clipboard.writeText(code);
-      ok = true;
-    } catch {
-      ok = legacyCopy(code);
-    }
+    const ok = await copyToClipboard(code);
     setCopiedCode(ok ? code : null);
     if (ok) {
       setNote(tx(`Copied ${code}. Paste it where you need it.`, `${code} কপি হয়েছে। যেখানে দরকার সেখানে পেস্ট করুন।`));
@@ -98,23 +93,6 @@ export default function LeaderView() {
       setError(tx("Could not copy. Select the code and copy it by hand.", "কপি করা গেল না। কোডটি বেছে নিয়ে হাতে কপি করুন।"));
     }
     setTimeout(() => setCopiedCode((c) => (c === code ? null : c)), 2000);
-  }
-
-  function legacyCopy(text: string): boolean {
-    try {
-      const area = document.createElement("textarea");
-      area.value = text;
-      area.setAttribute("readonly", "");
-      area.style.position = "fixed";
-      area.style.opacity = "0";
-      document.body.appendChild(area);
-      area.select();
-      const ok = document.execCommand("copy");
-      document.body.removeChild(area);
-      return ok;
-    } catch {
-      return false;
-    }
   }
 
   async function revoke(code: string) {

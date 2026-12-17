@@ -300,13 +300,6 @@ html[lang="bn"] .tag {
 .row.nowrap > span:last-child { min-width: 0; }
 .spread { display: flex; justify-content: space-between; align-items: center; gap: 14px; flex-wrap: wrap; }
 
-/* ---------- surface bands */
-.surface-band {
-  background: var(--stone);
-  border: 0;
-  padding: 52px 0;
-}
-
 /* ---------- hero */
 .hero { padding: 40px 0 28px; }
 .hero h1 { font-size: clamp(1.95rem, 3.6vw, 2.75rem); font-weight: 700; line-height: 1.08; letter-spacing: -0.03em; }
@@ -346,20 +339,12 @@ html[lang="bn"] .tag {
   color: #ffffff;
 }
 .card .btn.ghost,
-.card .btn.secondary,
-.step-card .btn.ghost,
-.step-card .btn.secondary,
-.surface-band .btn.ghost,
-.surface-band .btn.secondary {
+.card .btn.secondary {
   background: #ffffff;
   color: var(--ink);
 }
 .card .btn.ghost:hover,
-.card .btn.secondary:hover,
-.step-card .btn.ghost:hover,
-.step-card .btn.secondary:hover,
-.surface-band .btn.ghost:hover,
-.surface-band .btn.secondary:hover {
+.card .btn.secondary:hover {
   background: var(--ink);
   color: #ffffff;
 }
@@ -462,10 +447,8 @@ html[lang="bn"] .tag {
 }
 .card.accent .input,
 .card.accent select.input,
-.card.accent .pin-input,
 .dark-card .input,
-.dark-card select.input,
-.dark-card .pin-input {
+.dark-card select.input {
   background: rgba(255, 255, 255, 0.96);
   color: var(--ink);
 }
@@ -502,22 +485,6 @@ html[lang="bn"] .tag {
   margin-top: 0;
 }
 
-.step-card {
-  position: relative;
-  background: var(--stone);
-  border: 0;
-  border-radius: var(--radius);
-  padding: 22px;
-  transition: transform 0.22s var(--ease-out), box-shadow 0.22s var(--ease-out);
-}
-.step-card:hover {
-  transform: translateY(-2px);
-  background: var(--stone);
-  box-shadow: 0 10px 22px -12px rgba(10, 13, 18, 0.14);
-}
-.step-card h3 { font-size: 1.0625rem; margin-bottom: 8px; }
-.step-card p { color: var(--muted); font-weight: 400; font-size: 0.9375rem; line-height: 1.54; }
-
 /* ---------- operational primitives (shared across Wave 2/5 desks) */
 .code-readout {
   display: inline-flex; align-items: center; justify-content: center;
@@ -532,23 +499,6 @@ html[lang="bn"] .tag {
   border: 0;
   background: var(--ink);
   color: #ffffff;
-}
-
-.pin-input {
-  width: 100%; max-width: 180px; min-height: 48px;
-  border: 2px solid transparent; border-radius: var(--radius-sm);
-  background: var(--input-bg); color: var(--ink);
-  padding: 10px 14px;
-  font-family: var(--font-mono), var(--font-bangla), ui-monospace, monospace;
-  font-variant-numeric: tabular-nums;
-  font-size: 1.35rem; font-weight: 700;
-  letter-spacing: 0.22em; text-align: center;
-  outline: none;
-  transition: border-color 0.16s ease, background-color 0.16s ease;
-}
-.pin-input:focus {
-  background: #ffffff;
-  border-color: var(--ink);
 }
 
 .kpi-strip {
@@ -667,22 +617,6 @@ html[lang="bn"] .tag {
   border: 0; border-radius: var(--radius);
   background: var(--stone); padding: 20px;
 }
-
-.stage-rail {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
-  gap: 8px;
-}
-.stage-rail-step {
-  display: flex; flex-direction: column; align-items: flex-start; gap: 4px;
-  min-height: 44px; padding: 10px 12px;
-  border-radius: var(--radius-sm); border: 0;
-  background: var(--stone); color: var(--ink);
-  text-align: left; cursor: pointer; font-weight: 600; font-size: 0.85rem;
-  transition: background-color 0.16s ease, color 0.16s ease;
-}
-.stage-rail-step:hover { background: var(--input-bg); }
-.stage-rail-step.active { background: var(--ink); color: #ffffff; }
 
 /* ---------- P1 forms & precision controls */
 .form-split {
@@ -912,11 +846,6 @@ select.input {
   color: #7c2d12;
 }
 
-/* Legacy .pills retained cleanly for Wave 2/5C-5D routes */
-.pills { display: grid; gap: 10px; grid-template-columns: repeat(4, 1fr); }
-.pills.three { grid-template-columns: repeat(3, 1fr); }
-.pills.two { grid-template-columns: repeat(2, 1fr); }
-@media (max-width: 520px) { .pills { grid-template-columns: repeat(2, 1fr); } .pills.three { grid-template-columns: 1fr; } }
 .pill { position: relative; cursor: pointer; }
 .pill input { position: absolute; opacity: 0; pointer-events: none; }
 .pill > span {
@@ -1391,22 +1320,11 @@ select.input {
   .has-bottom-bar {
     padding-bottom: calc(96px + env(safe-area-inset-bottom));
   }
-  /* The developer Sandbox pill is fixed in the same corner as the thumb bar. On the alert screen it
-     covered 77 percent of the donor's "Not this time" button (audit 10C P0-1), so the bar keeps its
-     primary action and the pill moves above the bar instead of on top of it. Both rules are keyed on
-     the element actually being mounted, so a deployment (no sandbox) is unaffected. */
-  body:has(.mobile-bottom-bar) .dev-sandbox {
-    bottom: calc(96px + env(safe-area-inset-bottom));
-  }
-  body:has(.dev-sandbox) main {
-    padding-bottom: 88px;
-  }
-  /* The bar itself keeps full width: the pill no longer sits in it at all. */
 }
 
 @media (max-width: 640px) {
   .container { padding: 0 18px; }
-  .card, .dark-card, .step-card { padding: 18px; }
+  .card, .dark-card { padding: 18px; }
   .drawer-panel { padding: 16px; }
 }
 
@@ -1427,104 +1345,3 @@ select.input {
   .card { background: #ffffff !important; box-shadow: none !important; border: 1px solid #d4d4d8 !important; padding: 14px 18px !important; break-inside: avoid; }
   .poster .qr { background: #ffffff !important; border: 3px solid #0a0d12 !important; }
 }
-
-/* ---------- development sandbox (mounted by app/layout.tsx, invisible unless /api/dev/state answers) */
-.dev-sandbox {
-  position: fixed; right: 16px; bottom: 16px; z-index: 90;
-  display: flex; flex-direction: column; align-items: flex-end; gap: 10px;
-  max-width: calc(100vw - 24px);
-}
-.dev-sandbox-pill {
-  background: var(--ink); color: #ffffff;
-  border: 0; border-radius: 999px; min-height: 44px; padding: 10px 16px;
-  font-family: var(--font-dm), var(--font-bangla), system-ui, sans-serif;
-  font-size: 0.875rem; font-weight: 600; line-height: 1.2;
-  box-shadow: 0 10px 24px rgba(10, 13, 18, 0.22);
-  cursor: pointer;
-  transition: background-color 0.18s ease, transform 0.18s var(--ease-out);
-}
-.dev-sandbox-pill:hover { background: var(--dark-2); transform: translateY(-1px); }
-.dev-sandbox-pill:focus-visible { outline: 2px solid var(--crimson); outline-offset: 3px; }
-
-.dev-sandbox-panel {
-  width: min(368px, calc(100vw - 24px));
-  max-height: min(78vh, 640px);
-  overflow-y: auto;
-  background: var(--stone);
-  color: var(--ink);
-  border-radius: 24px;
-  box-shadow: 0 16px 40px rgba(10, 13, 18, 0.16);
-  padding: 18px 18px 0;
-}
-.dev-sandbox-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
-.dev-sandbox-title {
-  display: block;
-  font-family: var(--font-sora), var(--font-bangla), system-ui, sans-serif;
-  font-size: 1.0625rem; font-weight: 700; letter-spacing: -0.015em;
-}
-.dev-sandbox-meta { display: block; font-size: 0.75rem; color: var(--muted); margin-top: 2px; }
-.dev-sandbox-close {
-  background: #ffffff; color: var(--ink);
-  border: 0; border-radius: 999px; min-height: 40px; padding: 8px 14px;
-  font-family: var(--font-dm), var(--font-bangla), system-ui, sans-serif;
-  font-size: 0.8125rem; font-weight: 600; cursor: pointer;
-  transition: background-color 0.16s ease, color 0.16s ease;
-}
-.dev-sandbox-close:hover { background: var(--ink); color: #ffffff; }
-
-.dev-sandbox-label { font-size: 0.75rem; font-weight: 700; color: var(--ink-2); margin: 16px 0 8px; }
-.dev-sandbox-list { display: flex; flex-direction: column; gap: 8px; }
-.dev-sandbox-action {
-  display: flex; flex-direction: column; gap: 2px; text-align: left;
-  background: #ffffff; color: var(--ink);
-  border: 0; border-radius: 14px; padding: 11px 14px; min-height: 46px;
-  font-family: var(--font-dm), var(--font-bangla), system-ui, sans-serif; cursor: pointer;
-  transition: background-color 0.16s ease, color 0.16s ease;
-}
-.dev-sandbox-action:hover { background: var(--ink); color: #ffffff; }
-.dev-sandbox-action.on { background: var(--ink); color: #ffffff; }
-.dev-sandbox-action:disabled { opacity: 0.5; cursor: not-allowed; }
-.dev-sandbox-action-label { font-size: 0.875rem; font-weight: 700; }
-.dev-sandbox-sub { font-size: 0.75rem; color: var(--muted); }
-.dev-sandbox-action:hover .dev-sandbox-sub,
-.dev-sandbox-action.on .dev-sandbox-sub { color: var(--dark-muted); }
-
-.dev-sandbox-row { display: flex; flex-wrap: wrap; gap: 8px; }
-.dev-sandbox-chip {
-  background: #ffffff; color: var(--ink);
-  border: 0; border-radius: 999px; min-height: 40px; padding: 9px 14px;
-  font-family: var(--font-dm), var(--font-bangla), system-ui, sans-serif;
-  font-size: 0.8125rem; font-weight: 600; cursor: pointer;
-  transition: background-color 0.16s ease, color 0.16s ease;
-}
-.dev-sandbox-chip:hover:not(:disabled) { background: var(--ink); color: #ffffff; }
-.dev-sandbox-chip:disabled { opacity: 0.45; cursor: not-allowed; }
-.dev-sandbox-chip:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
-
-.dev-sandbox-note { font-size: 0.8125rem; font-weight: 600; color: var(--emerald); margin-top: 12px; }
-.dev-sandbox-error { font-size: 0.8125rem; font-weight: 600; color: var(--crimson); margin-top: 12px; }
-
-.dev-sandbox-mission {
-  display: flex; flex-direction: column; gap: 6px;
-  margin: 16px -18px 0;
-  padding: 16px 18px 20px;
-  background: var(--ink); color: #ffffff;
-  border-radius: 0 0 24px 24px;
-}
-.dev-sandbox-mission-title {
-  font-family: var(--font-sora), var(--font-bangla), system-ui, sans-serif;
-  font-size: 0.9375rem; font-weight: 700; line-height: 1.3;
-}
-.dev-sandbox-mission-line { font-size: 0.75rem; color: var(--dark-muted); line-height: 1.45; }
-.dev-sandbox-codes { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
-.dev-sandbox-codes > span {
-  background: rgba(255, 255, 255, 0.15); color: #ffffff;
-  border-radius: 999px; padding: 7px 11px;
-  font-size: 0.75rem; font-weight: 600;
-}
-.dev-sandbox-link {
-  display: inline-flex; align-items: center; min-height: 44px;
-  color: #ffffff; font-size: 0.8125rem; font-weight: 600; text-decoration: none;
-}
-.dev-sandbox-link:hover { color: var(--dark-muted); }
-.dev-sandbox-link:focus-visible { outline: 2px solid #ffffff; outline-offset: 2px; }

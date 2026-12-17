@@ -98,3 +98,37 @@ export async function disablePush(): Promise<PushResult> {
     };
   }
 }
+
+/** One sentence a user can act on, in their own language, for every outcome of the push toggle. */
+export function pushNote(r: PushResult, tx: (en: string, bn: string) => string): string {
+  switch (r.code) {
+    case "ok":
+      return tx("Browser notifications are on for this browser.", "এই ব্রাউজারে নোটিফিকেশন চালু হয়েছে।");
+    case "off":
+      return tx("Browser notifications are off for this browser.", "এই ব্রাউজারে নোটিফিকেশন বন্ধ হয়েছে।");
+    case "insecure":
+      return tx("Notifications need a secure (https) address.", "নোটিফিকেশনের জন্য নিরাপদ (https) ঠিকানা দরকার।");
+    case "unsupported":
+      return tx(
+        "This browser cannot show notifications. Use the Android app or Telegram.",
+        "এই ব্রাউজারে নোটিফিকেশন দেখানো যায় না। অ্যান্ড্রয়েড অ্যাপ বা টেলিগ্রাম ব্যবহার করুন।",
+      );
+    case "denied":
+      return tx(
+        "Notifications are blocked. Allow notifications in the browser's site settings.",
+        "নোটিফিকেশন বন্ধ আছে। ব্রাউজারের সাইট সেটিংসে নোটিফিকেশনের অনুমতি দিন।",
+      );
+    case "unconfigured":
+      return tx(
+        "Browser notifications are not set up on this server.",
+        "এই সার্ভারে ব্রাউজার নোটিফিকেশন চালু করা হয়নি।",
+      );
+    case "off_failed":
+      return tx("Could not turn browser notifications off.", "ব্রাউজার নোটিফিকেশন বন্ধ করা যায়নি।");
+    default:
+      return tx(
+        `This browser would not subscribe${r.detail ? `: ${r.detail}` : "."}`,
+        `এই ব্রাউজার সাবস্ক্রাইব করেনি${r.detail ? `: ${r.detail}` : "।"}`,
+      );
+  }
+}

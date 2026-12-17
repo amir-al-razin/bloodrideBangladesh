@@ -64,46 +64,61 @@ export async function postForm<T>(path: string, form: FormData): Promise<T> {
 }
 
 // Same shape in both languages; only the month is spoken. A caller that has the React language
-// passes it in, which is now the normal path: reading storage here guessed wrong whenever the two
-// keys disagreed (`bloodride_lang` = en, legacy `br_lang` = bn) and a page painted in English
-// printed Bangla months. The storage read stays only as a fallback for a caller that has no lang.
+// passes it in; the storage read stays only as a fallback for a caller that has no lang.
 type DateLang = "en" | "bn";
 
 function storedLang(): DateLang {
   try {
-    // Same precedence as LanguageProvider: the current key decides, the legacy key is a fallback.
-    const stored = window.localStorage.getItem("bloodride_lang") ?? window.localStorage.getItem("br_lang");
+    const stored = window.localStorage.getItem("bloodride_lang");
     return stored === "bn" ? "bn" : "en";
   } catch {
     return "en";
   }
 }
 
-const MONTHS_BN = ["জানু", "ফেব্রু", "মার্চ", "এপ্রিল", "মে", "জুন", "জুলাই", "আগস্ট", "সেপ্টে", "অক্টো", "নভে", "ডিসে"];
+export const MONTHS_BN = ["জানু", "ফেব্রু", "মার্চ", "এপ্রিল", "মে", "জুন", "জুলাই", "আগস্ট", "সেপ্টে", "অক্টো", "নভে", "ডিসে"];
 
-export type WhenOptions = { withYear?: boolean };
+export type WhenOptions = { withYear?: boolean; dateOnly?: boolean };
 
 /**
- * "17 Dec, 07:38". In Bangla the month speaks Bangla. `withYear` is for anything that can outlive
- * the current year: an invite that expires in 2027 must not read as "expired 29 minutes ago".
+ * "17 Dec, 07:38" (or "17 Dec" / "17 Dec 2026" when `dateOnly: true`). In Bangla the month speaks
+ * Bangla. `withYear` is for anything that can outlive the current year or is read years later.
  */
 export function when(iso: string | null | undefined, lang?: DateLang, opts: WhenOptions = {}): string {
   if (!iso) return "";
-  const d = new Date(iso.replace(" ", "T"));
-  if (isNaN(d.getTime())) return String(iso);
-  const time = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  const raw = String(iso);
+  const d = new Date(opts.dateOnly && raw.length <= 10 ? `${raw}T00:00:00` : raw.replace(" ", "T"));
+  if (isNaN(d.getTime())) return raw;
   const chosen = lang ?? (typeof window !== "undefined" ? storedLang() : "en");
   if (chosen === "bn") {
     const year = opts.withYear ? ` ${d.getFullYear()}` : "";
-    return `${d.getDate()} ${MONTHS_BN[d.getMonth()]}${year}, ${time}`;
+    const datePart = `${d.getDate()} ${MONTHS_BN[d.getMonth()]}${year}`;
+    if (opts.dateOnly) return datePart;
+    const time = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+    return `${datePart}, ${time}`;
   }
   return d.toLocaleString("en-GB", {
     day: "numeric",
     month: "short",
     ...(opts.withYear ? { year: "numeric" } : {}),
-    hour: "2-digit",
-    minute: "2-digit",
+    ...(opts.dateOnly ? {} : { hour: "2-digit", minute: "2-digit" }),
   });
+}
+
+/** "07:38" from an ISO timestamp. */
+export function formatClockTime(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const d = new Date(String(iso).replace(" ", "T"));
+  if (isNaN(d.getTime())) return String(iso);
+  return d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+}
+
+/** "MM:SS" countdown for rest locks and verification timers. */
+export function formatCountdown(totalSeconds: number): string {
+  const s = Math.max(0, Math.floor(totalSeconds));
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  return `${String(m).padStart(2, "0")}:${String(rem).padStart(2, "0")}`;
 }
 
 export const GROUPS = ["A+", "A-", "B+", "B-", "O+", "O-", "AB+", "AB-"] as const;
@@ -255,11 +270,6 @@ export async function getMe(): Promise<Me | null> {
     }, 0);
   });
   return mePromise;
-}
-
-/** Sign out or impersonate: forget the shared answer so the next page asks the server. */
-export function forgetMe(): void {
-  mePromise = null;
 }
 
 export function daysUntil(isoDate: string | null | undefined): number {

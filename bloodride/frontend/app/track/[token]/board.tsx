@@ -3,11 +3,13 @@
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
+  formatClockTime,
   get,
   post,
   when,
   type TrackBoardData,
 } from "@/lib/api";
+import { copyToClipboard } from "@/lib/clipboard";
 import { componentLabelLang, enumLabel, requestModeLabelLang, useLang, errorText } from "@/lib/i18n";
 import LoadingCards from "@/components/loading";
 import Thread from "./thread";
@@ -211,24 +213,11 @@ export default function Board() {
   const searchOver = data.slip_status === "verified" && data.accepted === 0 && data.rounds >= data.max_rounds && !data.fulfilled_from_stock_at;
 
   async function copyLink() {
-    const href = window.location.href;
-    try {
-      await navigator.clipboard.writeText(href);
+    const ok = await copyToClipboard(window.location.href);
+    if (ok) {
       setCopied(true);
-    } catch {
-      try {
-        const area = document.createElement("textarea");
-        area.value = href;
-        area.style.position = "fixed";
-        area.style.opacity = "0";
-        document.body.appendChild(area);
-        area.select();
-        document.execCommand("copy");
-        document.body.removeChild(area);
-        setCopied(true);
-      } catch {
-        setPayMsg({ text: tx("Copy failed. Copy the address bar link.", "কপি করা যায়নি। অ্যাড্রেস বার থেকে লিংক কপি করুন।"), warn: true });
-      }
+    } else {
+      setPayMsg({ text: tx("Copy failed. Copy the address bar link.", "কপি করা যায়নি। অ্যাড্রেস বার থেকে লিংক কপি করুন।"), warn: true });
     }
   }
 
@@ -498,8 +487,8 @@ export default function Board() {
                     <p className="small" style={{ marginTop: 4 }}>
                       {withRider.rider_lat
                         ? tx(
-                            `Your rider was seen at ${new Date(String(withRider.rider_seen_at)).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}.`,
-                            `আপনার রাইডারকে ${new Date(String(withRider.rider_seen_at)).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}-এ দেখা গেছে।`,
+                            `Your rider was seen at ${formatClockTime(withRider.rider_seen_at)}.`,
+                            `আপনার রাইডারকে ${formatClockTime(withRider.rider_seen_at)}-এ দেখা গেছে।`,
                           )
                         : tx(
                             "Your rider is on the way. The dot appears when their phone reports a position.",
