@@ -1,6 +1,7 @@
 package bd.bloodride.app
 
 import android.Manifest
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -9,23 +10,27 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import bd.bloodride.app.data.Api
 import bd.bloodride.app.data.LocationReporter
+import bd.bloodride.app.data.PushTokenManager
+import bd.bloodride.app.ui.BloodRideTheme
+import bd.bloodride.app.ui.Crimson
+import bd.bloodride.app.ui.DmSans
 import bd.bloodride.app.ui.DonorApp
 import bd.bloodride.app.ui.ErrorLine
-import bd.bloodride.app.ui.Grey
-import bd.bloodride.app.ui.Red
+import bd.bloodride.app.ui.Muted
+import bd.bloodride.app.ui.Obsidian
+import bd.bloodride.app.ui.Paper
 import bd.bloodride.app.ui.RiderApp
+import bd.bloodride.app.ui.Sora
 import bd.bloodride.app.ui.Onboarding
 import bd.bloodride.app.ui.SignIn
 import kotlin.concurrent.thread
@@ -38,6 +43,20 @@ import kotlin.concurrent.thread
 class MainActivity : ComponentActivity() {
 
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    /** A grant that arrives after the first fix attempt is still a fix: restart the reporter. */
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 4711 && grantResults.isNotEmpty() &&
+            grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+            if (Api.appRole == "rider") LocationReporter.start(this)
+            else LocationReporter.startForDonor(this)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -79,9 +98,21 @@ class MainActivity : ComponentActivity() {
         val openAt = startAt
 
         setContent {
-            MaterialTheme {
-                Surface(color = Color(0xFFF4F4F5), modifier = Modifier.fillMaxSize()) {
-                    Root(role = Api.appRole, startAt = openAt, onSignedOut = { })
+            // The one language choice, read before the first frame and written through the pill.
+            // Everything below it (theme, type, every screen) reads this and cannot disagree.
+            val context = androidx.compose.ui.platform.LocalContext.current
+            var lang by remember { mutableStateOf(bd.bloodride.app.ui.LangPrefs.read(context)) }
+            BloodRideTheme(lang = lang) {
+                CompositionLocalProvider(
+                    bd.bloodride.app.ui.LocalAppLang provides lang,
+                    bd.bloodride.app.ui.LocalSetAppLang provides { next ->
+                        lang = next
+                        bd.bloodride.app.ui.LangPrefs.write(context, next)
+                    }
+                ) {
+                    Surface(color = Paper, modifier = Modifier.fillMaxSize()) {
+                        Root(role = Api.appRole, startAt = openAt, onSignedOut = { })
+                    }
                 }
             }
         }
@@ -91,6 +122,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun Root(role: String, startAt: String?, onSignedOut: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val lang = bd.bloodride.app.ui.LocalAppLang.current
     val prefs = remember { context.getSharedPreferences("bloodride", android.content.Context.MODE_PRIVATE) }
     var onboarded by remember { mutableStateOf(prefs.getBoolean("onboarded_$role", false)) }
     var state by remember { mutableStateOf("checking") }
@@ -110,31 +142,67 @@ private fun Root(role: String, startAt: String?, onSignedOut: () -> Unit) {
             try {
                 state = if (Api.me() == null) "signed-out" else "signed-in"
             } catch (e: Exception) {
-                error = e.message
+                error = bd.bloodride.app.ui.authErrorText(e, lang)
                 state = "signed-out"
             }
         }
     }
 
+    // Bug 3: with a Firebase config present, this is where the phone becomes reachable while the
+    // app is closed. With no config it does nothing and the foreground poll carries on.
+    LaunchedEffect(state) {
+        if (state == "signed-in") PushTokenManager.register(context)
+    }
+
     when (state) {
         "checking" -> Column(
-            Modifier.fillMaxSize().background(Color.White),
+            Modifier.fillMaxSize().background(Paper).windowInsetsPadding(WindowInsets.safeDrawing),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text("BloodRide", color = Red, fontSize = 26.sp, fontWeight = FontWeight.Black)
-            Spacer(Modifier.height(8.dp))
-            Text("one moment", color = Grey, fontSize = 13.sp)
-            Spacer(Modifier.height(8.dp))
+            Box(
+                Modifier.size(44.dp).background(Crimson, androidx.compose.foundation.shape.RoundedCornerShape(13.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("B", color = Paper, fontFamily = Sora, fontWeight = FontWeight.Bold, fontSize = 22.sp)
+            }
+            Spacer(Modifier.height(14.dp))
+            Text(
+                "BloodRide", color = Obsidian, fontFamily = Sora,
+                fontSize = 24.sp, fontWeight = FontWeight.Bold
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                bd.bloodride.app.ui.loc(bd.bloodride.app.ui.K.Wait),
+                color = Muted, fontFamily = bd.bloodride.app.ui.LocalBodyFamily.current,
+                fontSize = 13.sp
+            )
+            Spacer(Modifier.height(12.dp))
             ErrorLine(error)
         }
 
         "signed-out" -> SignIn(role = role, onSignedIn = { state = "signed-in" })
 
         else -> if (role == "rider") {
-            RiderApp(startAt = startAt, onSignedOut = { Api.signOut(); state = "signed-out"; onSignedOut() })
+            RiderApp(startAt = startAt, onSignedOut = {
+                signOut(context) { state = "signed-out"; onSignedOut() }
+            })
         } else {
-            DonorApp(startAt = startAt, onSignedOut = { Api.signOut(); state = "signed-out"; onSignedOut() })
+            DonorApp(startAt = startAt, onSignedOut = {
+                signOut(context) { state = "signed-out"; onSignedOut() }
+            })
         }
+    }
+}
+
+/**
+ * Signing out touches the network twice (deactivate the push token, then end the session), in that
+ * order, and neither may run on the main thread. The session cookie is still valid for the DELETE.
+ */
+private fun signOut(context: android.content.Context, onDone: () -> Unit) {
+    thread {
+        PushTokenManager.clear(context)
+        Api.signOut()
+        onDone()
     }
 }

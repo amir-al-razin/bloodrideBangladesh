@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Release policy: no cleartext HTTP, ever. A donor's record, a session cookie and a fare have no
+     business travelling in the open. Debug builds override this file (src/debug/res/xml) so the
+     emulator and a laptop reachable over wifi keep working. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

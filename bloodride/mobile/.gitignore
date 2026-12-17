@@ -6,3 +6,6 @@ local.properties
 *.apk
 *.iml
 .idea/
+
+# Firebase keys: never committed. Drop app/google-services.json here to switch push on.
+app/google-services.json

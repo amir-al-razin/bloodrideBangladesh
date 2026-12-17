@@ -1,7 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Pure Tonal Sora: a crisp white canvas from the first frame, with dark status bar icons so
+         the white bar is never a black notch on a white app. -->
     <style name="Theme.BloodRide" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:statusBarColor">#FFFFFF</item>
         <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowBackground">#FFFFFF</item>
+        <item name="android:navigationBarColor">#FFFFFF</item>
+        <item name="android:colorAccent">#BE123C</item>
     </style>
 </resources>
