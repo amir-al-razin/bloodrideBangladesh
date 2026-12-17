@@ -21,6 +21,7 @@ import time
 from pathlib import Path
 
 import httpx
+from fastapi import HTTPException
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding
 
@@ -147,9 +148,19 @@ async def register_token(user_id: int, token: str, platform: str, app_flavor: st
                       auth         = coalesce(EXCLUDED.auth, device_push_token.auth),
                       is_active    = true,
                       last_seen_at = now()
+                WHERE device_push_token.user_id = EXCLUDED.user_id
+                   OR device_push_token.is_active = false
                RETURNING token_id, user_id, platform, token, app_flavor, is_active, last_seen_at""",
             (user_id, platform, token.strip(), app_flavor, p256dh, auth))
         row = await cur.fetchone()
+        if row is None:
+            raise HTTPException(
+                409,
+                {
+                    "error": "token_owned",
+                    "message": "This device token is already registered to another account",
+                },
+            )
         await _cap_tokens(conn, user_id)
     return _json(row)
 
