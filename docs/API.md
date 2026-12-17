@@ -99,6 +99,7 @@ pages need no account and use a private tracking link instead.
 | `GET` `/api/ops/contacts` | The numbers to ring when a blood bank is late or a rider is stuck. |
 | `POST` `/api/ops/contacts` | Add an on-call phone number to the ops desk list. |
 | `DELETE` `/api/ops/contacts/{contact_id}` | Remove an on-call phone number from the ops desk list. |
+| `POST` `/api/ops/escalation-tick` | Run the escalation worker now. Same idempotent tick as the 60-second loop, for an operator |
 | `GET` `/api/ops/funds` | Campus blood club charity funds and recent ledger entries. |
 | `POST` `/api/ops/funds/{fund_id}/contribute` | Record a contribution into a campus blood club charity fund. |
 | `GET` `/api/ops/live` | Every mission in flight, across all hospitals, with hospital and live rider coordinates. |
@@ -148,10 +149,21 @@ pages need no account and use a private tracking link instead.
 
 | Route | What it does |
 |---|---|
+| `POST` `/api/dev/escalation-tick` | Run the 60-second worker now, for a demo that cannot wait. Same lock and same database |
+| `POST` `/api/dev/fast-forward-rest` | Wind the 20-minute rest back, on the column the BR030 check actually reads. |
+| `POST` `/api/dev/impersonate` | Sign in as somebody real, or sign out. One browser, every role, no password typing. |
+| `GET` `/api/dev/sample-slip` | The UMCH requisition slip photo, for one click on /request in development. |
+| `GET` `/api/dev/state` | Who is signed in, which database is wired, and the one-click personas it contains. |
+| `POST` `/api/dev/teleport-rider` | Put the rider's phone where the geofence needs it, through the real location procedure. |
+| `POST` `/api/dev/test-webpush` | Send one notification to the signed-in persona (or to any browser-registered donor). This |
 | `POST` `/api/devices/push-token` | Register or refresh this device. Upsert on the token, so a reinstall is one row. |
 | `GET` `/api/devices/push-token` | List Registered |
 | `DELETE` `/api/devices/push-token` | Sign-out: stop sending to this device. The token is accepted in the query string or body. |
 | `GET` `/api/health` | Health |
 | `GET` `/api/health/questions` | The questionnaire itself. The questions live in a table, so a blood bank's form can be |
 | `POST` `/api/payments/webhook` | Unified payment confirmation webhook used by sandbox checkout and live SSLCommerz/bKash IPN. |
-| `GET` `/api/push/public-key` | Push Public Key |
+| `GET` `/api/push/public-key` | Kept for clients built before the endpoint was renamed. |
+| `GET` `/api/push/status` | How many browsers this account currently has alerts switched on for. |
+| `POST` `/api/push/subscribe` | Store this browser's subscription. The endpoint is the unique token. |
+| `DELETE` `/api/push/subscribe` | Turn browser alerts off. The endpoint is accepted in the query string or the body. |
+| `GET` `/api/push/vapid-public-key` | What pushManager.subscribe needs. No session required: the key is public by design. |
