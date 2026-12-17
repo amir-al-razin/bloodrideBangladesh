@@ -13,7 +13,7 @@ Stack: PostgreSQL + PostGIS (database), FastAPI (Python API), Next.js (website).
 ./run.sh --keep     # keep last run's data
 ```
 
-**Windows** (needs PostgreSQL 18 with PostGIS, Python 3.12+, Node 20+; see "Windows setup" below):
+**Windows** (needs PostgreSQL 16 with PostGIS 3.4, Python 3.12+, Node 20+; see "Windows setup" below):
 
 ```powershell
 .\run.cmd           # or: .\run.cmd -Keep
@@ -148,6 +148,6 @@ On Windows, use `backend\.venv\Scripts\python` instead of `backend/.venv/bin/pyt
 
 ## Windows setup (once)
 
-1. **PostGIS:** install it on PostgreSQL 18 with Stack Builder (Spatial Extensions → PostGIS 3.7). If asked, don't overwrite PostgreSQL's own DLLs.
+1. **PostGIS:** install it on PostgreSQL 16 with Stack Builder (Spatial Extensions -> PostGIS 3.4). If asked, don't overwrite PostgreSQL's own DLLs.
 2. **Database:** `.\scripts\db.ps1 init` creates a small server in the project folder on port 5433.
 3. `run.cmd` does the rest on its first run: the Python environment, `backend\.env`, and npm packages.
