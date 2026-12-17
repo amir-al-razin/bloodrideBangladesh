@@ -7,10 +7,11 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from . import config, db, events, notify, push, ratelimit, search, slip_check, sms
+from . import config, db, escalation, events, notify, push, ratelimit, search, slip_check, sms
 from .config import CORS_ORIGINS
 from .routes import (admin, alerts, auth, dev_sandbox, devices, donors, leader, ops, requests,
                      rider, staff, track)
+from .routes.push import router as push_router
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
 log = logging.getLogger("bloodride.main")
@@ -32,10 +33,20 @@ async def lifespan(app: FastAPI):
     if problems:
         raise RuntimeError("refusing to start in production: " + "; ".join(problems))
     await db.pool.open(wait=True)
-    tasks = [asyncio.create_task(notify.telegram_poller()), asyncio.create_task(search.loop())]
+    # One background worker owns widening, expiry, stall alerts and abandoned rider claims. The
+    # escalation tick takes a PostgreSQL advisory lock, so two Uvicorn workers still run it once.
+    # With ESCALATION_ENABLED=false the old 30-second search loop is kept for an operator who needs
+    # the previous behaviour; never both, or a round would be sent twice.
+    worker = escalation.loop() if config.ESCALATION_ENABLED else search.loop()
+    tasks = [asyncio.create_task(notify.telegram_poller()), asyncio.create_task(worker)]
     yield
     for t in tasks:
         t.cancel()
+    # Cancel cleanly and do not let a wedged task hold shutdown past uvicorn's graceful window.
+    try:
+        await asyncio.wait_for(asyncio.gather(*tasks, return_exceptions=True), timeout=5)
+    except asyncio.TimeoutError:
+        log.warning("a background task did not stop within 5 seconds")
     await events.broadcaster.stop()
     await db.pool.close()
 
@@ -70,6 +81,7 @@ async def security_headers_middleware(request: Request, call_next):
 
 for r in (auth, requests, track, alerts, donors, rider, staff, admin, ops, leader, devices):
     app.include_router(r.router)
+app.include_router(push_router)
 
 # The dev sandbox is a local testing surface, never part of a deployment: it exists only when this
 # process is not production, and each of its routes checks again on every call (routes/dev_sandbox).

@@ -61,6 +61,72 @@ async def _send_sandbox(phone: str, text: str, purpose: str) -> dict:
     return {"sent": True, "provider": "sandbox"}
 
 
+# ---------------------------------------------------------------- donor alert SMS
+# The one SMS a donor gets besides an OTP: a single segment naming the group, the hospital and a
+# link that opens the alert page. It goes to the donor's own phone and is never returned by any
+# endpoint. In sandbox mode the text is kept in sms_outbox so a test and the dev drawer can inspect
+# the deep link; a verification code is deliberately never written there.
+def alert_text(blood_group: str, hospital: str, request_id: int) -> str:
+    """One GSM segment (160 characters), the deep link last so it stays tappable."""
+    tail = f". Tap: {config.PUBLIC_BASE_URL}/alert/{request_id}"
+    head = f"BloodRide: {blood_group} needed at "
+    room = 160 - len(head) - len(tail)
+    name = (hospital or "the hospital").strip()
+    if len(name) > max(4, room):
+        name = name[:max(4, room) - 1].rstrip() + "\u2026"
+    return f"{head}{name}{tail}"
+
+
+async def _record_outbox(phone: str, text: str, request_id: int, round_no: int) -> None:
+    async with db.tx() as conn:
+        await conn.execute(
+            """INSERT INTO sms_outbox (phone_masked, body, purpose, request_id, round_no)
+               VALUES (%s, %s, 'donor_alert', %s, %s)""",
+            (mask_phone(phone), text, request_id, round_no))
+
+
+async def send_alert(phone: str, text: str, request_id: int, round_no: int) -> dict:
+    """Deliver one donor alert, or record it when there is no live carrier. Never raises."""
+    name = provider()
+    try:
+        if name == "ssl_wireless" and config.SSLWIRELESS_API_TOKEN and config.SSLWIRELESS_SID:
+            return await _send_ssl_wireless(phone, text, "donor_alert")
+        if name == "bulksmsbd" and config.BULKSMSBD_API_KEY:
+            return await _send_bulksmsbd(phone, text, "donor_alert")
+    except httpx.HTTPError as exc:
+        log.warning("[sms:%s] %s network error: %s", name, mask_phone(phone), exc)
+        return {"sent": False, "provider": name, "error": "sms_provider_unreachable"}
+    result = await _send_sandbox(phone, text, "donor_alert")
+    await _record_outbox(phone, text, request_id, round_no)
+    return result
+
+
+async def alert_round(request_id: int, round_no: int) -> int:
+    """SMS the donors alerted in exactly this round. A repeat tick inserts no new donor_alert rows,
+    so the same donor is never texted twice for the same round. Returns how many were sent."""
+    try:
+        async with db.pool.connection() as conn:
+            cur = await conn.execute(
+                """SELECT u.phone, r.blood_group, h.name AS hospital
+                     FROM donor_alert a
+                     JOIN app_user u ON u.user_id = a.donor_id
+                     JOIN blood_request r USING (request_id)
+                     JOIN hospital h USING (hospital_id)
+                    WHERE a.request_id = %s AND a.round_no = %s
+                    ORDER BY a.donor_id""",
+                (request_id, round_no))
+            rows = await cur.fetchall()
+        sent = 0
+        for row in rows:
+            text = alert_text(row["blood_group"], row["hospital"], request_id)
+            result = await send_alert(row["phone"], text, request_id, round_no)
+            sent += bool(result.get("sent"))
+        return sent
+    except Exception as exc:                      # an SMS never breaks a request
+        log.warning("[sms] request %s round %s failed: %s", request_id, round_no, exc)
+        return 0
+
+
 async def _send_ssl_wireless(phone: str, text: str, purpose: str) -> dict:
     payload = {
         "api_token": config.SSLWIRELESS_API_TOKEN,

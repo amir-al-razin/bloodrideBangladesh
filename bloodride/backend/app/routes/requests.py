@@ -6,17 +6,19 @@ after a staff member approves it (routes/staff.py), then search.py widens the se
 """
 import asyncio
 import hashlib
+import logging
 
 import psycopg
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 
-from .. import db, notify, push, slip_check
+from .. import db, notify, push, slip_check, sms
 from ..config import ALERT_BATCH, ALERT_RADII_KM, ALERT_RADIUS_KM, MAX_SLIP_BYTES, UPLOAD_DIR
 from .auth import clean_phone
 
 router = APIRouter(prefix="/api")
+logger = logging.getLogger("bloodride.requests")
 DHAKA = timezone(timedelta(hours=6))                       # Bangladesh has no daylight saving
 GROUPS = {"A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"}
 COMPONENTS = {"whole_blood", "rcc", "ffp", "cryo", "plt_conc", "plt_apheresis", "prp"}
@@ -104,24 +106,55 @@ async def start_circle_round(request_id: int) -> dict:
                 return {"circle": "unverified", "alerted": 0}
             raise
     if alerted:
-        background(notify.alert_round(request_id, 0))
-        push.schedule(push.donor_alert(request_id, 0))     # FCM/Web Push, never blocks the request
+        background(fanout_round(request_id, 0))
     return {"circle": "alerted", "alerted": alerted}
 
 
-async def start_alert_round(request_id: int) -> dict:
-    """Send the next alert round, each one wider (ALERT_RADII_KM). Used on approval and by search.py."""
-    async with db.tx() as conn:
-        cur = await conn.execute("SELECT search_round FROM blood_request WHERE request_id = %s", (request_id,))
-        done = (await cur.fetchone())["search_round"]
-        radius = ALERT_RADII_KM[min(done, len(ALERT_RADII_KM) - 1)]
-        cur = await conn.execute("CALL send_alert_wave(%s::int, %s::numeric, %s::int)",
-                                 (request_id, radius, ALERT_BATCH))
-        res = await cur.fetchone()
-    if res["p_alerted"]:
-        background(notify.alert_round(request_id, res["p_round"]))
-        push.schedule(push.donor_alert(request_id, res["p_round"]))
+async def send_round_on(conn, request_id: int) -> dict:
+    """One widening round inside the caller's transaction. Used by approval and by the escalation
+    worker, which must hold its advisory lock across the whole tick instead of opening a second
+    connection. Returns the round, the radius and how many donors were newly alerted."""
+    cur = await conn.execute("SELECT search_round FROM blood_request WHERE request_id = %s", (request_id,))
+    done = (await cur.fetchone())["search_round"]
+    radius = ALERT_RADII_KM[min(done, len(ALERT_RADII_KM) - 1)]
+    cur = await conn.execute("CALL send_alert_wave(%s::int, %s::numeric, %s::int)",
+                             (request_id, radius, ALERT_BATCH))
+    res = await cur.fetchone()
     return {"round": res["p_round"], "alerted": res["p_alerted"], "radius_km": radius}
+
+
+async def fanout_round(request_id: int, round_no: int) -> None:
+    """Tell the newly alerted donors through every channel: Telegram/web push channels, FCM and
+    PWA Web Push, and one SMS with the alert deep link. Runs after the database has committed and
+    never raises: a carrier outage cannot undo an alert."""
+    try:
+        await notify.alert_round(request_id, round_no)
+    except Exception as exc:                       # noqa: BLE001
+        logger.warning("request %s round %s: channel fan-out failed: %s", request_id, round_no, exc)
+    try:
+        await push.donor_alert(request_id, round_no)
+        await sms.alert_round(request_id, round_no)
+    except Exception as exc:                       # noqa: BLE001
+        logger.warning("request %s round %s: push/sms fan-out failed: %s", request_id, round_no, exc)
+
+
+async def drain_background() -> None:
+    """Wait for the round fan-out. Tests call this; a request path never does."""
+    for task in list(_sending):
+        try:
+            await task
+        except Exception:                          # noqa: BLE001 - already logged
+            pass
+
+
+async def start_alert_round(request_id: int) -> dict:
+    """Send the next alert round, each one wider (ALERT_RADII_KM). Used on approval and by the
+    escalation worker."""
+    async with db.tx() as conn:
+        res = await send_round_on(conn, request_id)
+    if res["alerted"]:
+        background(fanout_round(request_id, res["round"]))
+    return res
 
 
 def background(coro) -> None:

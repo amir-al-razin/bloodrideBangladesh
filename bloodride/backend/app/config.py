@@ -27,6 +27,9 @@ IS_PRODUCTION = ENVIRONMENT == "production"
 
 DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://postgres@localhost:5433/bloodride")
 FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:3000").rstrip("/")
+# The address a donor's phone can open from an SMS. Same host as the site unless a deployment says
+# otherwise (an SMS can carry a different public address than the one the web app renders on).
+PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", FRONTEND_URL).rstrip("/")
 CORS_ORIGINS = [o.strip().rstrip("/") for o in os.getenv("CORS_ORIGINS", FRONTEND_URL).split(",") if o.strip()]
 
 # Behind Caddy (or any reverse proxy) the client address is in X-Forwarded-For. Trusting that header
@@ -44,6 +47,17 @@ ALERT_RADII_KM = [float(r) for r in os.getenv("ALERT_RADII_KM", "5,10,20,35").sp
 ALERT_RADIUS_KM = ALERT_RADII_KM[0]
 ALERT_BATCH = int(os.getenv("ALERT_BATCH", "10"))
 WAVE_MINUTES = float(os.getenv("WAVE_MINUTES", "5"))
+
+# ---------------------------------------------------------------- escalation worker
+# One idempotent tick every ESCALATION_INTERVAL_SECONDS. The widening threshold is separate from
+# WAVE_MINUTES because the background worker is the only thing that widens once it is enabled.
+ESCALATION_ENABLED = _flag("ESCALATION_ENABLED", True)
+ESCALATION_INTERVAL_SECONDS = int(os.getenv("ESCALATION_INTERVAL_SECONDS", "60"))
+ESCALATION_WIDEN_MINUTES = int(os.getenv("ESCALATION_WIDEN_MINUTES", "8"))
+ESCALATION_STALL_MINUTES = int(os.getenv("ESCALATION_STALL_MINUTES", "20"))
+# A rider who claimed the trip and never confirmed the pickup, with no fresh GPS fix, loses it.
+RIDER_PICKUP_TIMEOUT_MINUTES = int(os.getenv("RIDER_PICKUP_TIMEOUT_MINUTES", "25"))
+RIDER_GPS_STALE_MINUTES = int(os.getenv("RIDER_GPS_STALE_MINUTES", "15"))
 
 # minutes the hospital has to approve or reject before the BloodRide team is alerted
 APPROVAL_MINUTES = {
@@ -64,9 +78,12 @@ if _COOKIE_SECURE_ENV is None or not _COOKIE_SECURE_ENV.strip():
 else:
     COOKIE_SECURE = _COOKIE_SECURE_ENV.strip().lower() in ("1", "true", "yes", "on")
 
-# web push (VAPID keys are generated on first run if missing)
+# web push (VAPID keys are generated on first run if missing). A deployment can supply the pair
+# from its secret store instead; the public key is what pushManager.subscribe needs.
 VAPID_DIR = Path(os.getenv("VAPID_DIR", BASE_DIR / ".vapid"))
 VAPID_SUBJECT = os.getenv("VAPID_SUBJECT", "mailto:alerts@bloodride.invalid")
+VAPID_PUBLIC_KEY = os.getenv("VAPID_PUBLIC_KEY", "").strip()
+VAPID_PRIVATE_KEY = os.getenv("VAPID_PRIVATE_KEY", "").strip()
 
 # Telegram (optional; leave empty to skip)
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")

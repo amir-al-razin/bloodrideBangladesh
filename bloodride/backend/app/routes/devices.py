@@ -15,7 +15,7 @@ from ..auth import any_user
 
 router = APIRouter(prefix="/api/devices")
 
-Platform = Literal["android", "ios", "web"]
+Platform = Literal["android", "ios", "web", "webpush"]
 AppFlavor = Literal["donor", "rider", "staff", "ops"]
 
 
@@ -23,12 +23,19 @@ class DeviceToken(BaseModel):
     token: str = Field(min_length=8, max_length=4096)
     platform: Platform = "android"
     app_flavor: AppFlavor = "donor"
+    p256dh: str | None = Field(default=None, max_length=512)
+    auth: str | None = Field(default=None, max_length=512)
 
 
 @router.post("/push-token", status_code=201)
 async def register(body: DeviceToken, user: dict = Depends(any_user)):
-    """Register or refresh this device. Upsert on the token, so a reinstall is one row."""
-    row = await push.register_token(user["user_id"], body.token, body.platform, body.app_flavor)
+    """Register or refresh this device. Upsert on the token, so a reinstall is one row.
+    A browser sends platform=webpush with the endpoint as the token and its two keys."""
+    if body.platform == "webpush" and not (body.p256dh and body.auth):
+        raise HTTPException(422, {"error": "missing_push_keys",
+                                  "message": "A webpush token needs p256dh and auth keys"})
+    row = await push.register_token(user["user_id"], body.token, body.platform, body.app_flavor,
+                                    body.p256dh, body.auth)
     return {"registered": True, **row}
 
 

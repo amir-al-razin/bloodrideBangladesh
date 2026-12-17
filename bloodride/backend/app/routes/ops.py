@@ -9,7 +9,7 @@ import json
 import psycopg
 from fastapi import APIRouter, Depends, HTTPException
 
-from .. import db
+from .. import db, escalation
 from ..auth import admin_user
 from .auth import clean_phone
 from .requests import COMPONENTS, GROUPS, start_alert_round, start_circle_round
@@ -19,6 +19,13 @@ router = APIRouter(prefix="/api/ops")
 
 def _json(data):
     return json.loads(json.dumps(data, default=str))
+
+
+@router.post("/escalation-tick")
+async def escalation_tick(user: dict = Depends(admin_user)):
+    """Run the escalation worker now. Same idempotent tick as the 60-second loop, for an operator
+    who does not want to wait. Returns what it changed; a concurrent worker makes it a no-op."""
+    return await escalation.run_escalation_tick()
 
 
 @router.get("/attention")

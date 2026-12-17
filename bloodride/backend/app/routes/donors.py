@@ -100,7 +100,9 @@ async def donor_profile(donor_id: int):
                       hv.verdict AS health_verdict, hv.wait_until AS can_donate_from,
                       (SELECT count(*) FROM referral WHERE inviter_id = d.user_id) AS invites_joined,
                       EXISTS (SELECT 1 FROM notification_channel n WHERE n.user_id = d.user_id
-                              AND n.channel_type = 'web_push' AND n.is_active) AS web_push,
+                              AND n.channel_type = 'web_push' AND n.is_active)
+                      OR EXISTS (SELECT 1 FROM device_push_token t WHERE t.user_id = d.user_id
+                              AND t.platform = 'webpush' AND t.is_active) AS web_push,
                       EXISTS (SELECT 1 FROM notification_channel n WHERE n.user_id = d.user_id
                               AND n.channel_type = 'telegram' AND n.is_active) AS telegram
                  FROM donor d

@@ -32,6 +32,26 @@ _bg: set[asyncio.Task] = set()
 _FCM_SCOPE = "https://www.googleapis.com/auth/firebase.messaging"
 _access_cache: dict[str, tuple[str, float]] = {}
 
+# The sandbox provider sends nothing external, so every would-be delivery is recorded here for the
+# dev drawer and for tests. Bounded: a long demo must not grow memory without a limit.
+_SANDBOX_MAX = 50
+_sandbox_outbox: list[dict] = []
+
+
+def sandbox_outbox(limit: int = 10) -> list[dict]:
+    return list(_sandbox_outbox[-limit:])
+
+
+def reset_sandbox_outbox() -> None:
+    """Tests start from an empty outbox, the same way conftest clears the rate limiter."""
+    _sandbox_outbox.clear()
+
+
+def _record_sandbox(entry: dict) -> None:
+    _sandbox_outbox.append(entry)
+    if len(_sandbox_outbox) > _SANDBOX_MAX:
+        del _sandbox_outbox[:_SANDBOX_MAX // 2]
+
 
 def provider() -> str:
     return "fcm" if config.PUSH_PROVIDER == "fcm" else "sandbox"
@@ -49,25 +69,38 @@ def schedule(coro) -> None:
     task.add_done_callback(_bg.discard)
 
 
+async def drain() -> None:
+    """Wait for scheduled pushes. Only a test needs this; a request never blocks on a push."""
+    for task in list(_bg):
+        try:
+            await task
+        except Exception:                      # noqa: BLE001 - a failed push is already logged
+            pass
+
+
 def _json(data):
     return json.loads(json.dumps(data, default=str))
 
 
 # ---------------------------------------------------------------- token registry
-async def register_token(user_id: int, token: str, platform: str, app_flavor: str = "donor") -> dict:
-    """Upsert one device token. The same token re-registered (an app restart) just refreshes it."""
+async def register_token(user_id: int, token: str, platform: str, app_flavor: str = "donor",
+                         p256dh: str | None = None, auth: str | None = None) -> dict:
+    """Upsert one device token. The same token re-registered (an app restart) just refreshes it.
+    For platform='webpush' the token is the W3C push endpoint and p256dh/auth are its keys."""
     async with db.tx() as conn:
         cur = await conn.execute(
-            """INSERT INTO device_push_token (user_id, platform, token, app_flavor)
-               VALUES (%s, %s, %s, %s)
+            """INSERT INTO device_push_token (user_id, platform, token, app_flavor, p256dh, auth)
+               VALUES (%s, %s, %s, %s, %s, %s)
                ON CONFLICT (token) DO UPDATE
                   SET user_id      = EXCLUDED.user_id,
                       platform     = EXCLUDED.platform,
                       app_flavor   = EXCLUDED.app_flavor,
+                      p256dh       = coalesce(EXCLUDED.p256dh, device_push_token.p256dh),
+                      auth         = coalesce(EXCLUDED.auth, device_push_token.auth),
                       is_active    = true,
                       last_seen_at = now()
                RETURNING token_id, user_id, platform, token, app_flavor, is_active, last_seen_at""",
-            (user_id, platform, token.strip(), app_flavor))
+            (user_id, platform, token.strip(), app_flavor, p256dh, auth))
         row = await cur.fetchone()
     return _json(row)
 
@@ -95,7 +128,7 @@ async def list_tokens(user_id: int) -> list[dict]:
 async def tokens_for_user(user_id: int, flavors: tuple[str, ...] | None = None) -> list[dict]:
     async with db.pool.connection() as conn:
         cur = await conn.execute(
-            """SELECT token, platform FROM device_push_token
+            """SELECT token, platform, p256dh, auth FROM device_push_token
                 WHERE user_id = %s AND is_active
                   AND (%s::text[] IS NULL OR app_flavor = ANY(%s::text[]))""",
             (user_id, list(flavors) if flavors else None, list(flavors) if flavors else None))
@@ -190,25 +223,47 @@ async def _fcm_send(token: str, title: str, body: str, data: dict | None = None)
     return True
 
 
+# ---------------------------------------------------------------- Web Push (RFC 8291)
+def _subscription(device: dict) -> dict:
+    return {"endpoint": device["token"],
+            "keys": {"p256dh": device.get("p256dh") or "", "auth": device.get("auth") or ""}}
+
+
+async def _webpush_send(device: dict, title: str, body: str, url: str,
+                        data: dict | None = None) -> bool:
+    """pywebpush does the encryption and the VAPID signature. It is blocking, so it runs in a
+    thread: a slow push service must not hold the event loop."""
+    from . import notify
+    payload = {"title": title, "body": body, "url": url, "data": data or {}}
+    return await asyncio.to_thread(notify._send_push, _subscription(device), payload)
+
+
 # ---------------------------------------------------------------- delivery
 async def send_to_user(user_id: int, title: str, body: str, url: str,
                        flavors: tuple[str, ...] | None = None,
                        data: dict | None = None) -> dict:
-    """Push one message to every active device of one person. Returns counts, never raises."""
+    """Push one message to every active device of one person. Returns counts, never raises.
+    Android uses FCM; a browser PWA uses Web Push on the same row set, so one call covers both."""
+    devices = await tokens_for_user(user_id, flavors)
     if provider() == "sandbox":
-        devices = await tokens_for_user(user_id, flavors)
+        for device in devices:
+            _record_sandbox({"user_id": user_id, "platform": device["platform"], "url": url,
+                             "title": title, "body": body, "data": data or {}})
         log.info("[push:sandbox] user=%s devices=%s url=%s title=%r body=%r",
                  user_id, len(devices), url, title, body)
         return {"provider": "sandbox", "devices": len(devices), "sent": 0}
 
-    devices = await tokens_for_user(user_id, flavors)
     payload = {"url": url, **(data or {})}
     sent = 0
     for device in devices:
-        if await _fcm_send(device["token"], title, body, payload):
+        if device["platform"] == "webpush":
+            ok = await _webpush_send(device, title, body, url, payload)
+        else:
+            ok = await _fcm_send(device["token"], title, body, payload)
+        if ok:
             sent += 1
-    log.info("[push:fcm] user=%s devices=%s sent=%s", user_id, len(devices), sent)
-    return {"provider": "fcm", "devices": len(devices), "sent": sent}
+    log.info("[push] user=%s devices=%s sent=%s", user_id, len(devices), sent)
+    return {"provider": provider(), "devices": len(devices), "sent": sent}
 
 
 async def donor_alert(request_id: int, round_no: int) -> dict:
@@ -230,7 +285,7 @@ async def donor_alert(request_id: int, round_no: int) -> dict:
                 row["donor_id"],
                 title,
                 f"{row['blood_group']} needed ({row['urgency']}) at {row['hospital']}. Can you donate?",
-                f"{config.FRONTEND_URL}/alert/{request_id}",
+                f"{config.PUBLIC_BASE_URL}/alert/{request_id}",
                 flavors=("donor",),
                 data={"request_id": request_id, "type": "donor_alert"},
             )

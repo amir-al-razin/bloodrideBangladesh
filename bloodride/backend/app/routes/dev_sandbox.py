@@ -27,10 +27,11 @@ from typing import Literal
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Response
 from pydantic import BaseModel
 
-from .. import config, db, events
+from .. import config, db, escalation, events, push
 from ..auth import current_user
 from ..config import SESSION_COOKIE
 from .auth import _set_session_cookie          # the same cookie the password login sets
+from .requests import drain_background
 
 REPO_ROOT = Path(__file__).resolve().parents[4]     # backend/app/routes -> repository root
 
@@ -321,6 +322,10 @@ async def state(br_session: str | None = Cookie(None)):
                              "active": bool(me and me["user_id"] == leader["user_id"])})
 
         trip = await _trip_of(conn, active["request_id"]) if active else None
+        cur = await conn.execute(
+            """SELECT outbox_id, phone_masked, body, purpose, request_id, round_no, created_at
+                 FROM sms_outbox ORDER BY outbox_id DESC LIMIT 5""")
+        sms_outbox = await cur.fetchall()
 
     mission = None
     if active:
@@ -340,7 +345,48 @@ async def state(br_session: str | None = Cookie(None)):
                   "db_mode": "pilot" if donors <= PILOT_DONOR_MAX else "demo",
                   "donor_count": donors,
                   "personas": personas,
-                  "active_mission": mission})
+                  "active_mission": mission,
+                  "sms_outbox": sms_outbox,
+                  "push_outbox": push.sandbox_outbox(5)})
+
+
+# ---------------------------------------------------------------- escalation worker
+@router.post("/escalation-tick")
+async def escalation_tick():
+    """Run the 60-second worker now, for a demo that cannot wait. Same lock and same database
+    rules as the loop, so clicking twice in a row changes nothing the second time. The fan-out is
+    drained before answering: a demo needs the SMS and the push it just caused, not next tick's."""
+    counts = await escalation.run_escalation_tick()
+    await drain_background()
+    return counts
+
+
+class TestPushBody(BaseModel):
+    user_id: int | None = None
+
+
+@router.post("/test-webpush")
+async def test_webpush(body: TestPushBody | None = None, br_session: str | None = Cookie(None)):
+    """Send one notification to the signed-in persona (or to any browser-registered donor). This
+    registers no subscription; the donor page does that. It proves delivery in sandbox or FCM."""
+    user_id = (body.user_id if body else None)
+    if user_id is None:
+        me = await current_user(br_session)
+        if me:
+            user_id = me["user_id"]
+    if user_id is None:
+        async with db.pool.connection() as conn:
+            cur = await conn.execute(
+                """SELECT user_id FROM device_push_token
+                    WHERE is_active ORDER BY last_seen_at DESC LIMIT 1""")
+            row = await cur.fetchone()
+            user_id = row["user_id"] if row else None
+    if user_id is None:
+        raise HTTPException(404, {"error": "no_device", "message": "No browser has registered for alerts yet"})
+    result = await push.send_to_user(
+        user_id, "BloodRide test alert", "If you can see this, browser alerts are working.",
+        "/donor", flavors=("donor",), data={"type": "test_webpush"})
+    return {"sent": True, "user_id": user_id, **result}
 
 
 # ---------------------------------------------------------------- one-click sign in

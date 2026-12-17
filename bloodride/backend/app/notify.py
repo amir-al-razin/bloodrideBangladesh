@@ -16,27 +16,47 @@ from pywebpush import WebPushException, webpush
 
 from . import db
 from .config import (FRONTEND_URL, LINK_SECRET, TELEGRAM_BOT_TOKEN, TELEGRAM_BOT_USERNAME,
-                     VAPID_DIR, VAPID_SUBJECT)
+                     VAPID_DIR, VAPID_PRIVATE_KEY, VAPID_PUBLIC_KEY, VAPID_SUBJECT)
 
 log = logging.getLogger("bloodride.notify")
 
 # ---------------------------------------------------------------- web push keys
+# A deployment can supply the VAPID pair from its secret store (VAPID_PUBLIC_KEY /
+# VAPID_PRIVATE_KEY). Otherwise a pair is generated once and kept in VAPID_DIR, so a laptop demo
+# has working pushManager.subscribe with no configuration. The public key is the 65-byte
+# uncompressed P-256 point, base64url without padding, which is exactly what the browser expects.
 VAPID_DIR.mkdir(parents=True, exist_ok=True)
 _PRIVATE = VAPID_DIR / "private_key.pem"
-if not _PRIVATE.exists():
+if VAPID_PRIVATE_KEY:
+    _vapid = Vapid.from_pem(VAPID_PRIVATE_KEY.encode())
+    _vapid_key = _vapid
+elif not _PRIVATE.exists():
     _v = Vapid()
     _v.generate_keys()
     _v.save_key(str(_PRIVATE))
-_vapid = Vapid.from_file(str(_PRIVATE))
+    _vapid = _v
+    _vapid_key = str(_PRIVATE)
+else:
+    _vapid = Vapid.from_file(str(_PRIVATE))
+    _vapid_key = str(_PRIVATE)
 _raw_public = _vapid.public_key.public_bytes(serialization.Encoding.X962,
                                              serialization.PublicFormat.UncompressedPoint)
-VAPID_PUBLIC_KEY = base64.urlsafe_b64encode(_raw_public).rstrip(b"=").decode()
+_derived_public = base64.urlsafe_b64encode(_raw_public).rstrip(b"=").decode()
+# The browser subscribes with the public key, and the private key signs the push. Advertising a
+# public key whose private half this process does not hold would make every push fail, so a lone
+# VAPID_PUBLIC_KEY is ignored and the key that pairs with the signing key is advertised instead.
+VAPID_PUBLIC_KEY = VAPID_PUBLIC_KEY if (VAPID_PRIVATE_KEY and VAPID_PUBLIC_KEY) else _derived_public
+
+
+def vapid_public_key() -> str:
+    """The key the PWA subscribes with, read at call time so a test can replace it."""
+    return VAPID_PUBLIC_KEY
 
 
 def _send_push(subscription: dict, payload: dict) -> bool:
     try:
         webpush(subscription_info=subscription, data=json.dumps(payload),
-                vapid_private_key=str(_PRIVATE), vapid_claims={"sub": VAPID_SUBJECT}, ttl=3600)
+                vapid_private_key=_vapid_key, vapid_claims={"sub": VAPID_SUBJECT}, ttl=3600)
         return True
     except WebPushException as exc:
         log.warning("web push failed: %s", exc)
@@ -165,6 +185,37 @@ async def staff_new_request(request_id: int) -> int:
                    "url": f"{FRONTEND_URL}/staff"}
         sent += await asyncio.to_thread(_send_push, json.loads(row["address"]), payload)
     log.info("[staff] request %s waiting for approval, %s staff notified", request_id, sent)
+    return sent
+
+
+async def stall_notice(request_id: int) -> int:
+    """A searching request has waited past the stall threshold with nobody reserved. Ops is told
+    once: the caller has already set blood_request.stall_notified_at, so a 60-second worker cannot
+    repeat this. Telegram is the human channel; the log line is the audit trail."""
+    async with db.pool.connection() as conn:
+        cur = await conn.execute(
+            """SELECT r.blood_group, r.bags_needed, r.urgency, r.search_round, h.name AS hospital,
+                      a.address
+                 FROM blood_request r
+                 JOIN hospital h USING (hospital_id)
+                 LEFT JOIN app_user u ON u.account_type = 'admin'
+                 LEFT JOIN notification_channel a ON a.user_id = u.user_id
+                      AND a.channel_type = 'telegram' AND a.is_active
+                WHERE r.request_id = %s""", (request_id,))
+        rows = await cur.fetchall()
+    first = rows[0] if rows else None
+    text = (f"BloodRide stall: {first['blood_group']} x{first['bags_needed']} at "
+            f"{first['hospital']} is still searching after round {first['search_round']} "
+            f"with no donor reserved. Request {request_id}." if first else
+            f"BloodRide stall: request {request_id} is searching with no donor reserved.")
+    log.warning("[stall] request %s: %s", request_id, text)
+    if not TELEGRAM_BOT_TOKEN:
+        return 0
+    sent = 0
+    async with httpx.AsyncClient(timeout=10) as client:
+        for row in rows:
+            if row["address"]:
+                sent += await _tg_send(client, row["address"], text)
     return sent
 
 
