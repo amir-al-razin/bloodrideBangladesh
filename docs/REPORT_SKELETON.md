@@ -10,10 +10,10 @@
 - **Scope:** Hospital-approved requests, verified trust circles (communities), masked contact, privacy-preserving health gating, two-way escorted rides, blood bank counter handover, and ops oversight.
 
 ## 2. System Architecture & Tech Stack
-- **Database:** PostgreSQL 16/18 + PostGIS (`bloodride/db/schema.sql`, `triggers.sql`, `routines.sql`, `views.sql`, `roles.sql`, and numbered migrations `0001`-`0007`).
-- **Backend:** FastAPI + `psycopg 3` (`bloodride/backend/app/`), async PostgreSQL `LISTEN/NOTIFY` -> Server-Sent Events (SSE) for real-time tracking.
-- **Frontend:** Next.js App Router (`bloodride/frontend/app/`), installable PWA for donors, dedicated consoles for families (`/request`, `/track`), hospital staff (`/staff`), riders (`/rider`), circle leaders (`/leader`), and ops (`/ops`).
-- **Mobile:** Native Android Kotlin + Jetpack Compose (`bloodride/mobile/`), building both Donor and Rider apps from one codebase.
+- **Database:** PostgreSQL 16 + PostGIS 3.4 (`postgis/postgis:16-3.4`; `bloodride/db/schema.sql`, `triggers.sql`, `routines.sql`, `views.sql`, `roles.sql`, and numbered migrations `0001`-`0018`).
+- **Backend:** FastAPI + `psycopg 3` (`bloodride/backend/app/`), async PostgreSQL `LISTEN/NOTIFY` -> Server-Sent Events (SSE), 60-second advisory-locked escalation worker (`app/escalation.py`), Tesseract 5.5.0 OCR slip check, VAPID Web Push, and FCM.
+- **Frontend:** Next.js 16 App Router (`bloodride/frontend/app/`), MapLibre GL + OpenFreeMap (with Esri fallback), bilingual `বাংলা / EN`, installable PWA for donors, dedicated consoles for families (`/request`, `/track`), hospital staff (`/staff`), riders (`/rider`), circle leaders (`/leader`), ops (`/ops`), and BloodRide admin (`/admin`).
+- **Mobile & Deploy:** Native Android Kotlin + Jetpack Compose (`bloodride/mobile/`), building both Donor and Rider apps from one codebase; single-origin Caddy 2 + Docker Compose production stack (`bloodride/Caddyfile`, `bloodride/docker-compose.prod.yml`).
 
 ## 3. Database Design & Schema
 - **ER Diagram:** See `course/DBMS/Team15_ERD.pdf` and `course/DBMS/er_v2_full.png`.
@@ -27,6 +27,7 @@
   - `unlock_return`: enforces 20-minute post-donation rest before return ride (`BR030`).
   - `payout_entry` append-only trigger: refuses `UPDATE` and `DELETE`.
   - `clear_arrival_code_on_close` (`0004`): clears single-use counter arrival codes on mission close.
+  - `0008`-`0018` invariants: fresh donor location (`0008`), automated slip check metadata (`0011`), pickup consent (`0012`), UMCH stock (`0014`), trust/payouts/deferrals (`0015`), pilot hardening (`0016`), web push & escalation state (`0017`), and production audit fixes (`0018`).
 
 ## 4. Security & Privilege Separation (RBAC + RLS)
 - Four database roles defined in `bloodride/db/roles.sql`: `bloodride_donor`, `bloodride_rider`, `bloodride_staff`, `bloodride_ops`.
@@ -52,6 +53,6 @@
 - **Slice 7 (Ops Desk & Reports):** `docs/evidence/slice7-ops-desk.png`
 
 ## 7. Testing, Verification & Engineering Decisions
-- **Automated Test Suite:** `bash bloodride/scripts/test.sh` rebuilds a clean `bloodride_test` database from `db/build.sh` + migrations and runs 90 pytest tests (concurrency race locks, RLS, health gate, rest timer, backup promotion, expiry, counter sweep).
-- **Contract & Migration Checks:** `scripts/contract_check.sh` and `scripts/check_migrations.py`.
+- **Automated Test Suite:** `bash bloodride/scripts/test.sh` rebuilds a clean `bloodride_test` database from `db/build.sh` + migrations and runs the full `pytest` suite (concurrency race locks, RLS, health gate, rest timer, backup promotion, expiry, counter sweep, escalation, and audit fixes).
+- **Contract, Web & Migration Checks:** `scripts/contract_check.sh`, `scripts/web_check.sh`, `scripts/realtime_check.py`, `scripts/phase1_flow.sh`, and `scripts/check_migrations.py`.
 - **Key Architectural Decisions & Refusals:** Summarized from `docs/DECISIONS.md` (no phone reveal, no surge/bidding/ratings, no auto-approval, no disease storage).

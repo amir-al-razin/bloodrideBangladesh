@@ -5,6 +5,9 @@ Generated from the running API by `bloodride/scripts/api_doc.py`. Do not edit by
 Every route lives under `/api` and answers JSON. Sign-in is a cookie (`br_session`); the family
 pages need no account and use a private tracking link instead.
 
+Routes in the **Development only** section are mounted by `app/main.py` only when `ENVIRONMENT`
+is not `production`, and answer 404 in a pilot or any other deployment.
+
 ## Family (no account)
 
 | Route | What it does |
@@ -27,6 +30,7 @@ pages need no account and use a private tracking link instead.
 | `GET` `/api/staff/queue` | Slips waiting for a decision at this hospital, oldest first and overdue on top. |
 | `GET` `/api/staff/recent` | Decisions from the last 48 hours, with how the search is going. |
 | `POST` `/api/staff/requests/{request_id}/approve` | Approve the slip. Round 0 goes to the family's circle, then the first distance round. |
+| `POST` `/api/staff/requests/{request_id}/cancel` | Cancel an open/searching/filled request for this hospital. |
 | `POST` `/api/staff/requests/{request_id}/fulfill-stock` | Fulfil a blood request directly from blood bank stock and optionally spawn a replacement search. |
 | `POST` `/api/staff/requests/{request_id}/reject` | Reject the slip. No donor is ever alerted for it. |
 | `GET` `/api/staff/requests/{request_id}/slip` | The slip photo itself, behind the staff session. |
@@ -69,6 +73,7 @@ pages need no account and use a private tracking link instead.
 | `GET` `/api/rider/me` | Me |
 | `POST` `/api/rider/me/location` | The phone reports its position while a trip is open. Off a trip, the call is refused, so a |
 | `POST` `/api/rider/me/on-duty` | Go On Duty |
+| `GET` `/api/rider/ops-contact` | The number a rider is told to ring ("contact BloodRide ops") - until now no screen had one |
 | `GET` `/api/rider/payouts` | Split-leg immutable payout entries (Leg 1 at arrival, Leg 2 at drop-off) for this rider. |
 | `GET` `/api/rider/trips` | My active trip, plus the missions waiting for a rider near me, sorted nearest donor first. |
 | `GET` `/api/rider/trips/{mission_id}` | After accepting: the pickup area, the donor's first name only, the fare, and the donor's |
@@ -91,6 +96,7 @@ pages need no account and use a private tracking link instead.
 | `POST` `/api/admin/staff` | Add Staff |
 | `POST` `/api/admin/staff/{user_id}/remove` | Remove Staff |
 | `GET` `/api/ops/attention` | Attention |
+| `POST` `/api/ops/attention/{kind}/{target_id}/ack` | Acknowledge/close an ops attention item with an audit note. |
 | `GET` `/api/ops/calls` | People who pressed 'call me'. This is the one place the two phone numbers sit together, |
 | `POST` `/api/ops/calls/{relay_id}/done` | Call Done |
 | `GET` `/api/ops/cohorts` | Thalassemia recurring transfusion cohorts and their paired staggered donors. |
@@ -105,10 +111,12 @@ pages need no account and use a private tracking link instead.
 | `GET` `/api/ops/live` | Every mission in flight, across all hospitals, with hospital and live rider coordinates. |
 | `POST` `/api/ops/missions/{mission_id}/car` | No rider took it in five minutes. The team books and pays for a car instead. |
 | `POST` `/api/ops/missions/{mission_id}/sponsor` | Cover a mission's rider fare from a campus charity fund. |
+| `POST` `/api/ops/missions/{mission_id}/unlock-code` | Clear a 5-attempt PIN lockout after ops has spoken with the donor and rider. |
 | `POST` `/api/ops/missions/{mission_id}/voucher` | Approve a CNG/car self-reimbursement voucher capped at round-trip quote_fare. |
 | `POST` `/api/ops/numbers/{user_id}/block` | Block |
 | `POST` `/api/ops/numbers/{user_id}/unblock` | A block from two reports can be wrong. The team can lift it, and the reports stay on record. |
 | `GET` `/api/ops/reports` | The five analytical queries. Each is a view, so the number can be read and argued with. |
+| `POST` `/api/ops/requests/{request_id}/sponsor-fare` | Sponsor a request's active mission fare from a charity fund when the family asked for fare help. |
 | `POST` `/api/ops/requests/{request_id}/verify` | Ops duty officer approves or rejects an overdue/escalated slip (records verifier_role = 'ops_duty'). |
 | `GET` `/api/ops/tele-recruit` | Unfilled searching requests needing human tele-recruitment, with nearby eligible donor phone numbers. |
 
@@ -119,6 +127,7 @@ pages need no account and use a private tracking link instead.
 | `GET` `/api/leader/circle` | Circle |
 | `GET` `/api/leader/circles` | The BloodRide team can look at any circle. A leader only ever sees their own. |
 | `POST` `/api/leader/invites` | Create a cryptographic BR-XXXXXXXX invite code for the leader's circle. |
+| `DELETE` `/api/leader/invites/{code}` | Revoke an invite code belonging to the leader's circle. |
 | `DELETE` `/api/leader/members/{user_id}` | Remove Member |
 
 ## Family tracking (private link)
@@ -132,6 +141,7 @@ pages need no account and use a private tracking link instead.
 | `POST` `/api/track/{token}/messages` | The family writes to the donor. Nothing here can reveal either side's number. |
 | `POST` `/api/track/{token}/pay` | Family initiates payment for a mission's rider fare (bKash / Card / Nagad / Campus Charity Fund). |
 | `POST` `/api/track/{token}/report` | The family reports the donor who took their request. Two independent families reporting the |
+| `POST` `/api/track/{token}/request-fare-help` | Family asks the BloodRide team / campus fund to help cover the rider fare. |
 
 ## Accounts
 
@@ -145,7 +155,11 @@ pages need no account and use a private tracking link instead.
 | `POST` `/api/auth/otp/verify` | Check a code. A verified login code opens the same 30-day session a password would. |
 | `POST` `/api/auth/signup` | Signup |
 
-## Everything else
+## Development only (404 in production)
+
+The demo tools. `app/main.py` mounts this router only when `ENVIRONMENT` is not
+`production`, so every one of these answers **404** in a pilot deployment. They exist so a
+demo can fast-forward a rest timer or impersonate a role without touching the database.
 
 | Route | What it does |
 |---|---|
@@ -159,9 +173,16 @@ pages need no account and use a private tracking link instead.
 | `POST` `/api/devices/push-token` | Register or refresh this device. Upsert on the token, so a reinstall is one row. |
 | `GET` `/api/devices/push-token` | List Registered |
 | `DELETE` `/api/devices/push-token` | Sign-out: stop sending to this device. The token is accepted in the query string or body. |
-| `GET` `/api/health` | Health |
+
+## Everything else
+
+| Route | What it does |
+|---|---|
+| `GET` `/api/health` | Backward compatible: ok, postgis, donors, ocr, telegram and the provider names stay. The new |
 | `GET` `/api/health/questions` | The questionnaire itself. The questions live in a table, so a blood bank's form can be |
+| `POST` `/api/payments/ipn` | Unified payment confirmation webhook used by sandbox checkout and live SSLCommerz/bKash IPN. |
 | `POST` `/api/payments/webhook` | Unified payment confirmation webhook used by sandbox checkout and live SSLCommerz/bKash IPN. |
+| `GET` `/api/public-config` | What a client needs before it has a session: the address an SMS link should open. |
 | `GET` `/api/push/public-key` | Kept for clients built before the endpoint was renamed. |
 | `GET` `/api/push/status` | How many browsers this account currently has alerts switched on for. |
 | `POST` `/api/push/subscribe` | Store this browser's subscription. The endpoint is the unique token. |

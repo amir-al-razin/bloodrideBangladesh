@@ -38,7 +38,7 @@ them home. **The donor's only job is to give blood.** Everything else is the sys
    into the thing it exists to replace.
 4. **No automatic approval of a slip.** A person at the blood bank checks it.
 
-`docs/DECISIONS.md` has 20 entries like this, each with the reason and what we refused. Read it.
+`docs/DECISIONS.md` records every decision like this, each with the reason and what we refused. Read it.
 
 ## Where the rules live
 

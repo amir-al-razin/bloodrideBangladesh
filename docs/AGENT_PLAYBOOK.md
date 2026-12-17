@@ -48,7 +48,7 @@ get past it. If you cannot fix it, say exactly what fails and stop.
 
 | Never | Because |
 |---|---|
-| Show, log, or return a donor's phone number anywhere | The promise. `docs/DECISIONS.md` entry 1. Contract check enforces it |
+| Show a donor's phone number to a family, or to a rider before accept / after pickup | The promise. `docs/DECISIONS.md`. Families use masked messaging; riders get a pickup-only call number (`en_route` before `pickup_at`). Contract check enforces both sides |
 | Store a health answer instead of a verdict | A leak becomes a disease disclosure. `health_verdict` has no column for it |
 | Put a business rule in Python or the page handler | A second page will bypass it. The rules live in SQL |
 | Edit a migration that has been applied | Five databases drift apart silently |

@@ -7,8 +7,8 @@ two of them until the sixth member is back in two days. **Nothing is paused whil
 ## The rules, in the order they will bite you
 
 1. **One branch, one pull request, one package.** No direct pushes to `main`. `main` is what we demo.
-2. **CI must be green.** 75 tests on a throwaway database, the website's types and build, both Android
-   flavours compiled, the migration shape, and the file ownership. Red means it does not go in.
+2. **CI must be green.** The full `pytest` suite on a throwaway database, the website's types, lint, and build, both Android
+   flavours compiled, the migration shape, the Compose/Caddy stack validation, and the file ownership. Red means it does not go in.
 3. **Five files or fewer per pull request.** Big diffs are where parallel work dies.
 4. **SQL goes in a new numbered migration.** `bloodride/db/migrations/NNNN_name.sql`. The six baseline
    files are frozen; editing one requires `Baseline change: <why>` in the pull request body.
@@ -42,9 +42,9 @@ Every day, before you start: `git pull && bash scripts/reset.sh`.
 | Command | What it proves |
 |---|---|
 | `bash scripts/preflight.sh 3 --full` | everything below, in one line you can paste |
-| `bash scripts/test.sh` | the 75 rules still hold (~3 s) |
-| `bash scripts/phase1_flow.sh` | the whole journey through the real API (20 checks) |
-| `bash scripts/web_check.sh` | all 13 pages render, no console errors |
+| `bash scripts/test.sh` | all `pytest` rules still hold (rebuilds a throwaway DB first) |
+| `bash scripts/phase1_flow.sh` | the whole journey through the real API (end-to-end flow) |
+| `bash scripts/web_check.sh` | all web routes render, no console errors, plus realtime SSE check |
 | `bash scripts/contract_check.sh` | the JSON each screen reads still has its keys |
 | `bash scripts/reset.sh` | rebuild the dev database and the demo state |
 | `bash scripts/demo_state.sh` | four requests stopped at four stages |

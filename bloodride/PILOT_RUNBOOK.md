@@ -104,7 +104,7 @@ If a step does nothing, check `/api/health` first (see below) and then the API l
 
 ```bash
 cp bloodride/.env.example bloodride/.env.prod
-# edit: POSTGRES_PASSWORD, SESSION_SECRET (32+ chars), SITE_ADDRESS, PUBLIC_URL
+# edit: POSTGRES_PASSWORD, SESSION_SECRET (32+ chars), LINK_SECRET, SITE_ADDRESS, PUBLIC_BASE_URL, COOKIE_SECURE
 bash bloodride/scripts/pilot_up.sh --docker
 ```
 
@@ -117,14 +117,11 @@ What this brings up (`bloodride/docker-compose.prod.yml`):
 | `web` | `bloodride/frontend/Dockerfile`: Node 20 Alpine multi-stage build, non-root, health check on `:3000` |
 | `proxy` | `caddy:2-alpine` with `bloodride/Caddyfile`: TLS, one origin, `flush_interval -1` on the two SSE streams, `request_body { max_size 6MB }` |
 
-`SITE_ADDRESS=:80` serves plain HTTP for a laptop or a bare IP. Set it to a real domain
-(`SITE_ADDRESS=bloodride.example.org`), point the DNS A record at the machine and open 80/443, and
-Caddy obtains and renews the certificate itself. Set `PUBLIC_URL` to the same https address and
-`COOKIE_SECURE=true` so the session cookie is Secure-only.
+`SITE_ADDRESS=:80` serves plain HTTP for a laptop or a bare IP; keep `COOKIE_SECURE=false` there (otherwise browsers silently drop `Secure` session cookies over HTTP and sign-in fails). Set it to a real domain (`SITE_ADDRESS=bloodride.example.org`), point the DNS A record at the machine and open 80/443, and Caddy obtains and renews the certificate itself. Set `PUBLIC_BASE_URL` to the same https address and `COOKIE_SECURE=true` so the session cookie is Secure-only.
 
 **The API refuses to start in production** (and says why in the log) when:
 
-- `SESSION_SECRET` is missing, shorter than 32 characters, or a known default;
+- `SESSION_SECRET` or `LINK_SECRET` is missing, shorter than 32 characters, or a known default;
 - `SMS_DEBUG_RETURN_OTP=true` (that would put a login code in an API response);
 - `DATABASE_URL` connects as `postgres` with no password.
 
@@ -272,7 +269,8 @@ five sign-ins, editing GPS coordinates by hand, and waiting twenty minutes for t
 
 ```bash
 # demo database: 3,042 donors, 4 hospitals, sample history
-bash start.sh
+# (note: `bash start.sh` alone prints status; pass `demo` to start the containers)
+bash start.sh demo
 
 # pilot database: 1 hospital (UMCH), 1 donor, 1 rider
 bash bloodride/scripts/seed_pilot.sh

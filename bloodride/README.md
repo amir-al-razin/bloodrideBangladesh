@@ -99,12 +99,12 @@ An admin calls the blood bank and approves it from `/staff`, since admins can ap
 ## Checks
 
 ```bash
-bash scripts/test.sh                             # 48 tests on a throwaway database
+bash scripts/test.sh                             # full pytest suite on a throwaway database
 bash scripts/phase1_flow.sh                      # the whole phase 1 flow through the running site
 bash scripts/explain.sh                          # index before/after, written to docs/evidence/
 bash scripts/demo_state.sh                       # four real requests stopped at four different stages
 bash scripts/test.sh                             # the way to run them: rebuilds a throwaway database first
-cd backend && .venv/bin/python -m pytest -q     # 37 tests: approval rules, overdue fallback, race, 90 days, sign-in…
+cd backend && .venv/bin/python -m pytest -q     # run pytest directly: approval rules, overdue fallback, race, 90 days, sign-in...
 bash scripts/api_flow.sh                         # the whole flow through the running site
 psql -h localhost -p 5433 -U postgres -d bloodride -f db/smoke_test.sql   # the flow in SQL, rolled back
 ```

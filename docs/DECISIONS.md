@@ -143,7 +143,7 @@ Six is still "a few alerts a week", and it survives a real day at a single hospi
 donor's to change, and the reason it is not higher is that a donor who is asked too often stops
 answering, which is the exact failure this whole project exists to prevent.
 
-## 2026-12-06 - CARTO Positron for the map, and an arrow instead of a dot
+## 2026-12-06 - CARTO Positron for the map, and an arrow instead of a dot *(basemap superseded 2026-12-17)*
 
 **Chosen:** CARTO Positron tiles (near-white, sparse labels, no coloured roads), a black pin with a white
 cross for the blood bank, and a bike arrow rotated to the direction of travel that glides between
@@ -179,8 +179,8 @@ depending on where you landed in the cycle.
 **Refused:** raising the poll frequency to fake it. That reads as one bug (battery) and one lie (a page that
 looks live but is only lucky).
 
-The check that measures this lives in `scripts/realtime_check.py` and is part of the release gate, because
-"it is real time" is a claim until it has a number. Its first version posted identical coordinates, the
+The check that measures this lives in `scripts/realtime_check.py` and is run by `scripts/web_check.sh` (part of
+`preflight.sh --full`), because "it is real time" is a claim until it has a number. Its first version posted identical coordinates, the
 trigger correctly did nothing, and the script reported a failure that was its own fault.
 
 ## 2026-12-06 - Ayman's branch was harvested, not merged
@@ -227,3 +227,11 @@ the branch is named there as the reference to read.
 **Refused:** Forcing a motorbike rider to type in-app chat messages while navigating Dhaka traffic, and exposing donor numbers to families or to riders before accepting a trip.
 
 **Why:** Texting while riding a bike is unsafe and impractical at pickup. Scoping the number to the assigned vetted rider for the pre-pickup window only solves real-world pickup at $0 while keeping families 100% masked (until masked VoIP/call-bridging replaces direct dial in Phase 2).
+
+## 2026-12-17 - OpenFreeMap replaces CARTO Positron (with Esri Leaflet fallback)
+
+**Chosen:** MapLibre GL on both web (`frontend/components/vector-map.tsx`) and Android (`mobile/.../MapView.kt`) loads `https://tiles.openfreemap.org/styles/positron`, with OpenStreetMap (ODbL) and OpenFreeMap attribution kept on the map. When WebGL or vector tiles are unavailable on web, `vector-map.tsx` falls back to Esri World Light Gray Canvas via Leaflet, retaining Esri attribution.
+
+**Refused:** Keeping CARTO Positron (which became API-key gated) or switching to paid Google Maps / Mapbox keys.
+
+**Why:** Same quiet, low-clutter basemap aesthetic across web and Android with zero API-key lock-in or billing, plus a resilient raster fallback when WebGL is disabled.

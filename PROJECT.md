@@ -1,6 +1,6 @@
 # BloodRide
 
-*Last updated 30 November 2026. This is the only plan. If anything else disagrees with it, this wins.*
+*Last updated 2026-12-17. This is the only plan. If anything else disagrees with it, this wins.*
 
 ## The promise
 
@@ -20,7 +20,7 @@ They sign up once (about 2 minutes), and nothing is ever asked twice.
 | Worry | Today | With BloodRide |
 |---|---|---|
 | **Is this request real?** | Fake requests, brokers reselling blood | Hospital staff approve every request before any donor hears about it. The alert says "Approved by Dhaka Medical blood bank" |
-| **Strangers calling** | Number posted in Facebook groups, calls at 2 am for months | The donor's number is **never** shown. Family and donor talk through masked calls and short messages in the app, which close after the donation |
+| **Strangers calling** | Number posted in Facebook groups, calls at 2 am for months | The donor's number is **never** shown to families. Family and donor talk through masked messages in the app, which close after the donation; an assigned, vetted rider gets a one-tap call number strictly between accept and pickup |
 | **Pressure** | Begging, guilt, insults after saying no | "Not this time" needs no reason and nobody sees it. Report and block in one tap |
 | **Too many alerts** | Requests every day in every group | A few alerts a week at most, never during the 90-day rest, never in quiet hours. One switch to pause |
 | **Getting there** | Traffic, fare, getting lost inside a huge hospital | A ride there and back, to the **exact counter** ("Building 2, 3rd floor, counter 5") |
@@ -170,10 +170,12 @@ Every line below works in a browser and is covered by a test or by `scripts/phas
 - The five reports, and index evidence in `docs/evidence/`
 - Donor page is installable from the browser, alerts open full screen
 - A native Android donor app and a native Android rider app, two installs from one codebase
-- 132 tests across 16 database migrations, and an end-to-end walk from request to certificate
+- Full `pytest` suite (`bash scripts/test.sh`) across numbered migrations (`0001`-`0018`), `contract_check.sh`, `web_check.sh`, `realtime_check.py`, and an end-to-end walk from request to certificate (`scripts/phase1_flow.sh`)
 - Phone OTP verification (sandbox, SSL Wireless, BulkSMSBD), password rotation, `429` rate limiting, security headers, and 5 MB upload validation
+- Pure Tonal Sora design system across web and Android, MapLibre GL vector maps (OpenFreeMap with Esri fallback), and bilingual `বাংলা / EN` UI parity
+- 60-second advisory-locked escalation worker (`app/escalation.py`), Web Push (VAPID + service worker), and Dev Sandbox (404 in production)
 - Minimal 1-hospital / 1-donor / 1-rider pilot mode (`seed_pilot.sh`, `pilot_up.sh`, `PILOT_RUNBOOK.md`)
-- Production Docker + Caddy TLS + Tesseract 5.5.0 stack (`scram-sha-256` Postgres, HTTPS-by-default Android release config)
+- Production Docker + Caddy single-origin TLS + Tesseract 5.5.0 stack (`docker-compose.prod.yml`, `Caddyfile`, `scram-sha-256` Postgres, HTTPS-by-default Android release config)
 
 ## Where things are
 
