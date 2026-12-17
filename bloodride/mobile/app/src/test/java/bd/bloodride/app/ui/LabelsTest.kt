@@ -255,15 +255,20 @@ class LabelsTest {
     fun theRiderNeverHoldsAVerificationCodeField() {
         // The rule is a file rule, not a runtime one: no screen in the rider app may read,
         // store or draw a donor code. The four digits exist only in the donor's own app.
-        val source = File("src/main/java/bd/bloodride/app/ui/RiderApp.kt")
-        assertTrue("RiderApp.kt not found from ${File(".").absolutePath}", source.exists())
-        val body = source.readText()
-        listOf("pickup_code", "arrival_code", "dropoff_code", "donor_code", "verification_code")
-            .forEach { forbidden ->
-                assertTrue("RiderApp.kt references $forbidden", !body.contains(forbidden))
-            }
-        // And it does keep the pad: the rider types only what the donor reads out loud.
-        assertTrue(body.contains("PinPad"))
+        val riderFiles = listOf(
+            File("src/main/java/bd/bloodride/app/ui/RiderApp.kt"),
+            File("src/main/java/bd/bloodride/app/ui/RiderTripScreen.kt")
+        )
+        riderFiles.forEach { source ->
+            assertTrue("${source.name} not found from ${File(".").absolutePath}", source.exists())
+            val body = source.readText()
+            listOf("pickup_code", "arrival_code", "dropoff_code", "donor_code", "verification_code")
+                .forEach { forbidden ->
+                    assertTrue("${source.name} references $forbidden", !body.contains(forbidden))
+                }
+        }
+        // And the trip screen keeps the pad: the rider types only what the donor reads out loud.
+        assertTrue(riderFiles[1].readText().contains("PinPad"))
     }
 
     @Test
@@ -354,8 +359,8 @@ class LabelsTest {
         assertTrue(!ageBn.contains("45") && !ageBn.contains("৪৫"))
         assertTrue(hasBengali(ageBn))
 
-        val feverEn = healthQuestionText("recent_fever", "fallback", AppLang.EN)
-        val feverBn = healthQuestionText("recent_fever", "fallback", AppLang.BN)
+        val feverEn = healthQuestionText("fever_2w", "fallback", AppLang.EN)
+        val feverBn = healthQuestionText("fever_2w", "fallback", AppLang.BN)
         assertTrue(feverEn.contains("14") && feverEn.contains("antibiotics"))
         assertTrue(hasBengali(feverBn))
     }

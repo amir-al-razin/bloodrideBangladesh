@@ -1402,7 +1402,7 @@ private val STRINGS: Map<K, CopyLine> = mapOf(
 // =====================================================================================
 // A health question in the donor's language. The questions live in the database and arrive in
 // English, so the same key always reads the same way here: 0018 deduplicated the questionnaire to
-// `too_young_or_light` (age under 18 or over 60) and `recent_fever` (fever, cold,
+// `too_young_or_light` (age under 18 or over 60) and `fever_2w` (fever, cold,
 // dengue, typhoid or antibiotics in the last 14 days). A key a later migration adds falls back to
 // the server's own sentence rather than to a gap.
 // =====================================================================================
@@ -1411,18 +1411,9 @@ private val HEALTH_QUESTIONS: Map<String, CopyLine> = mapOf(
         "Are you under 18 or over 60?" to
             "আপনার বয়স কি ১৮ বছরের কম বা ৬০ বছরের বেশি?"
         ),
-    "recent_fever" to (
-        "Fever, cold, dengue, typhoid, or antibiotics in the last 14 days?" to
-            "গত ১৪ দিনে জ্বর, ঠান্ডা, ডেঙ্গু, টাইফয়েড অথবা অ্যান্টিবায়োটিক?"
-        ),
-    // the old split keys, still answered by a server that has not run 0018 yet
     "fever_2w" to (
         "Fever, cold, dengue, typhoid, or antibiotics in the last 14 days?" to
             "গত ১৪ দিনে জ্বর, ঠান্ডা, ডেঙ্গু, টাইফয়েড অথবা অ্যান্টিবায়োটিক?"
-        ),
-    "recent_antibiotics_14d" to (
-        "Antibiotics in the last 14 days, or dengue or typhoid?" to
-            "গত ১৪ দিনে অ্যান্টিবায়োটিক নিয়েছেন, অথবা ডেঙ্গু বা টাইফয়েড হয়েছে?"
         ),
     "underweight_50kg" to ("Do you weigh under 50 kg now?" to "আপনার ওজন কি এখন ৫০ কেজির কম?"),
     "tattoo_6m" to (
@@ -1594,21 +1585,25 @@ fun errorText(code: String, status: Int, fallback: String?, lang: AppLang): Stri
     }
 }
 
+private fun fallbackErrorText(e: Throwable, lang: AppLang, offlineKey: K): String {
+    val raw = e.message.orEmpty()
+    val looksOffline = e is java.io.IOException && !raw.contains("HTTP")
+    return if (looksOffline || raw.isBlank()) {
+        text(lang, offlineKey)
+    } else if (lang == AppLang.BN) {
+        text(lang, K.ErrChanged)
+    } else {
+        raw
+    }
+}
+
 /**
  * An auth failure in the person's language. The server sends a named error; the app turns it into
  * a sentence a donor can act on instead of "invalid_otp".
  */
 fun authErrorText(e: Throwable, lang: AppLang): String {
     if (e is Api.Failure) return errorText(e.code, e.status, e.message, lang)
-    val raw = e.message.orEmpty()
-    val looksOffline = e is java.io.IOException && !raw.contains("HTTP")
-    return if (looksOffline || raw.isBlank()) {
-        text(lang, K.ErrNetwork)
-    } else if (lang == AppLang.BN) {
-        text(lang, K.ErrChanged)
-    } else {
-        raw
-    }
+    return fallbackErrorText(e, lang, K.ErrNetwork)
 }
 
 /**
@@ -1626,15 +1621,7 @@ fun riderError(e: Throwable, lang: AppLang): String {
         if (named != null) return text(lang, named)
         return errorText(e.code, e.status, e.message, lang)
     }
-    val raw = e.message.orEmpty()
-    val looksOffline = e is java.io.IOException && !raw.contains("HTTP")
-    return if (looksOffline || raw.isBlank()) {
-        text(lang, K.ErrCannotReach)
-    } else if (lang == AppLang.BN) {
-        text(lang, K.ErrChanged)
-    } else {
-        raw
-    }
+    return fallbackErrorText(e, lang, K.ErrCannotReach)
 }
 
 /** The account panel's failures, including "this deployment has not switched it on yet". */

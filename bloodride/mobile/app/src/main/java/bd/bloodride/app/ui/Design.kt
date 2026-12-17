@@ -1382,38 +1382,33 @@ fun Centered(loading: Boolean = false, text: String) {
     }
 }
 
+/** The readiness / pre-trip ticks a donor or rider makes about themselves. Nothing is stored. */
+@Composable
+fun CheckRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Checkbox(
+            checked = checked,
+            onCheckedChange = onChange,
+            colors = CheckboxDefaults.colors(
+                checkedColor = Crimson,
+                uncheckedColor = Muted,
+                checkmarkColor = Paper
+            )
+        )
+        Text(
+            label,
+            fontFamily = LocalBodyFamily.current,
+            fontSize = 14.sp,
+            lineHeight = 20.sp,
+            color = Obsidian,
+            modifier = Modifier.padding(end = 8.dp)
+        )
+    }
+}
+
 // -------------------------------------------------------------------------------------
-// Labels and time. Pure functions so they can be tested without a device.
+// Time helpers. Pure functions so they can be tested without a device.
 // -------------------------------------------------------------------------------------
-
-/** Blood component, in the words the blood bank uses (schema check: 0014). */
-fun componentLabel(value: String?): String = when (value?.lowercase()) {
-    null, "", "null", "whole_blood" -> "Whole Blood"
-    "rcc", "packed_rbc" -> "RCC"
-    "ffp" -> "FFP"
-    "cryo" -> "Cryo"
-    "plt_conc" -> "Plt.Conc"
-    "plt_apheresis", "platelet_apheresis" -> "Platelet Apheresis"
-    "prp" -> "PRP"
-    else -> value.replace('_', ' ').replaceFirstChar { it.uppercase() }
-}
-
-/** How the request came to exist (schema check: 0014). */
-fun requestModeLabel(value: String?): String = when (value?.lowercase()) {
-    null, "", "null", "voluntary" -> "Voluntary"
-    "stock_swap" -> "Hospital Stock Swap"
-    "replacement" -> "Replacement"
-    "exchange" -> "Exchange"
-    else -> value.replace('_', ' ').replaceFirstChar { it.uppercase() }
-}
-
-fun urgencyLabel(value: String?): String = when (value?.lowercase()) {
-    "emergency" -> "Emergency"
-    "urgent" -> "Urgent, today"
-    "scheduled" -> "Scheduled"
-    null, "", "null" -> "Scheduled"
-    else -> value.replaceFirstChar { it.uppercase() }
-}
 
 /** A server timestamp ("2026-12-05 18:34:00+06:00") as epoch millis, or null when absent. */
 fun parseApiTime(raw: String?): Long? {

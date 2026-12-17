@@ -187,7 +187,7 @@ fun SignIn(role: String, onSignedIn: () -> Unit) {
                         Thread {
                             try {
                                 val r = Api.requestOtp(phone, "login")
-                                val dev = r.optString("dev_otp").takeIf { it.isNotBlank() && it != "null" }
+                                val dev = r.txt("dev_otp").ifBlank { null }
                                 note = if (dev != null) {
                                     text(lang, K.DevCode, dev)
                                 } else {

@@ -97,7 +97,7 @@ fun PhoneVerificationCard(phone: String, verified: Boolean?, mustChangePassword:
                 thread {
                     try {
                         val r = Api.requestOtp(phone, "verify_phone")
-                        val devCode = r.optString("dev_otp").takeIf { it.isNotBlank() && it != "null" }
+                        val devCode = r.txt("dev_otp").ifBlank { null }
                         note = if (devCode != null) {
                             // Sandbox only: the API returns the code so a demo works without an SMS account.
                             text(lang, K.DevCode, devCode)
