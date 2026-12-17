@@ -31,6 +31,23 @@ type DevPersona = {
   active: boolean;
 };
 
+type DevSms = {
+  outbox_id: number;
+  phone_masked: string;
+  body: string;
+  request_id: number | null;
+  round_no: number | null;
+  created_at: string;
+};
+
+type DevPush = {
+  user_id: number;
+  platform: string;
+  url: string;
+  title: string;
+  body: string;
+};
+
 type DevState = {
   user: { user_id: number; role: string; phone: string; name: string } | null;
   db_mode: string;
@@ -46,6 +63,8 @@ type DevState = {
     alerted_count: number;
     trip: DevTrip | null;
   } | null;
+  sms_outbox?: DevSms[];
+  push_outbox?: DevPush[];
 };
 
 const ROLE_LABEL: Record<string, string> = {
@@ -81,6 +100,7 @@ export default function DevSandboxBar() {
   const [busy, setBusy] = useState("");
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
+  const [tick, setTick] = useState<Record<string, number> | null>(null);
 
   // One fetch, one answer: 200 means the sandbox exists in this environment, anything else (404 in
   // production, API down, network blocked) means the bar behaves as if it were never shipped.
@@ -142,6 +162,48 @@ export default function DevSandboxBar() {
           ? "Rider GPS moved. The tracking page and the rider map update live."
           : "Done.",
       );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "That did not work");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function runTick() {
+    setBusy("tick");
+    setError("");
+    setNote("");
+    try {
+      const res = await fetch("/api/dev/escalation-tick", { method: "POST" });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.detail?.message ?? "That did not work");
+      setTick(data);
+      await load();
+      setNote(
+        `Widened ${data.widened}, newly alerted ${data.newly_alerted}, expired ${data.expired}, ` +
+          `stalled ${data.stalled_notified}, claims released ${data.abandoned_trips_released}.`,
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "That did not work");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function testAlert() {
+    setBusy("test-push");
+    setError("");
+    setNote("");
+    try {
+      const res = await fetch("/api/dev/test-webpush", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.detail?.message ?? "That did not work");
+      await load();
+      setNote(`Test alert queued for ${data.devices ?? 0} device(s) through ${data.provider}.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "That did not work");
     } finally {
@@ -222,6 +284,36 @@ export default function DevSandboxBar() {
           >
             Skip 20m Rest Timer
           </button>
+
+          <p className="dev-sandbox-label">Escalation worker</p>
+          <div className="dev-sandbox-row">
+            <button type="button" className="dev-sandbox-chip" disabled={busy !== ""} onClick={runTick}>
+              Run Escalation Tick
+            </button>
+            <button type="button" className="dev-sandbox-chip" disabled={busy !== ""} onClick={testAlert}>
+              Send Test Browser Alert
+            </button>
+          </div>
+          {tick && (
+            <p className="dev-sandbox-meta tabular">
+              widened {tick.widened} · alerted {tick.newly_alerted} · expired {tick.expired} · stalled
+              {" "}{tick.stalled_notified} · released {tick.abandoned_trips_released}
+            </p>
+          )}
+          {state.sms_outbox && state.sms_outbox.length > 0 && (
+            <div className="dev-sandbox-mission">
+              <b className="dev-sandbox-mission-title">Last SMS alert</b>
+              <span className="dev-sandbox-mission-line">
+                {state.sms_outbox[0].phone_masked} · round {state.sms_outbox[0].round_no ?? "-"}
+              </span>
+              <span className="dev-sandbox-mission-line">{state.sms_outbox[0].body}</span>
+              {state.push_outbox && state.push_outbox.length > 0 && (
+                <span className="dev-sandbox-mission-line tabular">
+                  push: {state.push_outbox[0].platform} to {state.push_outbox[0].url}
+                </span>
+              )}
+            </div>
+          )}
 
           {note && <p className="dev-sandbox-note" role="status">{note}</p>}
           {error && <p className="dev-sandbox-error" role="alert">{error}</p>}

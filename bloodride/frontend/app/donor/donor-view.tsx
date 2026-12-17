@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { ApiError, daysUntil, get, getMe, post, when, type Me } from "@/lib/api";
 import { enumLabel, useLang } from "@/lib/i18n";
-import { enablePush } from "@/lib/push";
+import { disablePush, enablePush, type PushResult } from "@/lib/push";
 import AccountSecurity from "@/components/account-security";
 import Join from "./join";
 import LocationField, { type Spot } from "./location-field";
@@ -501,12 +501,13 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
       {tab === "health" && <HealthGate p={p} onNote={setNote} />}
       {tab === "settings" && (
         <Settings
-          key={`${p.pickup_landmark ?? ""}:${p.community_id ?? ""}`}
+          key={`${p.pickup_landmark ?? ""}:${p.community_id ?? ""}:${p.web_push}`}
           p={p}
           save={save}
           onSignOut={onSignOut}
           onNote={setNote}
           onError={setError}
+          onChanged={load}
         />
       )}
     </div>
@@ -556,6 +557,37 @@ function CheckInBanner({ cert, onDone }: { cert: CertificateRow; onDone: () => v
   );
 }
 
+/** One sentence a donor can act on, in their own language, for every outcome of the toggle. */
+function pushNote(r: PushResult, tx: (en: string, bn: string) => string): string {
+  switch (r.code) {
+    case "ok":
+      return tx("Browser alerts are on for this browser.", "এই ব্রাউজারে অ্যালার্ট চালু হয়েছে।");
+    case "off":
+      return tx("Browser alerts are off for this browser.", "এই ব্রাউজারে অ্যালার্ট বন্ধ হয়েছে।");
+    case "insecure":
+      return tx("Alerts need a secure (https) address.", "অ্যালার্টের জন্য নিরাপদ (https) ঠিকানা দরকার।");
+    case "unsupported":
+      return tx(
+        "This browser cannot show alerts. Use the Android app or Telegram.",
+        "এই ব্রাউজারে অ্যালার্ট দেখানো যায় না। অ্যান্ড্রয়েড অ্যাপ বা টেলিগ্রাম ব্যবহার করুন।",
+      );
+    case "denied":
+      return tx(
+        "Alerts are blocked. Allow notifications in the browser's site settings.",
+        "অ্যালার্ট বন্ধ আছে। ব্রাউজারের সাইট সেটিংসে নোটিফিকেশনের অনুমতি দিন।",
+      );
+    case "unconfigured":
+      return tx("Browser alerts are not set up on this server.", "এই সার্ভারে ব্রাউজার অ্যালার্ট চালু করা হয়নি।");
+    case "off_failed":
+      return tx("Could not turn browser alerts off.", "ব্রাউজার অ্যালার্ট বন্ধ করা যায়নি।");
+    default:
+      return tx(
+        `This browser would not subscribe${r.detail ? `: ${r.detail}` : "."}`,
+        `এই ব্রাউজার সাবস্ক্রাইব করেনি${r.detail ? `: ${r.detail}` : "।"}`,
+      );
+  }
+}
+
 function PushPrompt({ onOn }: { onOn: () => void }) {
   const { tx } = useLang();
   const [msg, setMsg] = useState("");
@@ -573,13 +605,58 @@ function PushPrompt({ onOn }: { onOn: () => void }) {
         type="button"
         onClick={async () => {
           const r = await enablePush();
-          setMsg(r.message);
+          setMsg(pushNote(r, tx));
           if (r.ok) onOn();
         }}
       >
         {tx("Turn on", "চালু করুন")}
       </button>
     </div>
+  );
+}
+
+function BrowserPush({ p, onChanged }: { p: Profile; onChanged: () => void }) {
+  const { tx } = useLang();
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  const on = p.web_push;
+
+  async function toggle() {
+    setBusy(true);
+    setMsg("");
+    const result = on ? await disablePush() : await enablePush();
+    setMsg(pushNote(result, tx));
+    if (result.ok) onChanged();
+    setBusy(false);
+  }
+
+  return (
+    <li className="spread" style={{ alignItems: "flex-start", gap: 12 }}>
+      <span style={{ minWidth: 0 }}>
+        <b>{tx("Browser push alerts", "ব্রাউজার অ্যালার্ট")}</b>
+        <span className="small" style={{ display: "block" }}>
+          {on
+            ? tx("This browser shows a full-screen alert for a nearby request.", "কাছের অনুরোধ এলে এই ব্রাউজারে পূর্ণ স্ক্রিন অ্যালার্ট আসবে।")
+            : tx("Get a full-screen alert in this browser, even with the tab closed.", "ট্যাব বন্ধ থাকলেও এই ব্রাউজারে পূর্ণ স্ক্রিন অ্যালার্ট পাবেন।")}
+        </span>
+        {msg && <span className="small" style={{ display: "block", marginTop: 4 }}>{msg}</span>}
+      </span>
+      <span className="row nowrap">
+        <span className={`pill-badge ${on ? "emerald" : ""}`}>{on ? tx("On", "চালু") : tx("Off", "বন্ধ")}</span>
+        <button
+          className={`btn sm ${on ? "ghost" : ""}`}
+          type="button"
+          disabled={busy}
+          onClick={toggle}
+        >
+          {busy
+            ? tx("Working...", "চলছে...")
+            : on
+              ? tx("Turn off", "বন্ধ করুন")
+              : tx("Enable alerts", "চালু করুন")}
+        </button>
+      </span>
+    </li>
   );
 }
 
@@ -828,12 +905,13 @@ function HealthGate({ p, onNote }: { p: Profile; onNote: (s: string) => void }) 
   );
 }
 
-function Settings({ p, save, onSignOut, onNote, onError }: {
+function Settings({ p, save, onSignOut, onNote, onError, onChanged }: {
   p: Profile;
   save: (b: object, done?: string) => Promise<void>;
   onSignOut: () => void;
   onNote: (s: string) => void;
   onError: (s: string) => void;
+  onChanged: () => void;
 }) {
   const { lang, tx, setLang } = useLang();
   const t = COPY[lang];
@@ -1056,12 +1134,7 @@ function Settings({ p, save, onSignOut, onNote, onError }: {
       <section className="card">
         <h2>{tx("Notifications", "নোটিফিকেশন")}</h2>
         <ul className="divider-list" style={{ marginTop: 12 }}>
-          <li className="spread">
-            <span>{tx("This browser", "এই ব্রাউজার")}</span>
-            {p.web_push
-              ? <span className="pill-badge emerald">{tx("On", "চালু")}</span>
-              : <span className="pill-badge">{tx("Off", "বন্ধ")}</span>}
-          </li>
+          <BrowserPush p={p} onChanged={onChanged} />
           {tg?.enabled && (
             <li className="spread">
               <span>Telegram</span>
