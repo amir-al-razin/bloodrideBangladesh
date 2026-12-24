@@ -145,16 +145,19 @@ async def submit_pin_step(
 ) -> dict:
     """Execute a PIN-verified procedure and apply shared BR032 attempt-lockout handling."""
     err_code = None
+    err_detail = ""
     try:
         async with tx() as conn:
             cur = await conn.execute(proc_sql, params)
             return await cur.fetchone()
     except HTTPException as exc:
         err_code = getattr(exc.__cause__, "sqlstate", None)
+        err_detail = str(getattr(getattr(exc.__cause__, "diag", None), "message_primary", "") or "")
         if err_code not in ("BR021", "BR030", "BR031", "BR032", "BR033", "BR034", "BR035", "BR039", "BR046"):
             raise
     except psycopg.Error as exc:
         err_code = exc.sqlstate
+        err_detail = str(getattr(exc.diag, "message_primary", "") or "")
 
     if err_code == "BR032":
         async with tx() as lock_conn:
@@ -179,6 +182,11 @@ async def submit_pin_step(
             "message": "Code entry locked after too many wrong attempts. Contact ops.",
         })
     if err_code == "BR046":
+        if "rider_gps_stale" in err_detail:
+            raise HTTPException(
+                409,
+                {"error": "rider_gps_stale", "message": "Turn on GPS and refresh location before confirming"},
+            )
         raise HTTPException(409, {"error": "rider_too_far", "message": too_far_message})
     if err_code == "BR033":
         raise HTTPException(409, {"error": "checklist_missing", "message": "Tick the spare helmet and the phone first"})

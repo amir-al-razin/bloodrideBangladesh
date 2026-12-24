@@ -232,7 +232,7 @@ async def _donor_persona(conn, active: dict | None) -> tuple[dict | None, int | 
              JOIN app_user u ON u.user_id = d.user_id
              LEFT JOIN health_verdict v ON v.donor_id = d.user_id
             WHERE d.is_available AND NOT u.is_blocked
-              AND (d.next_eligible_date IS NULL OR d.next_eligible_date <= current_date)
+              AND (d.next_eligible_date IS NULL OR d.next_eligible_date <= (now() AT TIME ZONE 'Asia/Dhaka')::date)
             ORDER BY (v.verdict = 'can_donate') DESC NULLS LAST,
                      (u.phone_verified_at IS NOT NULL) DESC, d.user_id
             LIMIT 1""")

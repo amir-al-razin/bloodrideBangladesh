@@ -45,7 +45,7 @@ async def overview():
         counts = await cur.fetchone()
         cur = await conn.execute(
             """SELECT count(*) AS donors,
-                      count(*) FILTER (WHERE is_available AND (next_eligible_date IS NULL OR next_eligible_date <= current_date)) AS ready
+                      count(*) FILTER (WHERE is_available AND (next_eligible_date IS NULL OR next_eligible_date <= (now() AT TIME ZONE 'Asia/Dhaka')::date)) AS ready
                  FROM donor""")
         counts |= await cur.fetchone()
         cur = await conn.execute(

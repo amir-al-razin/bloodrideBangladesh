@@ -70,7 +70,11 @@ def configured() -> bool:
     """Can this process actually deliver a push right now? A sandbox cannot in production."""
     name = provider()
     if name == "fcm":
-        return bool(config.FCM_PROJECT_ID and config.FCM_SERVICE_ACCOUNT_JSON)
+        return bool(
+            config.FCM_PROJECT_ID
+            and config.FCM_SERVICE_ACCOUNT_JSON
+            and Path(config.FCM_SERVICE_ACCOUNT_JSON).is_file()
+        )
     if name == "sandbox":
         return not config.IS_PRODUCTION
     return False
@@ -505,7 +509,7 @@ async def standby_ping(request_id: int) -> int:
                      FROM blood_request r
                      JOIN hospital h USING (hospital_id)
                      JOIN donor d ON d.blood_group = r.blood_group AND d.is_available
-                      AND (d.next_eligible_date IS NULL OR d.next_eligible_date <= current_date)
+                      AND (d.next_eligible_date IS NULL OR d.next_eligible_date <= (now() AT TIME ZONE 'Asia/Dhaka')::date)
                       AND ST_DWithin(d.home_location, h.location, 8000)
                      JOIN health_verdict hv ON hv.donor_id = d.user_id AND hv.verdict = 'can_donate'
                      JOIN device_push_token t ON t.user_id = d.user_id AND t.is_active

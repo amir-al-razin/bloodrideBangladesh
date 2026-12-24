@@ -4,6 +4,7 @@ The trigger trg_notify_live_board sends NOTIFY live_board '<request_id>' wheneve
 the request changes. LiveBoardBroadcaster maintains a single LISTEN connection and fans out
 events to open SSE streams without opening one DB connection per viewer.
 """
+import asyncio
 import hashlib
 import math
 
@@ -89,7 +90,9 @@ async def snapshot(conn, token: str) -> dict | None:
                                                   WHERE request_id = m.request_id)
              JOIN donor_alert a USING (request_id, donor_id)
              JOIN app_user u ON u.user_id = m.donor_id
-            WHERE m.request_id = %s AND m.status NOT IN ('cancelled', 'failed_screening')
+            WHERE m.request_id = %s
+              AND m.status NOT IN ('cancelled', 'failed_screening')
+              AND NOT m.return_eligible
             ORDER BY m.created_at""", (board["request_id"],))
     donors_rows = await cur.fetchall()
     for drow in donors_rows:

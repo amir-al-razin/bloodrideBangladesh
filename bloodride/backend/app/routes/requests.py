@@ -4,6 +4,7 @@ POST /api/requests saves the slip and the request (guest account if needed), rea
 (OCR + auto_check_slip, a hint for staff) and tells the hospital's staff. Donors are alerted only
 after a staff member approves it (routes/staff.py), then search.py widens the search on a timer.
 """
+import asyncio
 import hashlib
 import logging
 import os
@@ -13,8 +14,9 @@ import psycopg
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi.responses import JSONResponse
 
-from .. import db, notify, push, slip_check, sms
+from .. import db, notify, push, ratelimit, slip_check, sms
 from ..config import ALERT_BATCH, ALERT_RADII_KM, ALERT_RADIUS_KM, MAX_SLIP_BYTES, UPLOAD_DIR
 from .auth import clean_phone
 
@@ -78,7 +80,7 @@ async def donors_near_hospital(hospital_id: int):
                  CROSS JOIN (SELECT location FROM hospital WHERE hospital_id = %s) h
                  LEFT JOIN donor d
                         ON d.blood_group = g.blood_group AND d.is_available
-                       AND (d.next_eligible_date IS NULL OR d.next_eligible_date <= current_date)
+                       AND (d.next_eligible_date IS NULL OR d.next_eligible_date <= (now() AT TIME ZONE 'Asia/Dhaka')::date)
                        AND ST_DWithin(d.home_location, h.location, %s * 1000)
                 GROUP BY g.blood_group""", (hospital_id, ALERT_RADIUS_KM))
         rows = await cur.fetchall()
@@ -168,6 +170,17 @@ async def create_request(
 ):
     """A family sends a request with a photo of the doctor's slip. No account needed."""
     phone = clean_phone(phone)
+    phone_hit = ratelimit.check_phone("requests.phone", phone)
+    if phone_hit:
+        return JSONResponse(
+            status_code=429,
+            content={"detail": {
+                "error": "rate_limited",
+                "message": "Too many requests from this phone number. Wait ten minutes and try again.",
+                "retry_after": phone_hit.retry_after,
+            }},
+            headers={"Retry-After": str(phone_hit.retry_after)},
+        )
     if blood_group not in GROUPS:
         raise HTTPException(422, {"error": "bad_blood_group", "message": "Choose a blood group"})
     if urgency not in ("emergency", "urgent", "scheduled"):

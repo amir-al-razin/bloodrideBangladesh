@@ -76,7 +76,8 @@ def compute_dhash(path: str) -> str | None:
 
 
 def read_slip(path: str) -> str:
-    """Return the slip's text, or '' when OCR is unavailable or fails."""
+    """Return the slip's text, or '' when OCR is unavailable or fails.
+    Tries eng+ben first so Bengali slips are read; falls back to eng if ben traineddata is absent."""
     if not TESSERACT:
         return ""
     try:
@@ -85,7 +86,10 @@ def read_slip(path: str) -> str:
         if img.width < 1400:                                  # small photos read better enlarged
             scale = 1400 / img.width
             img = img.resize((1400, int(img.height * scale)))
-        return pytesseract.image_to_string(img, lang="eng")
+        try:
+            return pytesseract.image_to_string(img, lang="eng+ben")
+        except Exception:                                     # ben traineddata may not be installed
+            return pytesseract.image_to_string(img, lang="eng")
     except Exception as exc:                                  # a bad image must not block the request
         log.warning("OCR failed for %s: %s", path, exc)
         return ""

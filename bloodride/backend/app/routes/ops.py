@@ -521,7 +521,12 @@ async def approve_voucher(mission_id: int, body: VoucherBody | None = None, user
             if exc.sqlstate == "BR043":
                 raise HTTPException(422, {"error": "bad_amount", "message": "Voucher cap must be positive"}) from exc
             raise
-    return {"approved": True, "mission_id": mission_id, "voucher_max_bdt": row["p_max_bdt"]}
+    return {
+        "approved": True,
+        "mission_id": mission_id,
+        "voucher_max_bdt": row["p_max_bdt"],
+        "voucher_cap_applied": bool(max_bdt is not None and row["p_max_bdt"] < max_bdt),
+    }
 
 
 @router.get("/cohorts")
@@ -587,7 +592,7 @@ async def create_cohort(body: CohortBody, user: dict = Depends(admin_user)):
                    patient_name, patient_phone, patient_uhid, hospital_id,
                    blood_group, component, interval_days, next_due_date, created_by
                )
-               VALUES (%s, %s, %s, %s, %s, %s, %s, coalesce(%s::date, current_date), %s)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, coalesce(%s::date, (now() AT TIME ZONE 'Asia/Dhaka')::date), %s)
                RETURNING cohort_id, next_due_date""",
             (name, phone, uhid, hospital_id, bg, comp, interval_days, body.next_due_date, user["user_id"]),
         )
@@ -647,9 +652,9 @@ async def tele_recruit(user: dict = Depends(admin_user)):
                             WHERE d.blood_group = r.blood_group
                               AND d.is_available
                               AND NOT u.is_blocked
-                              AND (d.next_eligible_date IS NULL OR d.next_eligible_date <= current_date)
+                              AND (d.next_eligible_date IS NULL OR d.next_eligible_date <= (now() AT TIME ZONE 'Asia/Dhaka')::date)
                               AND hv.verdict = 'can_donate'
-                              AND (hv.valid_until IS NULL OR hv.valid_until >= current_date)
+                              AND (hv.valid_until IS NULL OR hv.valid_until >= (now() AT TIME ZONE 'Asia/Dhaka')::date)
                               AND ST_DWithin(
                                       donor_effective_location(d.home_location, d.current_location, d.current_location_at),
                                       h.location, 15000

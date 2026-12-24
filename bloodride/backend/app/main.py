@@ -179,7 +179,8 @@ async def health():
     async def _check():
         async with db.pool.connection(timeout=2.5) as conn:
             cur = await conn.execute(
-                """SELECT postgis_lib_version() AS postgis, count(*) AS donors,
+                """SELECT postgis_lib_version() AS postgis,
+                          (SELECT count(*) FROM donor) AS donors,
                           current_setting('TimeZone') AS timezone""")
             return await cur.fetchone()
 

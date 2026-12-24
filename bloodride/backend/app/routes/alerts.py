@@ -28,6 +28,7 @@ async def alert_details(request_id: int, user: dict = Depends(donor_user)):
                       mine.mission_id, mine.status AS mission_status, mine.travel_mode,
                       mine.pickup_code, mine.dropoff_code, mine.arrival_code,
                       mine.pickup_at, mine.donated_at, mine.rest_minutes,
+                      mine.return_eligible,
                       mine.car_booked_at, mine.voucher_approved_at, mine.voucher_max_bdt,
                       greatest(0, ceil(extract(epoch FROM (coalesce(mine.donated_at, now())
                         + make_interval(mins => mine.rest_minutes) - now())) / 60)::int)

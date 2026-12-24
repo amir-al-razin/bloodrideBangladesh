@@ -9,6 +9,7 @@ GET /api/rider/trips/{id}, POST /api/rider/trips/{id}/pickup, POST /api/rider/tr
 POST /api/rider/trips/{id}/drop-off, GET /api/rider/payouts.
 """
 import asyncio
+import json
 import psycopg
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
@@ -98,6 +99,7 @@ async def trips(lat: float | None = None, lng: float | None = None, user: dict =
                       h.address AS hospital_address, a.distance_km AS donor_km,
                       round(t.quoted_fare_bdt) AS fare_bdt, t.est_km, t.est_min,
                       m.pickup_at, m.checklist_at, m.rest_minutes, m.donated_at,
+                      m.return_eligible,
                       m.code_attempts, m.code_locked_at,
                       CASE WHEN m.status = 'en_route' AND m.pickup_at IS NULL THEN u.phone END AS donor_phone,
                       greatest(0, ceil(extract(epoch FROM (coalesce(m.donated_at, now())
@@ -108,7 +110,9 @@ async def trips(lat: float | None = None, lng: float | None = None, user: dict =
                  JOIN hospital h USING (hospital_id)
                  JOIN donor_alert a USING (request_id, donor_id)
                  LEFT JOIN trip t ON t.mission_id = m.mission_id AND t.leg_no = 1
-                WHERE m.rider_id = %s AND m.status NOT IN ('completed', 'cancelled', 'failed_screening')""",
+                WHERE m.rider_id = %s
+                  AND (m.status NOT IN ('completed', 'cancelled', 'failed_screening')
+                       OR (m.return_eligible AND m.status IN ('cancelled', 'failed_screening')))""",
             (me_,))
         mine = await cur.fetchall()
         for r in mine:
@@ -145,7 +149,8 @@ async def trips(lat: float | None = None, lng: float | None = None, user: dict =
                   AND ST_DWithin(donor_effective_location(d.home_location, d.current_location, d.current_location_at),
                                  h.location, 8000)
                   AND NOT EXISTS (SELECT 1 FROM mission a WHERE a.rider_id = %s
-                                   AND a.status NOT IN ('completed', 'cancelled', 'failed_screening'))
+                                   AND (a.status NOT IN ('completed', 'cancelled', 'failed_screening')
+                                        OR (a.return_eligible AND a.status IN ('cancelled', 'failed_screening'))))
                 ORDER BY pickup_distance_km ASC NULLS LAST, distance_km ASC""", open_args)
         open_ = await cur.fetchall()
     return _json({"active": mine, "open": open_})
@@ -159,6 +164,7 @@ async def trip(mission_id: int, user: dict = Depends(rider_user)):
         cur = await conn.execute(
             """SELECT m.mission_id, m.status, m.travel_mode,
                       m.pickup_at, m.checklist_at, m.rest_minutes, m.donated_at,
+                      m.return_eligible,
                       m.code_attempts, m.code_locked_at,
                       greatest(0, ceil(extract(epoch FROM (coalesce(m.donated_at, now())
                         + make_interval(mins => m.rest_minutes) - now())) / 60)::int) AS rest_minutes_left,

@@ -56,6 +56,8 @@ class Hit:
 # to go when the map hits its ceiling: an attacker rotating addresses cannot grow it forever.
 _BUCKETS: OrderedDict[tuple[str, str], deque[float]] = OrderedDict()
 _MAX_BUCKETS = 50_000
+_LAST_SWEEP = 0.0
+_SWEEP_INTERVAL = 300.0
 
 
 def _exact_rules(method: str, path: str) -> tuple[Rule, ...] | None:
@@ -183,11 +185,12 @@ def _bucket_key(scope: str, ip: str, phone: str) -> str | None:
 
 
 def _evict(now: float) -> None:
-    """Keep the map bounded. First drop windows that can no longer hold anything, then, if the
-    ceiling is still exceeded, drop the least recently used buckets. Both are O(n) worst case but
-    run only when the map is already at its ceiling."""
-    if len(_BUCKETS) <= _MAX_BUCKETS:
+    """Keep the map bounded and periodically drop stale buckets even before hitting _MAX_BUCKETS."""
+    global _LAST_SWEEP
+    should_sweep = len(_BUCKETS) > _MAX_BUCKETS or (now - _LAST_SWEEP >= _SWEEP_INTERVAL and bool(_BUCKETS))
+    if not should_sweep:
         return
+    _LAST_SWEEP = now
     longest = max(
         (config.RATE_LIMIT_LOGIN_WINDOW, config.RATE_LIMIT_OTP_WINDOW, config.RATE_LIMIT_REQUESTS_WINDOW,
          config.RATE_LIMIT_CODE_ENTRY_WINDOW, 600.0),
@@ -200,6 +203,30 @@ def _evict(now: float) -> None:
             _BUCKETS.pop(key, None)
     while len(_BUCKETS) > _MAX_BUCKETS:
         _BUCKETS.popitem(last=False)
+
+
+def check_phone(rule_name: str, phone: str, limit: int | None = None, window: float | None = None) -> Hit | None:
+    """Apply a per-phone sliding window (used by multipart endpoints like POST /api/requests)."""
+    if not config.RATE_LIMIT_ENABLED or not phone:
+        return None
+    lim = config.RATE_LIMIT_REQUESTS_PHONE if limit is None else limit
+    win = config.RATE_LIMIT_REQUESTS_WINDOW if window is None else window
+    rule = Rule(rule_name, lim, win, "phone", False)
+    now = time.monotonic()
+    _evict(now)
+    bucket_key = (phone, rule_name)
+    bucket = _BUCKETS.get(bucket_key)
+    if bucket is not None:
+        while bucket and now - bucket[0] > win:
+            bucket.popleft()
+        if len(bucket) >= lim:
+            retry_after = max(1, int(round(win - (now - bucket[0]))))
+            return Hit(rule, retry_after)
+    else:
+        bucket = _BUCKETS[bucket_key] = deque()
+    bucket.append(now)
+    _BUCKETS.move_to_end(bucket_key)
+    return None
 
 
 def check(method: str, path: str, ip: str, phone: str = "") -> Hit | None:
