@@ -1,0 +1,931 @@
+/* BloodRide BD Landing - Pure Tonal Sora shared stylesheet.
+   Covers: hero, scroll-progress rail, story-scrolly, dhaka-map-sim,
+   role-benefits, trust-vault, closing-cta.
+   Zero 1px wireframe card borders. Zero purple gradients. Zero neon blobs.
+   Minimum font size: 12px (0.75rem). Zero horizontal overflow at 390px. */
+
+/* ---------- Scroll progress rail */
+.br-scroll-rail {
+  position: fixed;
+  top: 70px;
+  left: 0;
+  right: 0;
+  height: 2.5px;
+  background: transparent;
+  z-index: 49;
+  pointer-events: none;
+}
+
+.br-scroll-rail-fill {
+  height: 100%;
+  width: 100%;
+  background: var(--crimson);
+  transform-origin: 0% 50%;
+  will-change: transform;
+}
+
+@media (max-width: 560px) {
+  .br-scroll-rail {
+    top: 56px;
+  }
+}
+
+/* ---------- Landing root & shared section rhythm */
+.br-landing {
+  background: var(--canvas);
+  color: var(--ink);
+  overflow-x: clip;
+  width: 100%;
+}
+
+.br-section {
+  padding: 88px 0;
+  position: relative;
+}
+
+.br-section-tight {
+  padding: 56px 0;
+}
+
+.br-section-stone {
+  background: var(--stone);
+}
+
+.br-section-obsidian {
+  background: var(--ink);
+  color: #ffffff;
+}
+
+.br-section-obsidian h2,
+.br-section-obsidian h3,
+.br-section-obsidian strong,
+.br-section-obsidian b {
+  color: #ffffff;
+}
+
+.br-section-obsidian p,
+.br-section-obsidian .br-lead {
+  color: var(--dark-muted);
+}
+
+.br-container {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 0 24px;
+  width: 100%;
+}
+
+/* ---------- Anchor offset for sticky header + progress rail */
+#journey,
+#live-map,
+#roles,
+#safety {
+  scroll-margin-top: 82px;
+}
+
+/* ---------- Chapter jump pill bar */
+.br-chapter-bar {
+  padding: 6px 0 18px;
+  background: var(--canvas);
+}
+
+.br-chapter-nav {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--stone);
+  max-width: 100%;
+}
+
+.br-chapter-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  padding: 8px 18px;
+  border-radius: var(--radius-pill);
+  color: var(--ink-2);
+  font-family: var(--font-dm), var(--font-bangla), system-ui, sans-serif;
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.2;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color 0.16s ease, color 0.16s ease;
+}
+
+.br-chapter-pill:hover {
+  background: #ffffff;
+  color: var(--ink);
+}
+
+.br-chapter-pill:focus-visible {
+  outline: 2px solid var(--crimson);
+  outline-offset: 2px;
+}
+
+html[lang="bn"] .br-chapter-pill,
+:lang(bn) .br-chapter-pill {
+  line-height: 1.45;
+  letter-spacing: 0;
+}
+
+.br-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border-radius: var(--radius-pill);
+  background: var(--crimson-tint);
+  color: var(--crimson);
+  font-family: var(--font-dm), var(--font-bangla), system-ui, sans-serif;
+  font-size: 0.78125rem;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: 0.01em;
+}
+
+.br-eyebrow-stone {
+  background: var(--stone);
+  color: var(--ink-2);
+}
+
+.br-eyebrow-dark {
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+}
+
+.br-eyebrow-emerald {
+  background: var(--emerald-tint);
+  color: var(--emerald);
+}
+
+.br-eyebrow-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: currentColor;
+  flex: none;
+}
+
+.br-section-head {
+  max-width: 680px;
+  margin-bottom: 40px;
+}
+
+.br-h2 {
+  font-family: var(--font-sora), var(--font-bangla), system-ui, sans-serif;
+  font-size: clamp(1.75rem, 3.2vw, 2.5rem);
+  font-weight: 700;
+  line-height: 1.12;
+  letter-spacing: -0.028em;
+  margin-top: 14px;
+  text-wrap: balance;
+}
+
+.br-h3 {
+  font-family: var(--font-sora), var(--font-bangla), system-ui, sans-serif;
+  font-size: clamp(1.15rem, 1.8vw, 1.35rem);
+  font-weight: 700;
+  line-height: 1.24;
+  letter-spacing: -0.018em;
+}
+
+.br-lead {
+  font-size: clamp(1rem, 1.35vw, 1.125rem);
+  line-height: 1.62;
+  color: var(--muted);
+  margin-top: 14px;
+  max-width: 58ch;
+}
+
+/* ---------- Pure Tonal Cards (zero 1px borders) */
+.br-card-stone {
+  background: var(--stone);
+  border: 0;
+  border-radius: 24px;
+  padding: 28px;
+  transition: transform 0.24s var(--ease-out), box-shadow 0.24s var(--ease-out);
+}
+
+.br-card-stone:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 14px 30px -18px rgba(10, 13, 18, 0.16);
+}
+
+.br-card-white {
+  background: var(--paper);
+  border: 0;
+  border-radius: 24px;
+  padding: 28px;
+}
+
+.br-card-obsidian {
+  background: var(--ink);
+  color: #ffffff;
+  border: 0;
+  border-radius: 24px;
+  padding: 28px;
+}
+
+.br-card-obsidian h3,
+.br-card-obsidian strong,
+.br-card-obsidian b {
+  color: #ffffff;
+}
+
+.br-card-obsidian p {
+  color: var(--dark-muted);
+}
+
+/* ---------- Hero Section */
+.br-hero {
+  padding: 36px 0 44px;
+  background: var(--canvas);
+}
+
+.br-hero-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.04fr) minmax(0, 0.96fr);
+  gap: 44px;
+  align-items: center;
+}
+
+.br-hero-copy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.br-hero-title {
+  font-family: var(--font-sora), var(--font-bangla), system-ui, sans-serif;
+  font-size: clamp(2.15rem, 4.4vw, 3.65rem);
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: -0.036em;
+  color: var(--ink);
+  text-wrap: balance;
+}
+
+.br-hero-title-accent {
+  color: var(--crimson);
+}
+
+.br-hero-promise {
+  font-size: clamp(1.02rem, 1.35vw, 1.15rem);
+  line-height: 1.62;
+  color: var(--muted);
+  margin-top: 18px;
+  max-width: 48ch;
+}
+
+.br-hero-question {
+  font-family: var(--font-dm), var(--font-bangla), system-ui, sans-serif;
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: var(--ink-2);
+  margin-top: 28px;
+  margin-bottom: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.br-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  width: 100%;
+}
+
+.br-hero-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 50px;
+  padding: 12px 22px;
+  border-radius: var(--radius-pill);
+  border: 0;
+  font-family: var(--font-dm), var(--font-bangla), system-ui, sans-serif;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.2;
+  text-decoration: none;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.2s var(--ease-out), background-color 0.18s ease, color 0.18s ease;
+}
+
+.br-hero-btn:hover {
+  transform: translateY(-1.5px);
+}
+
+.br-hero-btn:active {
+  transform: translateY(0) scale(0.985);
+}
+
+.br-hero-btn:focus-visible {
+  outline: 2px solid var(--crimson);
+  outline-offset: 2px;
+}
+
+.br-hero-btn-ink {
+  background: var(--ink);
+  color: #ffffff;
+}
+
+.br-hero-btn-ink:hover {
+  background: var(--dark-2);
+}
+
+.br-hero-btn-crimson {
+  background: var(--crimson);
+  color: #ffffff;
+}
+
+.br-hero-btn-crimson:hover {
+  background: var(--crimson-dark);
+}
+
+/* B1 surface-aware secondary button */
+.br-hero-btn-b1 {
+  background: var(--btn-secondary-canvas);
+  color: var(--ink);
+}
+
+.br-hero-btn-b1:hover {
+  background: var(--ink);
+  color: #ffffff;
+}
+
+.br-card-stone .br-hero-btn-b1,
+.br-hero-stage .br-hero-btn-b1 {
+  background: #ffffff;
+  color: var(--ink);
+}
+
+.br-card-stone .br-hero-btn-b1:hover,
+.br-hero-stage .br-hero-btn-b1:hover {
+  background: var(--ink);
+  color: #ffffff;
+}
+
+.br-hero-cue {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 20px;
+  padding: 8px 4px;
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 0.18s ease, transform 0.2s var(--ease-out);
+}
+
+.br-hero-cue:hover {
+  color: var(--crimson);
+  transform: translateY(2px);
+}
+
+.br-hero-cue:focus-visible {
+  outline: 2px solid var(--crimson);
+  outline-offset: 3px;
+  border-radius: 8px;
+}
+
+/* Hero 3D Stage */
+.br-hero-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4 / 3.7;
+  min-height: 360px;
+  max-height: 540px;
+  border-radius: 32px;
+  background: var(--stone);
+  border: 0;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.br-hero-3d-canvas-wrap {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: pan-y;
+}
+
+.br-hero-3d-canvas-wrap canvas {
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
+}
+
+.br-hero-stage-caption {
+  position: absolute;
+  left: 18px;
+  right: 18px;
+  bottom: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.br-hero-stage-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 13px;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.9);
+  backdrop-filter: blur(8px);
+  color: var(--ink);
+  font-size: 0.78125rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.br-hero-stage-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--crimson);
+  flex: none;
+}
+
+.br-hero-stage-rings {
+  font-family: var(--font-mono), var(--font-bangla), ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--ink-2);
+  padding: 7px 12px;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(8px);
+}
+
+/* SVG Fallback Diorama */
+.br-hero-svg-fallback {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.br-hero-svg-fallback svg {
+  width: 100%;
+  height: 100%;
+  max-width: 520px;
+  max-height: 520px;
+}
+
+@keyframes br-pulse-dot {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.8);
+  }
+}
+
+@keyframes br-svg-float {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-7px);
+  }
+}
+
+@keyframes br-svg-ring {
+  0% {
+    transform: scale(0.72);
+    opacity: 0.58;
+  }
+  100% {
+    transform: scale(1.24);
+    opacity: 0;
+  }
+}
+
+@keyframes br-svg-dash {
+  to {
+    stroke-dashoffset: -48;
+  }
+}
+
+.br-svg-drop-float {
+  animation: br-svg-float 4.2s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.br-svg-ring-pulse {
+  animation: br-svg-ring 4.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.br-svg-ring-pulse-delay {
+  animation: br-svg-ring 4.6s cubic-bezier(0.22, 1, 0.36, 1) infinite 2.3s;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.br-svg-arc-flow {
+  stroke-dasharray: 8 16;
+  animation: br-svg-dash 2.8s linear infinite;
+}
+
+/* ---------- Hero Trust Stats Strip */
+.br-stats-strip {
+  margin-top: 28px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.br-stat-pill {
+  background: var(--stone);
+  border: 0;
+  border-radius: 20px;
+  padding: 20px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.br-stat-value {
+  font-family: var(--font-mono), var(--font-bangla), ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: clamp(1.35rem, 2.2vw, 1.7rem);
+  font-weight: 700;
+  line-height: 1.15;
+  color: var(--ink);
+  letter-spacing: -0.02em;
+}
+
+.br-stat-value.is-crimson {
+  color: var(--crimson);
+}
+
+.br-stat-value.is-emerald {
+  color: var(--emerald);
+}
+
+.br-stat-value.is-cobalt {
+  color: var(--cobalt);
+}
+
+.br-stat-label {
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+/* ---------- Story Scrollytelling (shared foundation for Worker B) */
+.br-story-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
+  gap: 40px;
+  align-items: start;
+}
+
+.br-story-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.br-story-step {
+  background: var(--stone);
+  border: 0;
+  border-radius: 24px;
+  padding: 26px;
+  cursor: pointer;
+  transition: background-color 0.24s var(--ease-out), transform 0.24s var(--ease-out), color 0.24s var(--ease-out);
+}
+
+.br-story-step.is-active {
+  background: var(--ink);
+  color: #ffffff;
+  transform: translateY(-2px);
+}
+
+.br-story-step.is-active p {
+  color: var(--dark-muted);
+}
+
+.br-story-stage-sticky {
+  position: sticky;
+  top: 100px;
+  border-radius: 32px;
+  background: var(--stone);
+  padding: 32px;
+  min-height: 440px;
+}
+
+/* ---------- Dhaka Map Simulation (shared foundation for Worker B) */
+.br-map-sim-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  gap: 28px;
+  align-items: stretch;
+}
+
+.br-map-sim-canvas {
+  border-radius: 28px;
+  background: var(--stone);
+  min-height: 420px;
+  overflow: hidden;
+  position: relative;
+}
+
+.br-map-sim-panel {
+  border-radius: 28px;
+  background: var(--ink);
+  color: #ffffff;
+  padding: 30px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+/* ---------- Role Benefits (shared foundation for Worker C) */
+.br-role-tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--stone);
+  max-width: 100%;
+}
+
+.br-role-tab {
+  min-height: 44px;
+  padding: 10px 18px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.18s ease, color 0.18s ease;
+}
+
+.br-role-tab:hover {
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.72);
+}
+
+.br-role-tab.is-active {
+  background: var(--ink);
+  color: #ffffff;
+}
+
+.br-role-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 24px;
+}
+
+/* ---------- Trust Vault (shared foundation for Worker C) */
+.br-vault-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.br-vault-card {
+  background: rgba(255, 255, 255, 0.06);
+  border: 0;
+  border-radius: 24px;
+  padding: 28px;
+}
+
+.br-vault-card h3 {
+  color: #ffffff;
+}
+
+.br-vault-card p {
+  color: var(--dark-muted);
+  margin-top: 8px;
+  line-height: 1.6;
+}
+
+/* ---------- Closing CTA (shared foundation for Worker C) */
+.br-closing-panel {
+  border-radius: 32px;
+  background: var(--stone);
+  padding: 56px 40px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+}
+
+.br-closing-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+/* ---------- Bangla typographic comfort (Hind Siliguri needs room for matra & vowel signs) */
+html[lang="bn"] .br-hero-title,
+:lang(bn) .br-hero-title {
+  line-height: 1.28;
+  letter-spacing: 0;
+}
+
+html[lang="bn"] .br-h2,
+html[lang="bn"] .br-h3,
+:lang(bn) .br-h2,
+:lang(bn) .br-h3 {
+  line-height: 1.36;
+  letter-spacing: 0;
+}
+
+html[lang="bn"] .br-hero-promise,
+html[lang="bn"] .br-lead,
+html[lang="bn"] .br-stat-label,
+html[lang="bn"] .br-vault-card p,
+:lang(bn) .br-hero-promise,
+:lang(bn) .br-lead,
+:lang(bn) .br-stat-label {
+  line-height: 1.68;
+}
+
+html[lang="bn"] .br-hero-btn,
+html[lang="bn"] .br-eyebrow,
+html[lang="bn"] .br-role-tab,
+:lang(bn) .br-hero-btn,
+:lang(bn) .br-eyebrow,
+:lang(bn) .br-role-tab {
+  line-height: 1.45;
+  letter-spacing: 0;
+}
+
+/* ---------- Responsive breakpoints: 1440px, 1024px, 720px, 390px */
+@media (min-width: 1440px) {
+  .br-hero {
+    padding: 48px 0 56px;
+  }
+}
+
+@media (max-width: 1024px) {
+  .br-section {
+    padding: 68px 0;
+  }
+
+  .br-hero-grid {
+    grid-template-columns: 1fr;
+    gap: 32px;
+  }
+
+  .br-hero-stage {
+    aspect-ratio: 16 / 11;
+    max-height: 460px;
+  }
+
+  .br-stats-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .br-story-grid,
+  .br-map-sim-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .br-story-stage-sticky {
+    position: static;
+    min-height: 360px;
+  }
+
+  .br-role-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
+  .br-container {
+    padding: 0 20px;
+  }
+
+  .br-section {
+    padding: 52px 0;
+  }
+
+  .br-hero {
+    padding: 24px 0 36px;
+  }
+
+  .br-hero-title {
+    font-size: clamp(1.9rem, 7.5vw, 2.5rem);
+  }
+
+  .br-hero-stage {
+    aspect-ratio: 4 / 3.4;
+    min-height: 300px;
+    border-radius: 24px;
+  }
+
+  .br-vault-grid,
+  .br-role-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .br-closing-panel {
+    padding: 40px 24px;
+    border-radius: 24px;
+  }
+}
+
+@media (max-width: 480px) {
+  .br-container {
+    padding: 0 16px;
+  }
+
+  .br-hero-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .br-hero-btn {
+    width: 100%;
+    min-height: 48px;
+  }
+
+  .br-stats-strip {
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+
+  .br-stat-pill {
+    padding: 16px;
+    border-radius: 18px;
+  }
+
+  .br-hero-stage-caption {
+    left: 12px;
+    right: 12px;
+    bottom: 12px;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .br-hero-stage-chip,
+  .br-hero-stage-rings {
+    font-size: 0.75rem;
+    padding: 6px 10px;
+  }
+}
+
+/* ---------- Reduced motion safety */
+@media (prefers-reduced-motion: reduce) {
+  .br-hero-stage-dot,
+  .br-svg-drop-float,
+  .br-svg-ring-pulse,
+  .br-svg-ring-pulse-delay,
+  .br-svg-arc-flow {
+    animation: none !important;
+  }
+
+  .br-card-stone,
+  .br-story-step,
+  .br-hero-btn,
+  .br-hero-cue {
+    transition: none !important;
+  }
+
+  .br-scroll-rail {
+    display: none;
+  }
+}
