@@ -514,6 +514,35 @@ internal fun TripScreen(missionId: Int, onBack: () -> Unit) {
                 }
             }
 
+            (status == "cancelled" || status == "failed_screening") && trip.optBoolean("return_eligible", false) -> DarkCard {
+                Text(
+                    text(lang, K.WayHome),
+                    fontFamily = LocalHeadingFamily.current, fontWeight = FontWeight.SemiBold,
+                    fontSize = 18.sp, color = Paper
+                )
+                Text(
+                    text(lang, K.RestUnlockBody),
+                    color = DarkMuted, fontFamily = LocalBodyFamily.current,
+                    fontSize = 13.sp, lineHeight = 19.sp
+                )
+                PrimaryObsidianButton(
+                    text(lang, K.UnlockReturn),
+                    enabled = true,
+                    height = 52.dp
+                ) {
+                    Thread {
+                        try {
+                            val r = Api.rideHome(missionId)
+                            note = text(lang, K.ReturnBooked, r.optInt("fare_bdt"))
+                            reload++
+                        } catch (e: Exception) {
+                            error = riderError(e, lang)
+                            reload++
+                        }
+                    }.start()
+                }
+            }
+
             else -> Empty(text(lang, K.TripClosed), text(lang, K.TripClosedBody))
         }
 

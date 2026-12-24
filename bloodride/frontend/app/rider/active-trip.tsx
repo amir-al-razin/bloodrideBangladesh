@@ -20,6 +20,7 @@ export type ActiveTripSummary = {
   checklist_at: string | null;
   rest_minutes: number;
   donated_at: string | null;
+  return_eligible?: boolean;
   code_attempts: number;
   code_locked_at: string | null;
   donor_phone: string | null;
@@ -34,6 +35,7 @@ export type ActiveTripDetail = {
   checklist_at: string | null;
   rest_minutes: number;
   donated_at: string | null;
+  return_eligible?: boolean;
   code_attempts: number;
   code_locked_at: string | null;
   rest_minutes_left: number;
@@ -64,6 +66,8 @@ const STATUS_LABEL: Record<string, [string, string]> = {
   resting: ["Donor resting (20 min)", "ডোনার বিশ্রামে আছেন"],
   returning: ["Taking donor home", "ডোনারকে বাসায় পৌঁছে দিচ্ছেন"],
   completed: ["Completed", "সম্পন্ন"],
+  cancelled: ["Not today - return ride needed", "আজ নয় - ফেরার রাইড দরকার"],
+  failed_screening: ["Not eligible today - return ride needed", "আজ সম্ভব নয় - ফেরার রাইড দরকার"],
 };
 
 type Props = {
@@ -390,6 +394,46 @@ export default function ActiveTripCockpit({
             </button>
           </div>
         )}
+
+        {/* Return ride after not_today / cannot_accept (S-4: no 20-min rest required) */}
+        {activeTrip.return_eligible &&
+          (activeTrip.status === "cancelled" || activeTrip.status === "failed_screening") && (
+            <div
+              style={{ borderTop: "1px solid rgba(255, 255, 255, 0.14)", marginTop: 16, paddingTop: 16 }}
+              className="stack"
+            >
+              <div>
+                <h3>{tx("Return ride home", "বাসায় ফেরার রাইড")}</h3>
+                <p className="small">
+                  {tx(
+                    "No donation was recorded today, so there is no 20-minute wait. Unlock the return ride to take the donor safely home and earn Leg 2 fare.",
+                    "আজ রক্তদান হয়নি, তাই ২০ মিনিট অপেক্ষার দরকার নেই। ডোনারকে নিরাপদে বাসায় পৌঁছে দিতে এবং ২য় ধাপের ভাড়া পেতে ফেরার রাইড খুলুন।",
+                  )}
+                </p>
+              </div>
+              <button
+                className="btn red lg block"
+                type="button"
+                disabled={busy}
+                onClick={async () => {
+                  setError("");
+                  setNote("");
+                  setBusy(true);
+                  try {
+                    const r = await post<{ fare_bdt: number }>(`/api/rider/trips/${activeTrip.mission_id}/return`);
+                    setNote(tx(`Return ride unlocked. Leg 2 fare Tk ${r.fare_bdt}.`, `ফেরার রাইড চালু। ২য় ধাপের ভাড়া Tk ${r.fare_bdt}।`));
+                    onReload(coords?.lat, coords?.lng);
+                  } catch (err) {
+                    setError(errorText(err, lang));
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              >
+                {tx("Unlock return ride home", "ফেরার রাইড খুলুন")}
+              </button>
+            </div>
+          )}
 
         {/* Drop-off code entry: the rider types digits, never sees a code */}
         {activeTrip.status === "returning" && !activeTrip.code_locked_at && (

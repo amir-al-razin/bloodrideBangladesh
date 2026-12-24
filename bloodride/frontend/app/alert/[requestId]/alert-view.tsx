@@ -38,6 +38,7 @@ type AlertData = {
   donated_at: string | null;
   rest_minutes: number | null;
   rest_minutes_left: number | null;
+  return_eligible?: boolean;
   car_booked_at: string | null;
   voucher_approved_at: string | null;
   voucher_max_bdt: number | null;
@@ -559,6 +560,20 @@ export default function AlertView() {
                   </span>
                 </div>
               )}
+            </div>
+          )}
+
+          {a.return_eligible && (a.mission_status === "cancelled" || a.mission_status === "failed_screening") && (
+            <div className="banner cobalt" role="status">
+              <span>
+                <b>{tx("Your return ride home is covered", "আপনার বাসায় ফেরার রাইড নিশ্চিত")}</b>
+                <span className="small" style={{ display: "block" }}>
+                  {tx(
+                    "Thank you for coming today. Your rider can take you home right away with no 20-minute wait.",
+                    "আজ আসার জন্য ধন্যবাদ। ২০ মিনিট অপেক্ষা ছাড়াই আপনার রাইডার এখনই আপনাকে বাসায় পৌঁছে দেবেন।",
+                  )}
+                </span>
+              </span>
             </div>
           )}
 
