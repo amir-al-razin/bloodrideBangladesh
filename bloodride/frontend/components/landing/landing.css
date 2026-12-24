@@ -24,12 +24,6 @@
   will-change: transform;
 }
 
-@media (max-width: 560px) {
-  .br-scroll-rail {
-    top: 56px;
-  }
-}
-
 /* ---------- Landing root & shared section rhythm */
 .br-landing {
   background: var(--canvas);
@@ -430,6 +424,7 @@ html[lang="bn"] .br-chapter-pill,
   display: block;
   width: 100% !important;
   height: 100% !important;
+  touch-action: pan-y;
 }
 
 .br-hero-stage-caption {
@@ -806,8 +801,12 @@ html[lang="bn"] .br-role-tab,
   }
 
   .br-hero-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 32px;
+  }
+
+  .br-hero-grid > * {
+    min-width: 0;
   }
 
   .br-hero-stage {
@@ -853,7 +852,7 @@ html[lang="bn"] .br-role-tab,
 
   .br-hero-stage {
     aspect-ratio: 4 / 3.4;
-    min-height: 300px;
+    min-height: 256px;
     border-radius: 24px;
   }
 
@@ -905,6 +904,22 @@ html[lang="bn"] .br-role-tab,
   .br-hero-stage-rings {
     font-size: 0.75rem;
     padding: 6px 10px;
+  }
+
+  .br-chapter-nav {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+    border-radius: 20px;
+    padding: 6px;
+    gap: 6px;
+  }
+
+  .br-chapter-pill {
+    min-height: 44px;
+    padding: 10px 10px;
+    border-radius: 14px;
+    text-align: center;
   }
 }
 

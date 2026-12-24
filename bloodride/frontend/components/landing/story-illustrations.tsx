@@ -231,11 +231,11 @@ export function SlipSnapIllustration({ className }: { className?: string }) {
       <rect x="154" y="109" width="64" height="6" rx="3" fill="#cfd5e0" />
       <rect x="154" y="122" width="72" height="6" rx="3" fill="#cfd5e0" />
       <rect x="154" y="142" width="36" height="20" rx="6" fill="#ffe4e8" />
-      <text x="172" y="156" textAnchor="middle" fontSize="11" fontWeight="700" fill="#be123c" className="br-ill-mono">
+      <text x="172" y="156" textAnchor="middle" fontSize="12" fontWeight="700" fill="#be123c" className="br-ill-mono">
         O+
       </text>
       <rect x="198" y="142" width="32" height="20" rx="6" fill="#e6e9ef" />
-      <text x="214" y="156" textAnchor="middle" fontSize="10" fontWeight="700" fill="#0a0d12" className="br-ill-mono">
+      <text x="214" y="156" textAnchor="middle" fontSize="12" fontWeight="700" fill="#0a0d12" className="br-ill-mono">
         2u
       </text>
       <rect x="154" y="172" width="76" height="14" rx="4" fill="#dce1ea" />
@@ -264,7 +264,7 @@ export function SlipSnapIllustration({ className }: { className?: string }) {
         <text x="282" y="177" fontSize="12" fontWeight="700" fill="#ffffff" className="br-ill-label">
           {tx("Private link", "ব্যক্তিগত লিংক")}
         </text>
-        <text x="282" y="196" fontSize="11" fontWeight="500" fill="#b4bdd0" className="br-ill-label">
+        <text x="282" y="196" fontSize="12" fontWeight="500" fill="#b4bdd0" className="br-ill-label">
           {tx("Locked for you", "শুধু আপনার জন্য")}
         </text>
       </g>

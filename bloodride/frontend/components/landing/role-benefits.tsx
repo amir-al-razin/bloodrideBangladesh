@@ -937,12 +937,25 @@ export function RoleBenefits() {
             grid-template-columns: 1fr;
             gap: 14px;
           }
+          .br-roles-track-wrap {
+            overflow-x: visible;
+          }
           .br-roles-track {
-            border-radius: 22px;
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            width: 100%;
+            min-width: 0;
+            border-radius: 20px;
+            padding: 6px;
+            gap: 6px;
           }
           .br-roles-tab {
             min-height: 44px;
-            padding: 9px 14px;
+            padding: 10px 10px;
+            border-radius: 14px;
+            white-space: normal;
+            text-align: center;
+            line-height: 1.3;
           }
         }
         @media (prefers-reduced-motion: reduce) {

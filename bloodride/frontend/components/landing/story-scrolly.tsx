@@ -550,11 +550,37 @@ export function StoryScrolly() {
           .br-story-card {
             padding: 20px;
           }
+          .br-story-controls {
+            flex-direction: column;
+            align-items: stretch;
+          }
+          .br-story-track {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            width: 100%;
+            border-radius: 20px;
+            padding: 6px;
+            gap: 6px;
+            overflow-x: visible;
+          }
           .br-story-pill {
+            min-width: 0;
             min-height: 44px;
+            padding: 0 8px;
+            border-radius: 14px;
+          }
+          .br-story-actions {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            width: 100%;
+            gap: 8px;
           }
           .br-story-btn {
             min-height: 44px;
+            padding: 8px 10px;
+            justify-content: center;
+            text-align: center;
+            white-space: nowrap;
           }
         }
 
