@@ -1,7 +1,5 @@
 "use client";
 
-import type { ReactNode } from "react";
-import { motion, useReducedMotion } from "framer-motion";
 import "@/components/landing/landing.css";
 import { useLang } from "@/lib/i18n";
 import { SmoothScroll, ScrollProgressRail } from "@/components/landing/smooth-scroll";
@@ -12,33 +10,12 @@ import { RoleBenefits } from "@/components/landing/role-benefits";
 import { TrustVault } from "@/components/landing/trust-vault";
 import { ClosingCta } from "@/components/landing/closing-cta";
 
-const EASE_OUT = [0.16, 1, 0.3, 1] as const;
-
 const CHAPTERS = [
   { id: "journey", en: "Journey", bn: "যাত্রাপথ" },
   { id: "live-map", en: "Live map", bn: "লাইভ ম্যাপ" },
   { id: "roles", en: "For every role", bn: "সবার জন্য" },
   { id: "safety", en: "Try the locks", bn: "নিরাপত্তা পরীক্ষা" },
 ] as const;
-
-function RevealSection({ children }: { children: ReactNode }) {
-  const prefersReduced = useReducedMotion();
-
-  if (prefersReduced) {
-    return <div>{children}</div>;
-  }
-
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: 18 }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, amount: "some" }}
-      transition={{ duration: 0.52, ease: EASE_OUT }}
-    >
-      {children}
-    </motion.div>
-  );
-}
 
 export default function Home() {
   const { tx } = useLang();
@@ -68,25 +45,11 @@ export default function Home() {
           </div>
         </div>
 
-        <RevealSection>
-          <StoryScrolly />
-        </RevealSection>
-
-        <RevealSection>
-          <DhakaMapSim />
-        </RevealSection>
-
-        <RevealSection>
-          <RoleBenefits />
-        </RevealSection>
-
-        <RevealSection>
-          <TrustVault />
-        </RevealSection>
-
-        <RevealSection>
-          <ClosingCta />
-        </RevealSection>
+        <StoryScrolly />
+        <DhakaMapSim />
+        <RoleBenefits />
+        <TrustVault />
+        <ClosingCta />
       </main>
     </SmoothScroll>
   );

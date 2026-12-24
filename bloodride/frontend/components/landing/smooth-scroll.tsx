@@ -1,73 +1,67 @@
 "use client";
 
-import { useEffect } from "react";
-import Lenis from "lenis";
-import { motion, useScroll, useSpring } from "framer-motion";
+import { useEffect, useRef } from "react";
 
 export type SmoothScrollProps = {
   children: React.ReactNode;
 };
 
 /**
- * Scroll progress crimson hairline pinned subtly right below the sticky header.
- * Uses Framer Motion useScroll + useSpring so progress tracks Lenis seamlessly.
+ * Lightweight scroll progress crimson hairline pinned below the sticky header.
+ * Uses a passive scroll listener throttled with requestAnimationFrame and direct
+ * GPU transform updates so scrolling never triggers React re-renders.
  */
 export function ScrollProgressRail() {
-  const { scrollYProgress } = useScroll();
-  const scaleX = useSpring(scrollYProgress, {
-    stiffness: 180,
-    damping: 32,
-    restDelta: 0.001,
-  });
+  const fillRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const el = fillRef.current;
+    if (!el || typeof window === "undefined") return;
+
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    if (mq.matches) return;
+
+    let rafId = 0;
+
+    const update = () => {
+      rafId = 0;
+      const docHeight = document.documentElement.scrollHeight - window.innerHeight;
+      const ratio = docHeight > 0 ? Math.max(0, Math.min(1, window.scrollY / docHeight)) : 0;
+      el.style.transform = `scaleX(${ratio.toFixed(4)})`;
+    };
+
+    const schedule = () => {
+      if (rafId !== 0) return;
+      rafId = window.requestAnimationFrame(update);
+    };
+
+    update();
+    window.addEventListener("scroll", schedule, { passive: true });
+    window.addEventListener("resize", schedule, { passive: true });
+
+    return () => {
+      window.removeEventListener("scroll", schedule);
+      window.removeEventListener("resize", schedule);
+      if (rafId !== 0) window.cancelAnimationFrame(rafId);
+    };
+  }, []);
 
   return (
     <div className="br-scroll-rail" aria-hidden="true">
-      <motion.div className="br-scroll-rail-fill" style={{ scaleX }} />
+      <div
+        ref={fillRef}
+        className="br-scroll-rail-fill"
+        style={{ transform: "scaleX(0)" }}
+      />
     </div>
   );
 }
 
 /**
- * Enables silky Lenis smooth wheel scrolling while keeping mobile touch native.
- * Automatically disabled when prefers-reduced-motion: reduce is active.
+ * Uses native browser compositor scrolling (no JS scroll hijacking).
+ * Programmatic anchor jumps use scrollIntoView({ behavior: "smooth" }) directly.
  */
 export function SmoothScroll({ children }: SmoothScrollProps) {
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-
-    const mediaQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
-    if (mediaQuery.matches) return;
-
-    const lenis = new Lenis({
-      duration: 1.05,
-      easing: (t: number) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
-      smoothWheel: true,
-      syncTouch: false,
-      touchMultiplier: 1,
-    });
-
-    let rafId = 0;
-    const raf = (time: number) => {
-      lenis.raf(time);
-      rafId = window.requestAnimationFrame(raf);
-    };
-    rafId = window.requestAnimationFrame(raf);
-
-    const handleMotionChange = (event: MediaQueryListEvent) => {
-      if (event.matches) {
-        window.cancelAnimationFrame(rafId);
-        lenis.destroy();
-      }
-    };
-    mediaQuery.addEventListener("change", handleMotionChange);
-
-    return () => {
-      mediaQuery.removeEventListener("change", handleMotionChange);
-      window.cancelAnimationFrame(rafId);
-      lenis.destroy();
-    };
-  }, []);
-
   return <>{children}</>;
 }
 

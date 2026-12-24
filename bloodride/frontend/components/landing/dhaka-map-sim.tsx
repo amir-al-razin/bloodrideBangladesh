@@ -220,21 +220,120 @@ export function DhakaMapSim() {
   const effectivePlaying = playing && !prefersReduced;
   const effectiveProgress = prefersReduced && progress === 0.08 ? 0.68 : progress;
 
+  const sectionRef = useRef<HTMLElement | null>(null);
   const toDonorRef = useRef<SVGPathElement | null>(null);
   const toHospitalRef = useRef<SVGPathElement | null>(null);
   const returnRef = useRef<SVGPathElement | null>(null);
+  const puckRef = useRef<SVGGElement | null>(null);
+  const ringOuterRef = useRef<SVGCircleElement | null>(null);
+  const ringInnerRef = useRef<SVGCircleElement | null>(null);
+  const ringLabelGroupRef = useRef<SVGGElement | null>(null);
+  const ringLabelTextRef = useRef<SVGTextElement | null>(null);
   const lastTimeRef = useRef<number | null>(null);
-
-  const [puckPos, setPuckPos] = useState<Point>(SCENARIOS[0].riderStart);
+  const progressRef = useRef<number>(effectiveProgress);
+  const lastUiKeyRef = useRef<string>("");
+  const [inView, setInView] = useState(false);
 
   const scenario = useMemo(
     () => SCENARIOS.find((s) => s.id === hospitalId) ?? SCENARIOS[0],
     [hospitalId],
   );
 
-  // Main 60fps animation loop
+  // Keep progressRef synced when user clicks phase/hospital/replay controls.
   useEffect(() => {
-    if (!effectivePlaying) {
+    progressRef.current = progress;
+  }, [progress]);
+
+  // Pause animation completely whenever #live-map is scrolled offscreen or tab is hidden.
+  useEffect(() => {
+    const el = sectionRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") {
+      setInView(true);
+      return;
+    }
+
+    let isIntersecting = false;
+    const syncVisibility = () => {
+      setInView(isIntersecting && document.visibilityState !== "hidden");
+    };
+
+    const io = new IntersectionObserver(
+      (entries) => {
+        isIntersecting = entries.some((entry) => entry.isIntersecting);
+        syncVisibility();
+      },
+      { threshold: 0.05 },
+    );
+    io.observe(el);
+    document.addEventListener("visibilitychange", syncVisibility);
+
+    return () => {
+      io.disconnect();
+      document.removeEventListener("visibilitychange", syncVisibility);
+    };
+  }, []);
+
+  // Helper to update moving puck & expanding rings directly via SVG refs (zero 60Hz React re-renders).
+  const applyVisualProgress = useCallback(
+    (p: number) => {
+      const samplePath = (el: SVGPathElement | null, t: number, fallback: Point): Point => {
+        if (!el) return fallback;
+        try {
+          const len = el.getTotalLength();
+          if (len <= 0) return fallback;
+          const pt = el.getPointAtLength(clamp01(t) * len);
+          return { x: pt.x, y: pt.y };
+        } catch {
+          return fallback;
+        }
+      };
+
+      const puckEl = puckRef.current;
+      if (puckEl) {
+        let next: Point = scenario.riderStart;
+        if (p < 0.44) {
+          next = scenario.riderStart;
+        } else if (p < 0.64) {
+          next = samplePath(toDonorRef.current, (p - 0.44) / 0.2, scenario.riderStart);
+        } else if (p < 0.84) {
+          next = samplePath(toHospitalRef.current, (p - 0.64) / 0.2, scenario.donor);
+        } else if (p < 0.92) {
+          next = scenario.hospital;
+        } else {
+          next = samplePath(returnRef.current, (p - 0.92) / 0.08, scenario.hospital);
+        }
+        puckEl.setAttribute("transform", `translate(${next.x.toFixed(1)}, ${next.y.toFixed(1)})`);
+      }
+
+      const ph = getPhase(p);
+      const rp = ph < 2 ? 0 : ph === 2 ? clamp01((p - 0.26) / 0.18) : 1;
+      if (ringOuterRef.current) {
+        ringOuterRef.current.setAttribute("r", (28 + rp * 220).toFixed(1));
+      }
+      if (ringInnerRef.current) {
+        ringInnerRef.current.setAttribute("r", (20 + rp * 125).toFixed(1));
+      }
+      if (ringLabelGroupRef.current && ringLabelTextRef.current) {
+        const km = rp < 0.25 ? 5 : rp < 0.5 ? 10 : rp < 0.78 ? 20 : 35;
+        ringLabelGroupRef.current.setAttribute(
+          "transform",
+          `translate(${scenario.hospital.x - 36}, ${(scenario.hospital.y - 42 - rp * 92).toFixed(1)})`,
+        );
+        ringLabelTextRef.current.textContent = `${km} km`;
+      }
+    },
+    [scenario],
+  );
+
+  // Sync visual refs whenever discrete state / scenario / reduced-motion changes.
+  useEffect(() => {
+    applyVisualProgress(effectiveProgress);
+  }, [effectiveProgress, applyVisualProgress]);
+
+  // Main 60fps animation loop: runs ONLY when visible & playing.
+  // Moves SVG refs directly every frame; calls React setProgress ONLY when discrete UI state changes.
+  useEffect(() => {
+    if (!effectivePlaying || !inView) {
       lastTimeRef.current = null;
       return;
     }
@@ -247,48 +346,41 @@ export function DhakaMapSim() {
       const delta = Math.min(64, now - lastTimeRef.current);
       lastTimeRef.current = now;
 
-      setProgress((prev) => {
-        const next = prev + (delta * speed) / TOTAL_DURATION_MS;
-        return next >= 1 ? 0 : next;
-      });
+      let next = progressRef.current + (delta * speed) / TOTAL_DURATION_MS;
+      if (next >= 1) next = 0;
+      progressRef.current = next;
+
+      applyVisualProgress(next);
+
+      const ph = getPhase(next);
+      const rp = ph < 2 ? 0 : ph === 2 ? clamp01((next - 0.26) / 0.18) : 1;
+      const kmRing = rp < 0.25 ? 5 : rp < 0.5 ? 10 : rp < 0.78 ? 20 : 35;
+      const tf =
+        ph === 3
+          ? clamp01((next - 0.44) / 0.2)
+          : ph === 4
+            ? clamp01((next - 0.64) / 0.2)
+            : ph === 5
+              ? clamp01((next - 0.92) / 0.08)
+              : 0;
+      const remKm = ph === 3 || ph === 4 ? Math.max(0.1, Number((scenario.tripKm * (1 - tf)).toFixed(1))) : 0;
+      const restMin = ph === 5 ? Math.min(20, Math.round(clamp01((next - 0.84) / 0.08) * 20)) : 0;
+      const pinHud = next >= 0.62 && next < 0.84;
+      const done = next >= 0.97;
+      const returning = ph === 5 && next >= 0.9;
+      const uiKey = `${ph}|${kmRing}|${remKm}|${restMin}|${pinHud ? 1 : 0}|${done ? 1 : 0}|${returning ? 1 : 0}`;
+
+      if (uiKey !== lastUiKeyRef.current) {
+        lastUiKeyRef.current = uiKey;
+        setProgress(next);
+      }
+
       rafId = window.requestAnimationFrame(tick);
     };
 
     rafId = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(rafId);
-  }, [effectivePlaying, speed]);
-
-  // Move rider motorbike puck smoothly along exact SVG splines via getPointAtLength()
-  useEffect(() => {
-    const samplePath = (el: SVGPathElement | null, t: number, fallback: Point): Point => {
-      if (!el) return fallback;
-      try {
-        const len = el.getTotalLength();
-        if (len <= 0) return fallback;
-        const pt = el.getPointAtLength(clamp01(t) * len);
-        return { x: pt.x, y: pt.y };
-      } catch {
-        return fallback;
-      }
-    };
-
-    let next: Point = scenario.riderStart;
-    if (effectiveProgress < 0.44) {
-      next = scenario.riderStart;
-    } else if (effectiveProgress < 0.64) {
-      const t = (effectiveProgress - 0.44) / 0.2;
-      next = samplePath(toDonorRef.current, t, scenario.riderStart);
-    } else if (effectiveProgress < 0.84) {
-      const t = (effectiveProgress - 0.64) / 0.2;
-      next = samplePath(toHospitalRef.current, t, scenario.donor);
-    } else if (effectiveProgress < 0.92) {
-      next = scenario.hospital;
-    } else {
-      const t = (effectiveProgress - 0.92) / 0.08;
-      next = samplePath(returnRef.current, t, scenario.hospital);
-    }
-    setPuckPos(next);
-  }, [effectiveProgress, scenario]);
+  }, [effectivePlaying, inView, speed, scenario.tripKm, applyVisualProgress]);
 
   const selectHospital = useCallback((id: HospitalId) => {
     setHospitalId(id);
@@ -471,7 +563,12 @@ export function DhakaMapSim() {
   }, [phase, scenario, activeRingKm, etaMinutes, remainingKm, restMinutes, completed, progress, tx]);
 
   return (
-    <section id="live-map" className="br-map-section" aria-labelledby="br-map-heading">
+    <section
+      id="live-map"
+      ref={sectionRef}
+      className="br-map-section"
+      aria-labelledby="br-map-heading"
+    >
       <style>{`
         .br-map-section {
           padding: 72px 0;
@@ -927,6 +1024,7 @@ export function DhakaMapSim() {
                 {phase >= 2 && (
                   <g>
                     <circle
+                      ref={ringOuterRef}
                       cx={scenario.hospital.x}
                       cy={scenario.hospital.y}
                       r={28 + ringProgress * 220}
@@ -938,6 +1036,7 @@ export function DhakaMapSim() {
                       strokeDasharray="6 6"
                     />
                     <circle
+                      ref={ringInnerRef}
                       cx={scenario.hospital.x}
                       cy={scenario.hospital.y}
                       r={20 + ringProgress * 125}
@@ -947,18 +1046,22 @@ export function DhakaMapSim() {
                       strokeWidth="1.6"
                     />
                     {phase === 2 && (
-                      <g>
+                      <g
+                        ref={ringLabelGroupRef}
+                        transform={`translate(${scenario.hospital.x - 36}, ${scenario.hospital.y - 42 - ringProgress * 92})`}
+                      >
                         <rect
-                          x={scenario.hospital.x - 36}
-                          y={scenario.hospital.y - 42 - ringProgress * 92}
+                          x="0"
+                          y="0"
                           width="72"
                           height="24"
                           rx="12"
                           fill="#0a0d12"
                         />
                         <text
-                          x={scenario.hospital.x}
-                          y={scenario.hospital.y - 26 - ringProgress * 92}
+                          ref={ringLabelTextRef}
+                          x="36"
+                          y="16"
                           textAnchor="middle"
                           fontSize="12"
                           fontWeight="700"
@@ -1111,7 +1214,10 @@ export function DhakaMapSim() {
 
                 {/* Rider motorbike puck */}
                 {phase >= 3 && (
-                  <g transform={`translate(${puckPos.x}, ${puckPos.y})`}>
+                  <g
+                    ref={puckRef}
+                    transform={`translate(${scenario.riderStart.x}, ${scenario.riderStart.y})`}
+                  >
                     <circle r="13" fill="#0a0d12" stroke="#ffffff" strokeWidth="2.5" />
                     <circle r="4.5" fill="#be123c" />
                   </g>

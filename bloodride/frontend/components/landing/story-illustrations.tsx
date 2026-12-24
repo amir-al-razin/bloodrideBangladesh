@@ -7,6 +7,7 @@ export type StoryIllustrationProps = {
   step: number;
   active?: boolean;
   className?: string;
+  hideStyles?: boolean;
 };
 
 /**
@@ -764,13 +765,17 @@ export function RideHomeCertIllustration({ className }: { className?: string }) 
   );
 }
 
+export function StoryIllustrationStyles() {
+  return <IllustrationStyles />;
+}
+
 /**
  * Dispatcher component selecting one of the 8 bespoke illustrations by 1-based step index.
  */
-export function StoryIllustration({ step, className }: StoryIllustrationProps) {
+export function StoryIllustration({ step, className, hideStyles = false }: StoryIllustrationProps) {
   return (
     <div className="br-ill-wrap">
-      <IllustrationStyles />
+      {!hideStyles && <IllustrationStyles />}
       {step === 1 && <SlipSnapIllustration className={className} />}
       {step === 2 && <VerificationGateIllustration className={className} />}
       {step === 3 && <SearchRingsIllustration className={className} />}

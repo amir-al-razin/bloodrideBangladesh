@@ -66,7 +66,7 @@ body {
   color: var(--ink);
   -webkit-font-smoothing: antialiased;
   line-height: 1.55;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 /* Latin keeps Sora / DM Sans / IBM Plex Mono; Bengali characters fall through to Hind Siliguri
    because every family stack lists var(--font-bangla) right after the Latin face.

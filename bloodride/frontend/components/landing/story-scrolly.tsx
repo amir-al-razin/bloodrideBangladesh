@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useLang } from "@/lib/i18n";
-import { StoryIllustration } from "./story-illustrations";
+import { StoryIllustration, StoryIllustrationStyles } from "./story-illustrations";
 
 type StoryStep = {
   n: number;
@@ -150,41 +150,96 @@ const STORY_STEPS: StoryStep[] = [
   },
 ];
 
+// Minimum distance advantage (px) a candidate card must win by before replacing the active step.
+const HYSTERESIS_PX = 36;
+
 export function StoryScrolly() {
   const { tx } = useLang();
   const [activeStep, setActiveStep] = useState(1);
   const [autoPlay, setAutoPlay] = useState(false);
+
+  const sectionRef = useRef<HTMLElement | null>(null);
   const cardRefs = useRef<(HTMLElement | null)[]>([]);
-  const isProgrammaticScroll = useRef(false);
+  const activeStepRef = useRef(1);
+  const ignoreScrollUntilRef = useRef(0);
+  const autoPlayRef = useRef(false);
 
-  // Track which story card is closest to the viewport reading zone
   useEffect(() => {
-    if (typeof window === "undefined" || typeof IntersectionObserver === "undefined") return;
+    activeStepRef.current = activeStep;
+  }, [activeStep]);
 
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (isProgrammaticScroll.current) return;
-        const visible = entries
-          .filter((entry) => entry.isIntersecting)
-          .sort((a, b) => b.intersectionRatio - a.intersectionRatio);
-        if (visible.length > 0) {
-          const stepAttr = Number((visible[0].target as HTMLElement).dataset.step);
-          if (stepAttr >= 1 && stepAttr <= STORY_STEPS.length) {
-            setActiveStep(stepAttr);
-          }
+  useEffect(() => {
+    autoPlayRef.current = autoPlay;
+  }, [autoPlay]);
+
+  // Single passive rAF-throttled scroll listener picks the card closest to 40% viewport height.
+  // Hysteresis prevents back-and-forth flip-flopping on borderline scroll positions.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+
+    let rafId = 0;
+
+    const evaluate = () => {
+      rafId = 0;
+
+      // Ignore scroll events during programmatic click-scroll animation.
+      if (Date.now() < ignoreScrollUntilRef.current) return;
+
+      const section = sectionRef.current;
+      if (!section) return;
+      const sectionRect = section.getBoundingClientRect();
+
+      // If the user scrolled past #journey while auto-play was on, pause cleanly.
+      if (autoPlayRef.current && (sectionRect.bottom < 120 || sectionRect.top > window.innerHeight)) {
+        setAutoPlay(false);
+      }
+
+      const readingY = window.innerHeight * 0.4;
+      let bestStep = activeStepRef.current;
+      let bestDist = Infinity;
+      let currentDist = Infinity;
+
+      for (let i = 0; i < cardRefs.current.length; i++) {
+        const el = cardRefs.current[i];
+        if (!el) continue;
+        const rect = el.getBoundingClientRect();
+        const centerY = rect.top + rect.height / 2;
+        const dist = Math.abs(centerY - readingY);
+        const stepNum = i + 1;
+        if (stepNum === activeStepRef.current) {
+          currentDist = dist;
         }
-      },
-      {
-        rootMargin: "-25% 0px -35% 0px",
-        threshold: [0.25, 0.5, 0.75],
-      },
-    );
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestStep = stepNum;
+        }
+      }
 
-    cardRefs.current.forEach((el) => {
-      if (el) observer.observe(el);
-    });
+      if (bestStep !== activeStepRef.current && bestDist + HYSTERESIS_PX < currentDist) {
+        activeStepRef.current = bestStep;
+        setActiveStep(bestStep);
+      }
+    };
 
-    return () => observer.disconnect();
+    const schedule = () => {
+      if (Date.now() >= ignoreScrollUntilRef.current && autoPlayRef.current) {
+        setAutoPlay(false);
+      }
+      if (rafId !== 0) return;
+      rafId = window.requestAnimationFrame(evaluate);
+    };
+
+    window.addEventListener("scroll", schedule, { passive: true });
+    window.addEventListener("resize", schedule, { passive: true });
+
+    // Run once on mount in case user landed mid-section.
+    evaluate();
+
+    return () => {
+      window.removeEventListener("scroll", schedule);
+      window.removeEventListener("resize", schedule);
+      if (rafId !== 0) window.cancelAnimationFrame(rafId);
+    };
   }, []);
 
   // Optional auto-play scrubber loop (disabled under prefers-reduced-motion)
@@ -196,23 +251,25 @@ export function StoryScrolly() {
     if (prefersReduced) return;
 
     const timer = window.setInterval(() => {
-      setActiveStep((prev) => (prev >= STORY_STEPS.length ? 1 : prev + 1));
+      setActiveStep((prev) => {
+        const next = prev >= STORY_STEPS.length ? 1 : prev + 1;
+        activeStepRef.current = next;
+        return next;
+      });
     }, 3600);
     return () => window.clearInterval(timer);
   }, [autoPlay]);
 
   const jumpToStep = useCallback((stepNum: number, scrollCard = false) => {
     const clamped = Math.max(1, Math.min(STORY_STEPS.length, stepNum));
+    activeStepRef.current = clamped;
     setActiveStep(clamped);
     setAutoPlay(false);
     if (scrollCard) {
       const target = cardRefs.current[clamped - 1];
       if (target) {
-        isProgrammaticScroll.current = true;
+        ignoreScrollUntilRef.current = Date.now() + 900;
         target.scrollIntoView({ behavior: "smooth", block: "center" });
-        window.setTimeout(() => {
-          isProgrammaticScroll.current = false;
-        }, 700);
       }
     }
   }, []);
@@ -220,7 +277,13 @@ export function StoryScrolly() {
   const current = STORY_STEPS[activeStep - 1] ?? STORY_STEPS[0];
 
   return (
-    <section id="journey" className="br-story-section" aria-labelledby="br-story-heading">
+    <section
+      id="journey"
+      ref={sectionRef}
+      className="br-story-section"
+      aria-labelledby="br-story-heading"
+    >
+      <StoryIllustrationStyles />
       <style>{`
         .br-story-section {
           padding: 72px 0;
@@ -294,7 +357,7 @@ export function StoryScrolly() {
           font-variant-numeric: tabular-nums;
           cursor: pointer;
           flex: none;
-          transition: background-color 0.18s ease, color 0.18s ease;
+          transition: background-color 0.16s ease, color 0.16s ease;
         }
         .br-story-pill:hover {
           background: #dfe4ee;
@@ -359,13 +422,14 @@ export function StoryScrolly() {
           flex-direction: column;
           gap: 20px;
         }
+        /* Strictly zero layout/height/transform change between active & inactive states */
         .br-story-card {
           background: var(--stone, #f2f4f7);
           border: 0;
           border-radius: 18px;
           padding: 26px;
           cursor: pointer;
-          transition: background-color 0.24s ease, transform 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+          transition: background-color 0.2s ease, color 0.2s ease;
           scroll-margin-top: 120px;
         }
         .br-story-card:hover {
@@ -374,7 +438,6 @@ export function StoryScrolly() {
         .br-story-card.on {
           background: var(--ink, #0a0d12);
           color: #ffffff;
-          transform: translateY(-2px);
         }
         .br-story-card-top {
           display: flex;
@@ -392,6 +455,7 @@ export function StoryScrolly() {
           border-radius: 999px;
           background: #ffffff;
           color: var(--ink, #0a0d12);
+          transition: background-color 0.2s ease, color 0.2s ease;
         }
         .br-story-card.on .br-story-num {
           background: var(--crimson, #be123c);
@@ -401,6 +465,7 @@ export function StoryScrolly() {
           font-size: 0.8125rem;
           font-weight: 600;
           color: var(--muted, #525b6c);
+          transition: color 0.2s ease;
         }
         .br-story-card.on .br-story-actor {
           color: var(--dark-muted, #b4bdd0);
@@ -412,6 +477,7 @@ export function StoryScrolly() {
           line-height: 1.25;
           letter-spacing: -0.015em;
           color: var(--ink, #0a0d12);
+          transition: color 0.2s ease;
         }
         .br-story-card.on .br-story-card-title {
           color: #ffffff;
@@ -421,6 +487,7 @@ export function StoryScrolly() {
           font-size: 0.9375rem;
           line-height: 1.58;
           color: var(--ink-2, #28303f);
+          transition: color 0.2s ease;
         }
         .br-story-card.on .br-story-card-body {
           color: #d7deeb;
@@ -437,6 +504,7 @@ export function StoryScrolly() {
           font-size: 0.8125rem;
           line-height: 1.48;
           font-weight: 500;
+          transition: background-color 0.2s ease, color 0.2s ease;
         }
         .br-story-chip strong {
           font-weight: 700;
@@ -466,7 +534,7 @@ export function StoryScrolly() {
           margin-bottom: 18px;
         }
 
-        /* Sticky right stage (desktop) */
+        /* Sticky right stage (desktop) - pure opacity cross-fade stack, zero remount flash */
         .br-story-stage-wrap {
           position: sticky;
           top: 96px;
@@ -476,12 +544,18 @@ export function StoryScrolly() {
           border-radius: 22px;
           padding: 24px;
         }
-        .br-story-stage-frame {
-          animation: brStoryStageIn 0.36s cubic-bezier(0.16, 1, 0.3, 1);
+        .br-story-stage-stack {
+          display: grid;
         }
-        @keyframes brStoryStageIn {
-          from { opacity: 0; transform: scale(0.975) translateY(8px); }
-          to { opacity: 1; transform: scale(1) translateY(0); }
+        .br-story-stage-layer {
+          grid-area: 1 / 1;
+          opacity: 0;
+          pointer-events: none;
+          transition: opacity 0.22s ease;
+        }
+        .br-story-stage-layer.is-active {
+          opacity: 1;
+          pointer-events: auto;
         }
         .br-story-stage-meta {
           margin-top: 18px;
@@ -514,9 +588,11 @@ export function StoryScrolly() {
         }
         .br-story-progress-fill {
           height: 100%;
+          width: 100%;
           border-radius: 999px;
           background: var(--crimson, #be123c);
-          transition: width 0.32s cubic-bezier(0.16, 1, 0.3, 1);
+          transform-origin: 0% 50%;
+          transition: transform 0.28s cubic-bezier(0.16, 1, 0.3, 1);
         }
 
         /* Bangla typographic safety */
@@ -585,9 +661,7 @@ export function StoryScrolly() {
         }
 
         @media (prefers-reduced-motion: reduce) {
-          .br-story-stage-frame {
-            animation: none !important;
-          }
+          .br-story-stage-layer,
           .br-story-card,
           .br-story-progress-fill {
             transition: none !important;
@@ -677,7 +751,7 @@ export function StoryScrolly() {
                   onClick={() => jumpToStep(step.n, false)}
                 >
                   <div className="br-story-mobile-art">
-                    <StoryIllustration step={step.n} active={isActive} />
+                    <StoryIllustration step={step.n} active={isActive} hideStyles />
                   </div>
 
                   <div className="br-story-card-top">
@@ -703,11 +777,22 @@ export function StoryScrolly() {
             })}
           </div>
 
-          {/* Right column: sticky stage */}
+          {/* Right column: sticky stage with pure cross-fade stack */}
           <aside className="br-story-stage-wrap" aria-live="polite">
             <div className="br-story-stage">
-              <div key={activeStep} className="br-story-stage-frame">
-                <StoryIllustration step={activeStep} active />
+              <div className="br-story-stage-stack">
+                {STORY_STEPS.map((step) => {
+                  const isActive = step.n === activeStep;
+                  return (
+                    <div
+                      key={step.n}
+                      className={`br-story-stage-layer ${isActive ? "is-active" : ""}`}
+                      aria-hidden={!isActive}
+                    >
+                      <StoryIllustration step={step.n} active={isActive} hideStyles />
+                    </div>
+                  );
+                })}
               </div>
 
               <div className="br-story-stage-meta">
@@ -722,7 +807,7 @@ export function StoryScrolly() {
               <div className="br-story-progress" aria-hidden="true">
                 <div
                   className="br-story-progress-fill"
-                  style={{ width: `${(activeStep / STORY_STEPS.length) * 100}%` }}
+                  style={{ transform: `scaleX(${activeStep / STORY_STEPS.length})` }}
                 />
               </div>
             </div>
