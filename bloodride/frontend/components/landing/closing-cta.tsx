@@ -187,8 +187,8 @@ export function ClosingCta() {
             </h2>
             <p className="br-close-sub">
               {tx(
-                "Send a real request without signing up, register as a donor with your rest rules protected, or explore how the hospital desk and safety locks work together.",
-                "কোনো অ্যাকাউন্ট ছাড়াই আবেদন পাঠান, বিশ্রামের সুরক্ষাসহ ডোনার হিসেবে যুক্ত হন, অথবা হাসপাতাল ডেস্ক ও নিরাপত্তার নিয়মগুলো ঘুরে দেখুন।",
+                "Send a real request without signing up, register as a donor with your rest rules protected, or join as a rider to help carry donors safely.",
+                "কোনো অ্যাকাউন্ট ছাড়াই আবেদন পাঠান, বিশ্রামের সুরক্ষাসহ ডোনার হিসেবে যুক্ত হন, অথবা ডোনারদের নিরাপদে পৌঁছে দিতে রাইডার হিসেবে যোগ দিন।",
               )}
             </p>
           </div>
@@ -204,8 +204,8 @@ export function ClosingCta() {
             <Link href="/donor" className="br-close-btn-white">
               {tx("Become a donor", "রক্তদাতা হোন")}
             </Link>
-            <Link href="/staff" className="br-close-btn-dark">
-              {tx("Hospital staff", "হাসপাতাল স্টাফ")}
+            <Link href="/rider" className="br-close-btn-dark">
+              {tx("Become a rider", "রাইডার হোন")}
             </Link>
             <Link href="/flow" className="br-close-btn-dark">
               {tx("System diagram", "সিস্টেম ডায়াগ্রাম")}

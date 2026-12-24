@@ -37,7 +37,6 @@ export function SiteHeader() {
         <nav className="nav" aria-label={tx("Primary navigation", "প্রধান নেভিগেশন")}>
           <Link href="/faq" className="nav-pill hide-sm">{tx("FAQ", "সচরাচর প্রশ্ন")}</Link>
           <Link href="/request" className="nav-pill hide-sm">{tx("Request blood", "রক্তের আবেদন")}</Link>
-          <Link href="/staff" className="nav-pill hide-sm">{tx("Hospital staff", "হাসপাতাল স্টাফ")}</Link>
           <Link href="/donor" className="btn sm">
             {/* 390px cannot hold the full English CTA and the language pill on one row, and letting
                 it wrap made the sticky header 98px in English against 70px in Bangla. The short

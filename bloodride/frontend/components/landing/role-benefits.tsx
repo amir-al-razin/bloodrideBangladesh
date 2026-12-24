@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useLang } from "@/lib/i18n";
 
-type RoleId = "family" | "donor" | "rider" | "staff" | "ops" | "leader";
+type RoleId = "family" | "donor" | "rider" | "leader";
 type Bi = [string, string];
 
 type RoleData = {
@@ -225,136 +225,6 @@ const ROLES: RoleData[] = [
     ],
   },
   {
-    id: "staff",
-    tab: ["Hospital Staff", "হাসপাতাল স্টাফ"],
-    badge: ["For blood banks", "ব্লাড ব্যাংকের জন্য"],
-    metric: ["3 taps", "৩টি বাটন"],
-    metricNote: ["Donated · Not today · Can't accept", "রক্ত দিয়েছেন · আজ নয় · নেওয়া যাবে না"],
-    headline: [
-      "Verify slips cleanly. Never type a medical reason.",
-      "স্লিপ যাচাই করুন সহজে। কোনো রোগের কারণ লিখতে হয় না।",
-    ],
-    summary: [
-      "Your desk handles only what a hospital should: checking real slips, managing shelf stock, confirming donor arrival codes, and recording one verdict.",
-      "আপনার ডেস্কে শুধু জরুরি কাজটুকুই থাকে: আসল স্লিপ যাচাই, শেলফ স্টক দেওয়া, ডোনারের আগমন কোড দেখা, আর একটি ফলাফল বাটন চাপা।",
-    ],
-    ctaLabel: ["Open hospital desk", "হাসপাতাল ডেস্ক খুলুন"],
-    ctaHref: "/staff",
-    benefits: [
-      {
-        icon: "check",
-        title: ["Human slip approval gate", "মানুষের হাতে স্লিপ যাচাই"],
-        body: [
-          "No donor alert ever leaves the system until a real staff member inspects the doctor's slip and taps Approve.",
-          "ডাক্তারের স্লিপ দেখে একজন স্টাফ অনুমোদন না দেওয়া পর্যন্ত কোনো ডোনারের কাছে অ্যালার্ট যায় না।",
-        ],
-      },
-      {
-        icon: "clock",
-        title: ["Shelf-first stock workflow", "শেলফ স্টক আগে দেওয়ার সুবিধা"],
-        body: [
-          "Issue matching blood right from your shelf and automatically start a 24-hour replacement donor search in one step.",
-          "শেলফে থাকা রক্ত সঙ্গে সঙ্গে রোগীকে দিয়ে এক ধাপেই ২৪ ঘণ্টার রিপ্লেসমেন্ট ডোনার খোঁজ চালু করা যায়।",
-        ],
-      },
-      {
-        icon: "lock",
-        title: ["Three verdict buttons only", "শুধু তিনটি ফলাফল বাটন"],
-        body: [
-          "Press Donated, Not today, or Can't accept. No reason box exists and no disease name is ever stored in the database.",
-          "রক্ত দিয়েছেন, আজ নয়, বা নেওয়া যাবে না চাপুন। কোনো কারণ লেখার ঘর নেই, কোনো রোগের নামও সংরক্ষিত হয় না।",
-        ],
-      },
-      {
-        icon: "shield",
-        title: ["Quick arrival code check", "সহজ আগমন কোড যাচাই"],
-        body: [
-          "Enter the donor's 4-digit arrival code at the counter to verify identity and unlock the rider's first-leg fare.",
-          "কাউন্টারে ডোনারের ৪ সংখ্যার আগমন কোড মিলিয়ে নিন; এতে পরিচয় নিশ্চিত হয় এবং রাইডারের ১ম ধাপের ভাড়া খোলে।",
-        ],
-      },
-    ],
-    steps: [
-      {
-        title: ["Inspect the slip", "স্লিপ যাচাই করুন"],
-        detail: ["Approve, reject, or issue matching shelf stock.", "অনুমোদন দিন, বাতিল করুন, বা শেলফ স্টক দিন।"],
-      },
-      {
-        title: ["Confirm arrival code", "আগমন কোড মিলান"],
-        detail: ["Check the donor's 4-digit code at your counter.", "কাউন্টারে ডোনারের ৪ সংখ্যার কোড যাচাই করুন।"],
-      },
-      {
-        title: ["Tap one verdict", "একটি ফলাফল চাপুন"],
-        detail: ["Donated, Not today, or Can't accept - done.", "রক্ত দিয়েছেন, আজ নয়, বা নেওয়া যাবে না - শেষ।"],
-      },
-    ],
-  },
-  {
-    id: "ops",
-    tab: ["Ops Agent", "অপস এজেন্ট"],
-    badge: ["For ops desk", "অপস ডেস্কের জন্য"],
-    metric: ["5 min", "৫ মিনিট"],
-    metricNote: ["Overdue slip rescue alert window", "দেরি হওয়া স্লিপ উদ্ধারের সময়সীমা"],
-    headline: [
-      "Step in only when a human touch saves the mission.",
-      "ঠিক তখনই হাত বাড়ান যখন মানুষের সহায়তায় মিশনটি বাঁচে।",
-    ],
-    summary: [
-      "Watch overdue approvals, connect families and donors through a phone-free call relay, unlock locked pickup codes, and follow up on unwell donors.",
-      "দেরি হওয়া অনুমোদন দেখুন, নম্বর গোপন রেখে কল রিলে করুন, লক হওয়া পিকআপ কোড খুলুন, আর অসুস্থ ডোনারের খোঁজ নিন।",
-    ],
-    ctaLabel: ["Open ops desk", "অপস ডেস্ক খুলুন"],
-    ctaHref: "/ops",
-    benefits: [
-      {
-        icon: "clock",
-        title: ["Overdue request rescue", "দেরি হওয়া আবেদনের দ্রুত সাড়া"],
-        body: [
-          "Emergency slips waiting past 5 minutes surface right at the top so no critical patient sits forgotten in a queue.",
-          "৫ মিনিটের বেশি অপেক্ষায় থাকা জরুরি স্লিপ সবার ওপরে উঠে আসে, তাই কোনো রোগী অপেক্ষায় আটকে থাকে না।",
-        ],
-      },
-      {
-        icon: "phone",
-        title: ["Human masked call relay", "নম্বর গোপন রেখে কল রিলে"],
-        body: [
-          "Bridge a family and a donor when coordination gets tricky without ever exposing either person's phone number.",
-          "দুজনের কারও ফোন নম্বর না দেখিয়েই পরিবার ও ডোনারের মধ্যে জরুরি যোগাযোগ করিয়ে দিন।",
-        ],
-      },
-      {
-        icon: "lock",
-        title: ["Locked PIN recovery", "লক হওয়া কোড আনলক"],
-        body: [
-          "After 5 wrong pickup code tries, the account locks automatically. Only Ops can verify the real situation and unlock it.",
-          "৫ বার ভুল পিকআপ কোডে অ্যাকাউন্ট নিজেই লক হয়। আসল অবস্থা যাচাই করে শুধু অপস টিম সেটি খুলতে পারে।",
-        ],
-      },
-      {
-        icon: "heart",
-        title: ["Post-donation wellness care", "রক্তদানের পর খোঁজখবর"],
-        body: [
-          "When a donor replies 'Unwell' on the next-day check-in, a callback ticket opens immediately for your team.",
-          "পরদিনের খোঁজে কোনো ডোনার 'শরীর খারাপ' জানালে সঙ্গে সঙ্গে আপনার ডেস্কে কলের তালিকা তৈরি হয়।",
-        ],
-      },
-    ],
-    steps: [
-      {
-        title: ["Spot the alert", "সতর্কবার্তা দেখুন"],
-        detail: ["Overdue slips, locked codes, or unwell replies rise first.", "দেরি হওয়া স্লিপ, লক কোড বা অসুস্থ বার্তা আগে দেখায়।"],
-      },
-      {
-        title: ["Resolve safely", "নিরাপদে সমাধান করুন"],
-        detail: ["Relay calls, verify trips, or unlock pickup codes.", "কল রিলে, ট্রিপ যাচাই, বা পিকআপ কোড আনলক করুন।"],
-      },
-      {
-        title: ["Close the loop", "কাজ শেষ করুন"],
-        detail: ["Keep every donor safe and every patient moving.", "প্রতিটি ডোনারকে নিরাপদ ও প্রতিটি আবেদন চালু রাখুন।"],
-      },
-    ],
-  },
-  {
     id: "leader",
     tab: ["Circle Leader", "সার্কেল লিডার"],
     badge: ["For campus & clubs", "ক্যাম্পাস ও ক্লাবের জন্য"],
@@ -547,26 +417,6 @@ function RoleEmblem({ role }: { role: RoleId }) {
           <circle cx="108" cy="44" r="7" fill="var(--crimson)" />
           <circle cx="168" cy="44" r="20" fill="#13793b" />
           <text x="168" y="49" textAnchor="middle" fill="#ffffff" fontSize="13" fontWeight="700" fontFamily="monospace">L2</text>
-        </>
-      )}
-      {role === "staff" && (
-        <>
-          <rect x="10" y="20" width="58" height="56" rx="14" fill="#13793b" />
-          <path d="m28 48 8 8 15-16" stroke="#ffffff" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
-          <rect x="81" y="20" width="58" height="56" rx="14" fill="rgba(255,255,255,0.14)" />
-          <circle cx="110" cy="48" r="10" stroke="#fcd34d" strokeWidth="4" />
-          <rect x="152" y="20" width="58" height="56" rx="14" fill="rgba(190,18,60,0.9)" />
-          <path d="M172 39l18 18M190 39l-18 18" stroke="#ffffff" strokeWidth="4" strokeLinecap="round" />
-        </>
-      )}
-      {role === "ops" && (
-        <>
-          <circle cx="110" cy="48" r="38" stroke="rgba(255,255,255,0.12)" strokeWidth="2.5" />
-          <circle cx="110" cy="48" r="24" stroke="rgba(255,255,255,0.22)" strokeWidth="2.5" />
-          <circle cx="110" cy="48" r="10" fill="var(--crimson)" />
-          <path d="M110 48l24-18" stroke="#6ee7b7" strokeWidth="3.5" strokeLinecap="round" />
-          <circle cx="144" cy="30" r="6" fill="#fcd34d" />
-          <circle cx="72" cy="60" r="5" fill="#6ee7b7" />
         </>
       )}
       {role === "leader" && (
@@ -918,6 +768,39 @@ export function RoleBenefits() {
           line-height: 1.5;
           color: var(--muted);
         }
+        .br-roles-behind {
+          margin-top: 20px;
+          padding: 16px 20px;
+          border-radius: 16px;
+          background: var(--stone);
+          display: flex;
+          flex-wrap: wrap;
+          align-items: center;
+          justify-content: space-between;
+          gap: 12px 20px;
+          font-size: 0.875rem;
+          line-height: 1.5;
+          color: var(--muted);
+        }
+        .br-roles-behind-links {
+          display: inline-flex;
+          flex-wrap: wrap;
+          align-items: center;
+          gap: 16px;
+          flex: none;
+        }
+        .br-roles-behind-link {
+          color: var(--ink-2);
+          font-weight: 600;
+          text-decoration: underline;
+          text-underline-offset: 3px;
+          text-decoration-color: rgba(10, 13, 18, 0.28);
+          white-space: nowrap;
+        }
+        .br-roles-behind-link:hover {
+          color: var(--crimson);
+          text-decoration-color: var(--crimson);
+        }
         @media (max-width: 900px) {
           .br-roles-bento {
             grid-template-columns: 1fr;
@@ -972,7 +855,7 @@ export function RoleBenefits() {
       <div className="container">
         <div className="br-roles-head">
           <span className="br-roles-eyebrow">
-            {tx("Six roles · One calm flow", "ছয়টি ভূমিকা · একটি সহজ ধারা")}
+            {tx("Built for our community", "আমাদের কমিউনিটির জন্য তৈরি")}
           </span>
           <h2 id="br-roles-heading" className="br-roles-title">
             {tx(
@@ -1079,6 +962,23 @@ export function RoleBenefits() {
             </ol>
           </div>
         </div>
+
+        <p className="br-roles-behind">
+          <span>
+            {tx(
+              "Behind the scenes: hospital blood banks verify every request before alerts go out, and our operations team watches over every active ride.",
+              "পর্দার আড়ালে: অ্যালার্ট যাওয়ার আগে হাসপাতালের ব্লাড ব্যাংক প্রতিটি আবেদন যাচাই করে, এবং আমাদের অপারেশনস টিম প্রতিটি সক্রিয় রাইড নজরে রাখে।",
+            )}
+          </span>
+          <span className="br-roles-behind-links">
+            <Link href="/staff" className="br-roles-behind-link">
+              {tx("Hospital desk", "হাসপাতাল ডেস্ক")}
+            </Link>
+            <Link href="/ops" className="br-roles-behind-link">
+              {tx("Ops desk", "অপস ডেস্ক")}
+            </Link>
+          </span>
+        </p>
       </div>
     </section>
   );

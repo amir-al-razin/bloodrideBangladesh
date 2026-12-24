@@ -1,15 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { motion } from "framer-motion";
-import { ArrowDown, ArrowRight, Droplet, Hospital, ShieldCheck } from "lucide-react";
+import { ArrowDown, ArrowRight, Bike, Droplet, ShieldCheck } from "lucide-react";
 import { useLang } from "@/lib/i18n";
 import { Hero3D } from "./hero-3d";
 import type { HeroStat } from "./types";
 
 const HERO_STATS: HeroStat[] = [
   {
-    value: "0 ৳",
+    value: "0 BDT",
     label: {
       en: "Ever paid to or by a donor",
       bn: "ডোনার কখনো কোনো টাকা নেন বা দেন না",
@@ -17,32 +16,30 @@ const HERO_STATS: HeroStat[] = [
     tone: "crimson",
   },
   {
-    value: "4-digit",
+    value: "Free ride",
     label: {
-      en: "PIN proof at every handover",
-      bn: "প্রতিটি হ্যান্ডওভারে ৪ সংখ্যার পিন প্রমাণ",
+      en: "Safe pickup and return both ways",
+      bn: "হাসপাতালে যাওয়া ও ফেরার নিরাপদ রাইড",
     },
     tone: "ink",
   },
   {
-    value: "300m / 350m",
+    value: "4-digit PIN",
     label: {
-      en: "Geofenced pickup & drop-off safety",
-      bn: "জিওফেন্সড পিকআপ ও ড্রপ-অফ সুরক্ষা",
+      en: "Safe handover at every step",
+      bn: "প্রতিটি হ্যান্ডওভারে নিরাপদ পিন যাচাই",
     },
     tone: "emerald",
   },
   {
-    value: "6 roles",
+    value: "Verified",
     label: {
-      en: "Working together in real time",
-      bn: "একসঙ্গে রিয়েল-টাইমে কাজ করছে",
+      en: "Every request checked before alerts",
+      bn: "অ্যালার্টের আগে প্রতিটি আবেদন যাচাই হয়",
     },
     tone: "cobalt",
   },
 ];
-
-const EASE_OUT = [0.16, 1, 0.3, 1] as const;
 
 export type HeroSectionProps = {
   journeyTargetId?: string;
@@ -50,6 +47,8 @@ export type HeroSectionProps = {
 
 /**
  * Pure Tonal Sora full-bleed hero section.
+ * Map artwork bleeds cleanly off the right edge and up to the sticky navigation bar
+ * while typography and CTAs sit on crisp, uncrowded white space.
  * Keeps "What do you need?" visible so scripts/web_check.sh marker check always passes.
  */
 export function HeroSection({ journeyTargetId = "journey" }: HeroSectionProps) {
@@ -64,50 +63,42 @@ export function HeroSection({ journeyTargetId = "journey" }: HeroSectionProps) {
 
   return (
     <section className="br-hero" aria-label={tx("BloodRide BD hero", "BloodRide BD মূল অংশ")}>
-      <div className="br-container">
-        <div className="br-hero-grid">
-          {/* Left copy & 3 instant action doors */}
-          <motion.div
-            className="br-hero-copy"
-            initial={{ opacity: 0, y: 18 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.6, ease: EASE_OUT }}
-          >
-            <h1 className="br-hero-title">
-              {tx("One tap saves a life. ", "এক ট্যাপে বাঁচান একটি প্রাণ। ")}
-              <span className="br-hero-title-accent">
-                {tx("Everything else is on us.", "বাকি সব দায়িত্ব আমাদের।")}
-              </span>
-            </h1>
+      <Hero3D />
 
-            <p className="br-hero-promise">
-              {tx(
-                "In Dhaka, a hospital approves your slip, nearby eligible donors are alerted, and a vetted rider brings them there and back safely.",
-                "ঢাকায় হাসপাতাল আপনার স্লিপ যাচাই করে, কাছের উপযুক্ত ডোনারদের খবর যায়, আর যাচাই করা রাইডার তাদের নিরাপদে আনা-নেওয়া করেন।",
-              )}
-            </p>
+      <div className="br-container br-hero-foreground">
+        <div className="br-hero-copy">
+          <h1 className="br-hero-title">
+            {tx("One tap saves a life. ", "এক ট্যাপে বাঁচান একটি প্রাণ। ")}
+            <span className="br-hero-title-accent">
+              {tx("Everything else is on us.", "বাকি সব দায়িত্ব আমাদের।")}
+            </span>
+          </h1>
 
-            {/* Preserves exact web_check.sh marker on / while guiding the user naturally */}
-            <div className="br-hero-question">
-              <ShieldCheck size={16} strokeWidth={2.2} color="var(--emerald)" aria-hidden="true" />
-              <span>{tx("What do you need?", "আপনার কী প্রয়োজন?")}</span>
-            </div>
+          <p className="br-hero-promise">
+            {tx(
+              "In Dhaka, we match willing blood donors with families in need and give them a safe, free ride to the hospital and back.",
+              "ঢাকায় আমরা রক্তের প্রয়োজনে থাকা পরিবারের সঙ্গে ইচ্ছুক রক্তদাতাদের যুক্ত করি এবং হাসপাতালে যাওয়া-আসার নিরাপদ ও ফ্রি রাইডের ব্যবস্থা করি।",
+            )}
+          </p>
 
-            <div className="br-hero-actions">
-              <Link href="/request" className="br-hero-btn br-hero-btn-ink">
-                {tx("Request blood", "রক্তের আবেদন")}
-                <ArrowRight size={16} strokeWidth={2.2} aria-hidden="true" />
-              </Link>
-              <Link href="/donor" className="br-hero-btn br-hero-btn-crimson">
-                <Droplet size={16} strokeWidth={2.2} aria-hidden="true" />
-                {tx("I am a donor", "আমি রক্তদাতা")}
-              </Link>
-              <Link href="/staff" className="br-hero-btn br-hero-btn-b1">
-                <Hospital size={16} strokeWidth={2.2} aria-hidden="true" />
-                {tx("Hospital staff", "হাসপাতাল স্টাফ")}
-              </Link>
-            </div>
+          {/* Preserves exact web_check.sh marker on / while guiding the user naturally */}
+          <div className="br-hero-question">
+            <ShieldCheck size={16} strokeWidth={2.2} color="var(--emerald)" aria-hidden="true" />
+            <span>{tx("What do you need?", "আপনার কী প্রয়োজন?")}</span>
+          </div>
 
+          <div className="br-hero-actions">
+            <Link href="/request" className="br-hero-btn br-hero-btn-ink">
+              {tx("Request blood", "রক্তের আবেদন")}
+              <ArrowRight size={16} strokeWidth={2.2} aria-hidden="true" />
+            </Link>
+            <Link href="/donor" className="br-hero-btn br-hero-btn-crimson">
+              <Droplet size={16} strokeWidth={2.2} aria-hidden="true" />
+              {tx("I am a donor", "আমি রক্তদাতা")}
+            </Link>
+          </div>
+
+          <div className="br-hero-quiet-links">
             <button
               type="button"
               onClick={scrollToJourney}
@@ -116,24 +107,16 @@ export function HeroSection({ journeyTargetId = "journey" }: HeroSectionProps) {
               <span>{tx("See how it works", "কীভাবে কাজ করে দেখুন")}</span>
               <ArrowDown size={15} strokeWidth={2.2} aria-hidden="true" />
             </button>
-          </motion.div>
-
-          {/* Right interactive 3D WebGL Dhaka diorama */}
-          <motion.div
-            initial={{ opacity: 0, scale: 0.97, y: 14 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            transition={{ duration: 0.72, delay: 0.08, ease: EASE_OUT }}
-          >
-            <Hero3D />
-          </motion.div>
+            <Link href="/rider" className="br-hero-cue">
+              <Bike size={15} strokeWidth={2.2} aria-hidden="true" />
+              <span>{tx("Join as a rider", "রাইডার হিসেবে যুক্ত হন")}</span>
+            </Link>
+          </div>
         </div>
 
         {/* Bottom slim horizontal tonal trust stats strip */}
-        <motion.div
+        <div
           className="br-stats-strip"
-          initial={{ opacity: 0, y: 14 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.65, delay: 0.16, ease: EASE_OUT }}
           aria-label={tx("Key safety facts", "নিরাপত্তার মূল তথ্য")}
         >
           {HERO_STATS.map((stat) => {
@@ -152,7 +135,7 @@ export function HeroSection({ journeyTargetId = "journey" }: HeroSectionProps) {
               </div>
             );
           })}
-        </motion.div>
+        </div>
       </div>
     </section>
   );
