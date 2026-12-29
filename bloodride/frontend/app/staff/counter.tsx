@@ -54,6 +54,8 @@ export default function Counter({ onCountChange }: { onCountChange?: (n: number)
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
+  // Kept apart from `error`: the reload that follows a refused code must not wipe why it was refused.
+  const [loadError, setLoadError] = useState("");
   const [busyId, setBusyId] = useState<number | null>(null);
 
   const load = useCallback(() => {
@@ -61,10 +63,10 @@ export default function Counter({ onCountChange }: { onCountChange?: (n: number)
       .then((r) => {
         setRows(r);
         onCountChange?.(r.length);
-        setError("");
+        setLoadError("");
       })
       .catch((e) =>
-        setError(tx(`Could not read the counter: ${errorText(e, lang)}`, `কাউন্টার পড়া গেল না: ${errorText(e, lang)}`)),
+        setLoadError(tx(`Could not read the counter: ${errorText(e, lang)}`, `কাউন্টার পড়া গেল না: ${errorText(e, lang)}`)),
       );
   }, [onCountChange, tx, lang]);
 
@@ -106,6 +108,7 @@ export default function Counter({ onCountChange }: { onCountChange?: (n: number)
         setLockedIds((prev) => ({ ...prev, [mission_id]: true }));
       }
       setError(msg);
+      setCodes((c) => ({ ...c, [mission_id]: "" }));
       load();
     } finally {
       setBusyId(null);
@@ -167,7 +170,7 @@ export default function Counter({ onCountChange }: { onCountChange?: (n: number)
       </div>
 
       {note && <p className="notice ok" style={{ marginTop: 12 }} role="status">{note}</p>}
-      {error && <p className="error" role="alert">{error}</p>}
+      {(error || loadError) && <p className="error" role="alert">{error || loadError}</p>}
       {rows.length === 0 && (
         <p className="card soft" style={{ marginTop: 14 }}>
           {tx("Nobody is on the way or at the counter right now.", "এখন কেউ পথে নেই বা কাউন্টারে নেই।")}
@@ -202,7 +205,7 @@ export default function Counter({ onCountChange }: { onCountChange?: (n: number)
               isLocked ? (
                 <div className="spread" style={{ paddingTop: 12, borderTop: "var(--hairline)" }}>
                   <span>
-                    <b style={{ color: "var(--crimson)" }}>{tx("Arrival code locked (BR039)", "আগমন কোড লক (BR039)")}</b>
+                    <b style={{ color: "var(--crimson)" }}>{tx("Arrival code locked", "আগমন কোড লক")}</b>
                     <span className="small" style={{ display: "block" }}>
                       {tx(
                         "Too many wrong attempts. Contact BloodRide Ops to verify and unlock.",
@@ -214,6 +217,12 @@ export default function Counter({ onCountChange }: { onCountChange?: (n: number)
                 </div>
               ) : (
                 <div className="row" style={{ gap: 10, alignItems: "center" }}>
+                  <p className="small" style={{ flexBasis: "100%", margin: 0 }}>
+                    {tx(
+                      "When the donor reaches the counter, ask for the 4-digit code on their phone.",
+                      "ডোনার কাউন্টারে পৌঁছালে তাঁর ফোনে থাকা ৪ সংখ্যার কোডটি চেয়ে নিন।",
+                    )}
+                  </p>
                   <PinPad
                     length={4}
                     ariaLabel={tx("4-digit arrival code", "৪ সংখ্যার কাউন্টার আগমন কোড")}
@@ -260,12 +269,22 @@ export default function Counter({ onCountChange }: { onCountChange?: (n: number)
                     type="button"
                     className="btn ghost"
                     disabled={busyId === m.mission_id}
-                    onClick={() =>
+                    onClick={() => {
+                      if (
+                        !confirm(
+                          tx(
+                            `${m.donor_first_name} will not donate today? This ends today's visit.`,
+                            `${m.donor_first_name} আজ রক্ত দেবেন না? এতে আজকের ভিজিট শেষ হবে।`,
+                          ),
+                        )
+                      ) {
+                        return;
+                      }
                       act(m.mission_id, "outcome", {
                         outcome: "not_today",
                         ...(waitDaysVal ? { wait_days: Number(waitDaysVal) } : {}),
-                      })
-                    }
+                      });
+                    }}
                   >
                     {tx("Not today", "আজ নয়")}
                   </button>
@@ -273,11 +292,39 @@ export default function Counter({ onCountChange }: { onCountChange?: (n: number)
                     type="button"
                     className="btn ghost"
                     disabled={busyId === m.mission_id}
-                    onClick={() => act(m.mission_id, "outcome", { outcome: "cannot_accept" })}
+                    onClick={() => {
+                      if (
+                        !confirm(
+                          tx(
+                            `PERMANENT: stop ${m.donor_first_name} from ever donating through BloodRide? Only if the blood bank doctor says so. If the blood just does not match this patient, press Cancel and use "Not today".`,
+                            `স্থায়ী সিদ্ধান্ত: ${m.donor_first_name} আর কখনো BloodRide-এর মাধ্যমে রক্ত দিতে পারবেন না? শুধু ব্লাড ব্যাংকের ডাক্তার বললে চাপুন। রক্ত শুধু এই রোগীর সঙ্গে না মিললে "Cancel" চাপুন এবং "আজ নয়" ব্যবহার করুন।`,
+                          ),
+                        )
+                      ) {
+                        return;
+                      }
+                      act(m.mission_id, "outcome", { outcome: "cannot_accept" });
+                    }}
                   >
                     {tx("Cannot accept", "গ্রহণ করা যাবে না")}
                   </button>
                 </div>
+                <ul className="small" style={{ margin: 0, paddingLeft: 18, color: "var(--dark-muted)" }}>
+                  <li>
+                    <b style={{ color: "#ffffff" }}>{tx("Not today", "আজ নয়")}</b>
+                    {tx(
+                      " - temporary. The donor can be asked again. Use this when the blood does not match this patient.",
+                      " - সাময়িক। এই ডোনারকে পরে আবার ডাকা যাবে। রক্ত এই রোগীর সঙ্গে না মিললে এটি চাপুন।",
+                    )}
+                  </li>
+                  <li>
+                    <b style={{ color: "#ffffff" }}>{tx("Cannot accept", "গ্রহণ করা যাবে না")}</b>
+                    {tx(
+                      " - permanent. The donor is never alerted again. Only on the blood bank doctor's decision.",
+                      " - স্থায়ী। এই ডোনার আর কখনো অ্যালার্ট পাবেন না। শুধু ব্লাড ব্যাংকের ডাক্তারের সিদ্ধান্তে।",
+                    )}
+                  </li>
+                </ul>
                 <div className="row" style={{ gap: 10 }}>
                   <label className="small" htmlFor={`wait-${m.mission_id}`} style={{ color: "var(--dark-muted)" }}>
                     {tx("Optional rest days for Not today:", "আজ নয় হলে ঐচ্ছিক বিশ্রামের দিন:")}
@@ -305,7 +352,7 @@ export default function Counter({ onCountChange }: { onCountChange?: (n: number)
                   {formatRestCountdown(m.donated_at, m.rest_minutes_left, nowMs, tx)}
                 </span>
                 {m.fare_leg1 ? (
-                  <span className="pill-badge tabular">{tx("Leg 1", "১ম ধাপ")}: Tk {m.fare_leg1}</span>
+                  <span className="pill-badge tabular">{tx("Ride there", "যাওয়া")}: Tk {m.fare_leg1}</span>
                 ) : null}
               </div>
             )}

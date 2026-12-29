@@ -267,11 +267,15 @@ async def _access_token(service_account: dict) -> str | None:
     if cached and cached[1] > time.time() + 60:
         return cached[0]
     token_uri = service_account.get("token_uri", "https://oauth2.googleapis.com/token")
-    async with httpx.AsyncClient(timeout=10) as client:
-        response = await client.post(token_uri, data={
-            "grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
-            "assertion": _signed_assertion(service_account),
-        })
+    try:
+        async with httpx.AsyncClient(timeout=10) as client:
+            response = await client.post(token_uri, data={
+                "grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
+                "assertion": _signed_assertion(service_account),
+            })
+    except Exception as exc:                       # noqa: BLE001 - push never breaks an alert
+        log.warning("[push:fcm] token exchange failed: %s: %s", type(exc).__name__, exc)
+        return None
     if response.status_code != 200:
         log.warning("[push:fcm] token exchange failed: %s %s", response.status_code, response.text[:200])
         return None
@@ -358,10 +362,14 @@ async def send_to_user(user_id: int, title: str, body: str, url: str,
     payload = {"url": url, **(data or {})}
     sent = 0
     for device in devices:
-        if device["platform"] == "webpush":
-            ok = await _webpush_send(device, title, body, url, payload)
-        else:
-            ok = await _fcm_send(device["token"], title, body, payload)
+        try:
+            if device["platform"] == "webpush":
+                ok = await _webpush_send(device, title, body, url, payload)
+            else:
+                ok = await _fcm_send(device["token"], title, body, payload)
+        except Exception as exc:                   # noqa: BLE001 - one bad device, not the round
+            log.warning("[push] device send failed: %s: %s", type(exc).__name__, exc)
+            ok = False
         if ok:
             sent += 1
     log.info("[push] user=%s devices=%s sent=%s", user_id, len(devices), sent)
@@ -496,41 +504,4 @@ async def approval_overdue(request_id: int) -> int:
         return sent
     except Exception as exc:
         log.warning("[escalation] request %s overdue push failed: %s", request_id, exc)
-        return 0
-
-
-async def standby_ping(request_id: int) -> int:
-    """Zero-PII standby ping when an incoming slip passes automated checks (staff still must approve).
-    Does NOT create donor_alert rows; only tells nearby active donors to keep alerts enabled."""
-    try:
-        async with db.pool.connection() as conn:
-            cur = await conn.execute(
-                """SELECT DISTINCT d.user_id, r.blood_group, r.component, h.name AS hospital
-                     FROM blood_request r
-                     JOIN hospital h USING (hospital_id)
-                     JOIN donor d ON d.blood_group = r.blood_group AND d.is_available
-                      AND (d.next_eligible_date IS NULL OR d.next_eligible_date <= (now() AT TIME ZONE 'Asia/Dhaka')::date)
-                      AND ST_DWithin(d.home_location, h.location, 8000)
-                     JOIN health_verdict hv ON hv.donor_id = d.user_id AND hv.verdict = 'can_donate'
-                     JOIN device_push_token t ON t.user_id = d.user_id AND t.is_active
-                    WHERE r.request_id = %s
-                    LIMIT 10""",
-                (request_id,),
-            )
-            rows = await cur.fetchall()
-        sent = 0
-        for row in rows:
-            res = await send_to_user(
-                row["user_id"],
-                f"Standby: {row['blood_group']} ({row['component']}) near {row['hospital']}",
-                "A request is awaiting blood-bank sign-off nearby. Keep alerts on if you can help.",
-                f"{config.PUBLIC_BASE_URL}/donor",
-                flavors=("donor",),
-                data={"request_id": request_id, "type": "standby_ping"},
-            )
-            sent += int(res.get("sent", 0))
-        log.info("[standby] request %s: %s zero-PII standby pings sent", request_id, sent)
-        return sent
-    except Exception as exc:
-        log.warning("[standby] request %s ping failed: %s", request_id, exc)
         return 0

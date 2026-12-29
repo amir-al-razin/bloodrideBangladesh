@@ -52,8 +52,8 @@ print_table() {
   | API health           | $API_URL/api/health
   | Database             | $DB  (on $DB_HOST:$DB_PORT)
   | Accounts             | see the block printed by scripts/seed_pilot.sh
-  | Family code          | FAMILY-UMCH
-  | Member code          | JOIN-UMCH
+  | Family code          | FAMILY-DGH
+  | Member code          | JOIN-DGH
   +----------------------+--------------------------------------------+
 
   Walkthrough: bloodride/PILOT_RUNBOOK.md

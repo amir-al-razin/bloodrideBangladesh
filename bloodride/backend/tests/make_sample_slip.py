@@ -33,8 +33,8 @@ def make(out: str, group: str = "AB-", hospital: str = "Dhaka Medical College Ho
         "Required: 1 bag whole blood",
         "Reason: surgery",
         "",
-        "Dr. Abdul Karim, MBBS, FCPS",
-        "BMDC Reg No: A-12345",
+        "Dr. Fictional Physician One, MBBS, FCPS",
+        "BMDC Reg No: X-90001",
         f"Slip ref {now:%H%M%S%f}",
     ]
     for i, line in enumerate(lines):

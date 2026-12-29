@@ -142,9 +142,9 @@ def _submit_slip(conn, image_hash: str) -> int:
 def test_automated_slip_verification_flags_near_duplicate_unknown_doctor_and_dedup(conn):
     today_str = conn.execute("SELECT to_char(current_date, 'DD/MM/YYYY') AS d").fetchone()["d"]
 
-    # 1. Valid slip with known BMDC doctor A-12345 and unique dHash -> auto_verified + doctor_verified
+    # 1. Valid slip with known BMDC doctor X-90001 and unique dHash -> auto_verified + doctor_verified
     slip1 = _submit_slip(conn, "hash-auto-1")
-    good_text = f"Dhaka Medical College Hospital\nBlood group: AB-\nDate: {today_str}\nBMDC Reg No: A-12345"
+    good_text = f"Dhaka Medical College Hospital\nBlood group: AB-\nDate: {today_str}\nBMDC Reg No: X-90001"
     r1 = conn.execute(
         "SELECT * FROM verify_slip_automated(%s, %s, %s)", (slip1, good_text, "a5a5a5a5a5a5a5a5")
     ).fetchone()

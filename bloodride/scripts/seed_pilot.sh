@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the minimal pilot database: ONE hospital (UMCH), ONE verified donor, ONE vetted rider.
+# Builds the minimal pilot database: ONE hospital (DGH Demo), ONE verified donor, ONE vetted rider.
 #
 #   bash scripts/seed_pilot.sh                 # drop and rebuild the pilot database
 #   bash scripts/seed_pilot.sh --check         # verify an existing pilot database, change nothing
@@ -96,12 +96,12 @@ COUNTS=$(psql_ -d "$DB" -At -F '|' -c "
     (SELECT count(*) FROM app_user WHERE account_type = 'admin'),
     (SELECT count(*) FROM app_user WHERE account_type = 'leader'),
     (SELECT count(*) FROM community),
-    (SELECT count(*) FROM hospital WHERE name = 'United Medical College Hospital'),
+    (SELECT count(*) FROM hospital WHERE name = 'Demo General Hospital'),
     (SELECT count(*) FROM app_user WHERE phone = '$PILOT_DONOR_PHONE' AND phone_verified_at IS NOT NULL),
     (SELECT count(*) FROM app_user WHERE phone = '$PILOT_RIDER_PHONE' AND phone_verified_at IS NOT NULL),
     (SELECT count(*) FROM rider r JOIN app_user u USING (user_id)
       WHERE u.phone = '$PILOT_RIDER_PHONE' AND r.on_duty),
-    (SELECT count(*) FROM community_invite WHERE code IN ('FAMILY-UMCH', 'JOIN-UMCH'))")
+    (SELECT count(*) FROM community_invite WHERE code IN ('FAMILY-DGH', 'JOIN-DGH'))")
 
 IFS='|' read -r N_HOSP N_DONOR N_RIDER N_STAFF N_ADMIN N_LEADER N_CIRCLE \
                 N_UMCH N_DONOR_VERIFIED N_RIDER_VERIFIED N_RIDER_DUTY N_CODES <<< "$COUNTS"
@@ -115,8 +115,8 @@ expect() {  # expect <label> <actual> <expected>
   fi
 }
 echo "== counts"
-expect "hospital (UMCH)"        "$N_HOSP"           1
-expect "UMCH present"           "$N_UMCH"           1
+expect "hospital (DGH Demo)"        "$N_HOSP"           1
+expect "DGH Demo present"           "$N_UMCH"           1
 expect "donor"                  "$N_DONOR"          1
 expect "rider"                  "$N_RIDER"          1
 expect "hospital staff"         "$N_STAFF"          1
@@ -129,7 +129,7 @@ expect "rider on duty"          "$N_RIDER_DUTY"     1
 expect "circle codes"           "$N_CODES"          2
 
 # --------------------------------------------------------------- one real flow, rolled back
-# A request at UMCH must alert exactly one donor, and that donor's mission must be taken by the one
+# A request at DGH Demo must alert exactly one donor, and that donor's mission must be taken by the one
 # rider. Everything happens inside a transaction that is rolled back, so the pilot database is left
 # with zero requests: this proves the wiring without polluting the demo.
 if [ "$fail" = "0" ]; then
@@ -148,15 +148,15 @@ DECLARE
     v_pickup char(4); v_dropoff char(4); v_arrival char(4); v_fare int; v_km numeric;
     v_result text; v_taken int;
 BEGIN
-    SELECT hospital_id INTO v_hospital FROM hospital WHERE name = 'United Medical College Hospital';
-    SELECT community_id INTO v_circle FROM community WHERE name = 'United City Pilot Circle';
+    SELECT hospital_id INTO v_hospital FROM hospital WHERE name = 'Demo General Hospital';
+    SELECT community_id INTO v_circle FROM community WHERE name = 'Demo City Pilot Circle';
     SELECT user_id INTO v_staff FROM app_user WHERE phone = current_setting('pilot.staff');
     SELECT user_id INTO v_donor FROM app_user WHERE phone = current_setting('pilot.donor');
     SELECT user_id INTO v_rider FROM app_user WHERE phone = current_setting('pilot.rider');
 
     CALL submit_request(v_hospital, 'Pilot Flow Check', '01899999999', 'O+', 1, 'urgent',
                         now() + interval '2 hours', 'pilot-flow.png',
-                        'pilot-flow-' || gen_random_uuid(), v_circle, 'FAMILY-UMCH',
+                        'pilot-flow-' || gen_random_uuid(), v_circle, 'FAMILY-DGH',
                         v_req, v_token);
     SELECT slip_id INTO v_slip FROM blood_request WHERE request_id = v_req;
     CALL review_slip(v_slip, v_staff, true);
@@ -203,13 +203,13 @@ cat <<EOF
 
 PILOT READY: $DB  (exactly 1 hospital, 1 donor, 1 rider)
 
-  Hospital   United Medical College Hospital, United City, Madani Avenue, Satarkul
-             family code FAMILY-UMCH   member code JOIN-UMCH
+  Hospital   Demo General Hospital, Dhaka (sample data)
+             family code FAMILY-DGH   member code JOIN-DGH
 
   Staff      $PILOT_STAFF_PHONE          approve slips, run the counter
-  Donor      $PILOT_DONOR_PHONE          O+, verified, 400 m from UMCH
-  Rider      $PILOT_RIDER_PHONE          on duty, 500 m from UMCH
-  Leader     $PILOT_LEADER_PHONE         United City Pilot Circle
+  Donor      $PILOT_DONOR_PHONE          O+, verified, 400 m from DGH Demo
+  Rider      $PILOT_RIDER_PHONE          on duty, 500 m from DGH Demo
+  Leader     $PILOT_LEADER_PHONE         Demo City Pilot Circle
   Ops        $PILOT_OPS_PHONE            overdue approvals, relay calls, payouts
   Password   $PILOT_PASSWORD             (same for all five accounts)
   Forced change on first sign-in: $PILOT_MUST_CHANGE

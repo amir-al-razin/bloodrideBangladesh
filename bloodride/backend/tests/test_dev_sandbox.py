@@ -2,7 +2,7 @@
 
 The suite walks the same road a human tester walks on one laptop: sign in as staff, as the donor, as
 the rider, teleport the rider onto the pickup point so BR046 passes, wind the 20-minute rest back so
-BR030 passes, and fetch the UMCH sample slip. Every fixture is created here and deleted afterwards,
+BR030 passes, and fetch the DGH Demo sample slip. Every fixture is created here and deleted afterwards,
 so the sample data is never touched.
 
 Run with `bash scripts/test.sh` (it builds a throwaway database first).
@@ -428,6 +428,9 @@ def test_sample_slip_is_a_valid_image_every_time():
     # image_hash is UNIQUE, so the same photo must never come back byte for byte
     assert hashlib.sha256(first.content).hexdigest() != hashlib.sha256(second.content).hexdigest()
     assert first.headers["cache-control"] == "no-store"
+    # the committed, drawn SAMPLE slip, never a photograph left on somebody's disk
+    assert data.startswith(dev_sandbox.SAMPLE_SLIP.read_bytes())
+    assert dev_sandbox.SAMPLE_SLIP.parent.name == "dev_assets"
 
 
 # ---------------------------------------------------------------- production lockout
@@ -457,3 +460,78 @@ def test_require_dev_mode_reads_the_flag_at_call_time(monkeypatch):
     with pytest.raises(HTTPException) as caught:
         dev_sandbox._require_dev_mode()
     assert caught.value.status_code == 404
+
+
+# ---------------------------------------------------------------- one-laptop demo safety
+def test_demo_mode_lifts_the_demo_limits_in_development_only(monkeypatch):
+    from app import ratelimit
+
+    def hits():
+        ratelimit.reset_rate_limits()
+        login = sum(bool(ratelimit.check("POST", "/api/auth/login", "1.2.3.4", "01700000000"))
+                    for _ in range(40))
+        family = sum(bool(ratelimit.check_phone("requests.phone", "01711000000")) for _ in range(40))
+        assert bool(login) == bool(family)
+        return login
+
+    monkeypatch.setattr(config, "ENVIRONMENT", "development")
+    monkeypatch.setattr(config, "DEMO_MODE", False)
+    assert hits() > 0
+    monkeypatch.setattr(config, "DEMO_MODE", True)
+    assert hits() == 0
+    for locked in ("production", "staging", "pilot"):
+        monkeypatch.setattr(config, "ENVIRONMENT", locked)
+        assert hits() > 0, locked
+
+
+@pytest.mark.parametrize("environment, pinned", [("development", True), ("production", False)])
+def test_the_laptop_location_does_not_move_a_rider_the_sandbox_placed(monkeypatch, environment, pinned):
+    monkeypatch.setattr(config, "COOKIE_SECURE", False)
+    scenario = Scenario().build()
+    try:
+        async def scenario_body(client):
+            await client.post("/api/dev/impersonate", json={"user_id": scenario.rider_id})
+            placed = (await client.post("/api/dev/teleport-rider",
+                                        json={"trip_id": scenario.mission_id,
+                                              "target": "pickup"})).json()
+            monkeypatch.setattr(config, "ENVIRONMENT", environment)
+            sent = await client.post("/api/rider/me/location", json={"lat": 23.70, "lng": 90.35})
+            assert sent.status_code == 200, sent.text
+            return placed
+
+        placed = _run(_with_app(scenario_body))
+        with conftest.connect() as c:
+            lat = c.execute("SELECT ST_Y(last_location::geometry) AS lat FROM rider WHERE user_id = %s",
+                            (scenario.rider_id,)).fetchone()["lat"]
+        assert abs(lat - (placed["lat"] if pinned else 23.70)) < 0.0005
+    finally:
+        scenario.drop()
+
+
+def test_not_today_is_not_counted_as_a_donor_who_cannot(monkeypatch):
+    monkeypatch.setattr(config, "COOKIE_SECURE", False)
+    scenario = Scenario().build()
+    try:
+        with conftest.connect() as c:
+            token = c.execute("SELECT tracking_token FROM blood_request WHERE request_id = %s",
+                              (scenario.request_id,)).fetchone()["tracking_token"]
+            row = c.execute("SELECT btrim(m.arrival_code) AS arrival, btrim(m.pickup_code) AS pickup,"
+                            " ST_Y(d.home_location::geometry) AS lat, ST_X(d.home_location::geometry) AS lng"
+                            " FROM mission m JOIN donor d ON d.user_id = m.donor_id"
+                            " WHERE m.mission_id = %s", (scenario.mission_id,)).fetchone()
+            c.execute("CALL set_rider_location(%s::int, %s, %s, NULL)",
+                      (scenario.rider_id, row["lat"], row["lng"]))
+            c.execute("CALL confirm_pickup(%s::int, %s::int, %s, NULL)",
+                      (scenario.mission_id, scenario.rider_id, row["pickup"]))
+            c.execute("CALL arrival_at_counter(%s::int, %s::int, %s, NULL)",
+                      (scenario.mission_id, scenario.staff_id, row["arrival"]))
+            c.execute("CALL record_outcome(%s::int, %s::int, 'not_today', NULL, NULL)",
+                      (scenario.mission_id, scenario.staff_id))
+
+        async def scenario_body(client):
+            return (await client.get(f"/api/track/{token}")).json()
+
+        board = _run(_with_app(scenario_body))
+        assert board["declined"] == 0 and board["accepted"] == 0
+    finally:
+        scenario.drop()

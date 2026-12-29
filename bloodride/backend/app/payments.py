@@ -18,8 +18,8 @@ from . import config
 
 
 def active_provider() -> str:
-    p = (os.getenv("PAYMENT_PROVIDER") or "sandbox").strip().lower()
-    return p if p in ("sandbox", "bkash", "sslcommerz") else "sandbox"
+    p = (os.getenv("PAYMENT_PROVIDER") or config.PAYMENT_PROVIDER or "sandbox").strip().lower()
+    return p if p in ("sandbox", "bkash", "sslcommerz") else "invalid"
 
 
 def make_gateway_ref(mission_id: int) -> str:
@@ -92,6 +92,10 @@ def start_checkout(
         }
 
     if provider == "bkash":
+        if config.IS_PRODUCTION:
+            raise RuntimeError(
+                "bKash checkout is not implemented yet (no create/execute payment call); "
+                "use sslcommerz or sandbox")
         app_key = os.getenv("BKASH_APP_KEY", "").strip()
         app_secret = os.getenv("BKASH_APP_SECRET", "").strip()
         if not app_key or not app_secret:
@@ -104,6 +108,9 @@ def start_checkout(
             "checkout_url": callback_url,
             "sandbox": os.getenv("BKASH_LIVE", "0") != "1",
         }
+
+    if provider == "invalid":
+        raise RuntimeError("PAYMENT_PROVIDER is not sandbox, sslcommerz or bkash")
 
     # Default: full local sandbox simulation using the exact same webhook path as production.
     return {
@@ -158,6 +165,8 @@ async def verify_callback(payload: dict, expected_ref: str,
     if provider == "sslcommerz":
         return await _verify_sslcommerz(payload, expected_ref, expected_amount)
     if provider == "bkash":
+        if config.IS_PRODUCTION:
+            return _refused("bkash_checkout_not_implemented")
         return await _verify_bkash(payload, expected_ref, expected_amount)
     return _refused("payment_provider_misconfigured")
 
@@ -242,7 +251,7 @@ async def _verify_bkash(payload: dict, expected_ref: str, expected_amount: int |
     if state != "completed":
         return _refused(f"not_completed:{state or 'unknown'}")
     invoice = str(data.get("merchantInvoiceNumber") or "").strip()
-    if invoice and invoice != expected_ref:
+    if invoice != expected_ref:
         return _refused("reference_mismatch")
     charged = _amount(data.get("amount"))
     if expected_amount is not None and charged != expected_amount:

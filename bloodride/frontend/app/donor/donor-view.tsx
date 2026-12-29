@@ -54,7 +54,7 @@ export default function DonorView() {
       </div>
     );
   }
-  if (!me) return <Join onDone={loadMe} />;
+  if (!me) return <Join onDone={loadMe} next={next} />;
   if (!me.is_donor) {
     return (
       <div className="banner ochre" style={{ marginTop: 28 }}>
@@ -231,7 +231,7 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
               <h2 id="donor-identity">{p.full_name}</h2>
               <div style={{ marginTop: 8 }}>
                 {waitDays ? (
-                  <span className="pill-badge ochre">
+                  <span className="pill-badge ochre" style={{ whiteSpace: "normal" }}>
                     {tx(
                       `Resting - ${waitDays} day${waitDays === 1 ? "" : "s"} left, eligible ${eligibleOn}`,
                       `বিশ্রাম - আর ${waitDays} দিন, যোগ্য হবেন ${eligibleOn}`,
@@ -306,7 +306,7 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
           </div>
           <div className="kpi-cell">
             <span className="kpi-label">{t.maxKm}</span>
-            <span className="kpi-value">{Number(p.max_km)} km</span>
+            <span className="kpi-value">{Number(p.max_km)} {tx("km", "কিমি")}</span>
           </div>
           <div className="kpi-cell">
             <span className="kpi-label">{t.perWeek}</span>
@@ -314,7 +314,7 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
           </div>
           <div className="kpi-cell">
             <span className="kpi-label">{t.cooldown}</span>
-            <span className="kpi-value">{cooldownDays}d</span>
+            <span className="kpi-value">{cooldownDays} {tx("days", "দিন")}</span>
           </div>
         </div>
 
@@ -403,7 +403,7 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
                         <span>
                           <b>{a.hospital}</b>
                           <span className="small tabular" style={{ display: "block" }}>
-                            {a.distance_km} km - {enumLabel("urgency", a.urgency, lang)} - {when(a.sent_at, lang)}
+                            {a.distance_km} {tx("km", "কিমি")} - {enumLabel("urgency", a.urgency, lang)} - {when(a.sent_at, lang)}
                           </span>
                         </span>
                       </span>

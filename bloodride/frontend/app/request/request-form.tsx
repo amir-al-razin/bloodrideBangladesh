@@ -55,12 +55,15 @@ export default function RequestForm() {
   const [needsFareHelp, setNeedsFareHelp] = useState(false);
   const [circles, setCircles] = useState<Community[]>([]);
   const [busy, setBusy] = useState(false);
+  // The page is kept alive when you leave it, so clear "Sending..." for anyone who presses Back.
+  useEffect(() => () => setBusy(false), []);
   const [attempted, setAttempted] = useState(false);
   const [error, setError] = useState("");
+  const [offline, setOffline] = useState(false);
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const galleryInputRef = useRef<HTMLInputElement | null>(null);
   const minNeededBy = useMemo(() => localInput(new Date()), []);
-  // Development only: the sandbox offers the UMCH slip photo so a walkthrough needs no file picker.
+  // Development only: the sandbox offers a sample slip photo so a walkthrough needs no file picker.
   const [devMode, setDevMode] = useState(false);
   const [sampleBusy, setSampleBusy] = useState(false);
   const [slipNote, setSlipNote] = useState("");
@@ -68,14 +71,7 @@ export default function RequestForm() {
   useEffect(() => {
     get<Hospital[]>("/api/hospitals")
       .then(setHospitals)
-      .catch(() =>
-        setError(
-          tx(
-            "Can’t reach BloodRide right now. Please try again.",
-            "এখন BloodRide-এ পৌঁছানো যাচ্ছে না। একটু পরে আবার চেষ্টা করুন।",
-          ),
-        ),
-      );
+      .catch(() => setOffline(true));
     get<Community[]>("/api/communities").then(setCircles).catch(() => {});
   }, [tx]);
 
@@ -135,11 +131,11 @@ export default function RequestForm() {
         return;
       }
       const blob = await res.blob();
-      setSlip(new File([blob], "umch-requisition-slip.jpg", { type: blob.type || "image/jpeg" }));
+      setSlip(new File([blob], "sample-requisition-slip.png", { type: blob.type || "image/png" }));
       setSlipNote(
         tx(
-          "Sample UMCH slip attached. Check the blood group, then send.",
-          "নমুনা UMCH স্লিপ যোগ করা হয়েছে। রক্তের গ্রুপ দেখে নিন, তারপর পাঠান।",
+          "Sample slip attached. Check the blood group, then send.",
+          "নমুনা স্লিপ যোগ করা হয়েছে। রক্তের গ্রুপ দেখে নিন, তারপর পাঠান।",
         ),
       );
     } catch (err) {
@@ -228,6 +224,15 @@ export default function RequestForm() {
           <p>{tx("Select the admitted hospital, patient blood group, and component.", "ভর্তি হওয়া হাসপাতাল, রক্তের গ্রুপ ও উপাদান বেছে নিন।")}</p>
         </div>
 
+        {offline && (
+          <div className="notice warn" role="alert" style={{ marginBottom: 12 }}>
+            {tx("Can’t reach BloodRide right now. Check your connection.", "এখন BloodRide-এ পৌঁছানো যাচ্ছে না। ইন্টারনেট দেখুন।")}{" "}
+            <button type="button" className="linklike" onClick={() => window.location.reload()}>
+              {tx("Try again", "আবার চেষ্টা করুন")}
+            </button>
+          </div>
+        )}
+
         {fromQr && hospital ? (
           <div className="telemetry" style={{ marginTop: 12 }}>
             <div>
@@ -238,7 +243,7 @@ export default function RequestForm() {
           </div>
         ) : (
           <label className="field">
-            <span>{tx("Affiliated hospital", "সংযুক্ত হাসপাতাল")}</span>
+            <span>{tx("Hospital", "হাসপাতাল")}</span>
             <select className="input" aria-label={tx("Hospital", "হাসপাতাল")} aria-invalid={attempted && !hospitalId} value={hospitalId} onChange={(e) => setHospitalId(e.target.value)} required>
               <option value="">{tx("Choose a hospital", "হাসপাতাল বেছে নিন")}</option>
               {hospitals.map((h) => (
@@ -372,15 +377,16 @@ export default function RequestForm() {
             onChange={(e) => setRequestMode(e.target.value as RequestMode)}
           >
             {REQUEST_MODES.map((m) => (
-              <option key={m.value} value={m.value}>
-                {mLabel(m.value)} - {lang === "bn"
-                  ? m.value === "stock_swap"
-                    ? "শেলফে থাকলে স্টক থেকে দিন, ২৪ ঘণ্টার মধ্যে রিপ্লেস করুন"
-                    : "আশেপাশের স্বেচ্ছাসেবী ডোনারদের জানান"
-                  : m.note}
-              </option>
-            ))}
-          </select>
+                <option key={m.value} value={m.value}>{mLabel(m.value)}</option>
+              ))}
+            </select>
+            <span className="hint">
+              {lang === "bn"
+                ? requestMode === "stock_swap"
+                  ? "শেলফে থাকলে স্টক থেকে দিন, ২৪ ঘণ্টার মধ্যে রিপ্লেস করুন"
+                  : "আশেপাশের স্বেচ্ছাসেবী ডোনারদের জানান"
+                : REQUEST_MODES.find((m) => m.value === requestMode)?.note}
+            </span>
         </label>
 
         <div className="grid two">
@@ -410,7 +416,7 @@ export default function RequestForm() {
             <input
               className="input tabular"
               maxLength={32}
-              placeholder="e.g. UMCH-240918"
+              placeholder="e.g. H-240918"
               value={patientUhid}
               onChange={(e) => setPatientUhid(e.target.value)}
             />
@@ -507,7 +513,7 @@ export default function RequestForm() {
           {devMode && (
             <div className="row" style={{ marginTop: 10, gap: 10 }}>
               <button type="button" className="btn ghost sm" disabled={sampleBusy} onClick={useSampleSlip}>
-                {sampleBusy ? tx("Loading slip...", "স্লিপ লোড হচ্ছে...") : tx("Use sample UMCH slip", "নমুনা UMCH স্লিপ ব্যবহার করুন")}
+                {sampleBusy ? tx("Loading slip...", "স্লিপ লোড হচ্ছে...") : tx("Use sample slip", "নমুনা স্লিপ ব্যবহার করুন")}
               </button>
               {slipNote && <span className="small" role="status">{slipNote}</span>}
             </div>

@@ -5,10 +5,6 @@ import { useEffect, useState } from "react";
 import { get, type Hospital } from "@/lib/api";
 import { useLang } from "@/lib/i18n";
 
-function isUmch(name: string): boolean {
-  return /united medical|umch/i.test(name);
-}
-
 export default function HospitalList() {
   const { tx } = useLang();
   const [hospitals, setHospitals] = useState<Hospital[] | null>(null);
@@ -16,11 +12,7 @@ export default function HospitalList() {
 
   useEffect(() => {
     get<Hospital[]>("/api/hospitals")
-      .then((list) => {
-        // Place United Medical College Hospital first when present
-        const sorted = [...list].sort((a, b) => Number(isUmch(b.name)) - Number(isUmch(a.name)));
-        setHospitals(sorted);
-      })
+      .then(setHospitals)
       .catch(() => setError(tx("Could not reach the BloodRide server", "BloodRide সার্ভারে পৌঁছানো যাচ্ছে না")));
   }, [tx]);
 
@@ -35,7 +27,6 @@ export default function HospitalList() {
             <span style={{ minWidth: 0, flex: "1 1 260px" }}>
               <span className="row" style={{ gap: 8 }}>
                 <b>{h.name}</b>
-                {isUmch(h.name) && <span className="pill-badge crimson">{tx("UMCH Pilot", "UMCH পাইলট")}</span>}
               </span>
               <span className="small" style={{ display: "block", marginTop: 2 }}>{h.address}</span>
             </span>

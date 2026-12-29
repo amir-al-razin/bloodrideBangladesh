@@ -3,6 +3,7 @@
 #
 #   bash /full/path/to/bloodrideBangladesh/start.sh demo     the demo, with sample data, in containers
 #   bash /full/path/to/bloodrideBangladesh/start.sh dev      daily development, reloads as you edit
+#   bash /full/path/to/bloodrideBangladesh/start.sh reset    clean stage demo again (dev must be running)
 #   bash /full/path/to/bloodrideBangladesh/start.sh check    the checks that decide if work is done
 #   bash /full/path/to/bloodrideBangladesh/start.sh status   what is running right now
 #   bash /full/path/to/bloodrideBangladesh/start.sh stop     stop the containers
@@ -65,6 +66,22 @@ wait_healthy() {
   return 1
 }
 
+# A checkout with its own database (bloodride/.local-db) is a stage copy. The compose stack is shared
+# by every checkout on this machine, so the compose actions must not be run from here.
+LOCAL_DB=$ROOT/bloodride/.local-db
+if [ -f "$LOCAL_DB" ]; then
+  . "$LOCAL_DB"
+  case "${1:-status}" in
+    demo|up|restart|rebuild|undocker)
+      say "'${1}' works on the shared containers and their data, so it is off in this folder. Use:  bash $ROOT/start.sh dev"
+      exit 1 ;;
+    stop|down)
+      docker stop "$BLOODRIDE_DB_CONTAINER"
+      say "database stopped. The website and API stop with Ctrl+C in the 'dev' terminal."
+      exit 0 ;;
+  esac
+fi
+
 case "${1:-status}" in
   demo|up)
     say "starting the containers (first run builds the images, about three minutes)"
@@ -75,6 +92,9 @@ case "${1:-status}" in
     ;;
   dev)
     exec bash "$ROOT/bloodride/run.sh" "${@:2}"
+    ;;
+  reset)
+    exec bash "$ROOT/bloodride/scripts/demo_reset.sh"
     ;;
   check)
     exec bash "$ROOT/bloodride/scripts/preflight.sh" "${2:-}" --full
@@ -121,7 +141,11 @@ for number, pkg in sorted(spec['packages'].items()):
       say "  (read from bloodride/.ports, written by bloodride dev; API_URL and WEB_URL override it)"
     fi
     say "containers"
-    "${COMPOSE[@]}" ps 2>/dev/null || true
+    if [ -f "$LOCAL_DB" ]; then
+      echo "  database $BLOODRIDE_DB_CONTAINER (port $BLOODRIDE_DB_PORT): $(docker inspect -f '{{.State.Status}}' "$BLOODRIDE_DB_CONTAINER" 2>/dev/null || echo 'not created yet')"
+    else
+      "${COMPOSE[@]}" ps 2>/dev/null || true
+    fi
     say "services"
     curl -sS --max-time 2 -o /dev/null -w "  api  %{http_code}\n" "$API_URL/api/health" || echo "  api  down"
     curl -sS --max-time 2 -o /dev/null -w "  web  %{http_code}\n" "$WEB_URL" || echo "  web  down"
@@ -155,7 +179,7 @@ for number, pkg in sorted(spec['packages'].items()):
     ;;
   *)
     say "unknown action: ${1}"
-    sed -n '2,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    sed -n '2,18p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
     exit 1
     ;;
 esac

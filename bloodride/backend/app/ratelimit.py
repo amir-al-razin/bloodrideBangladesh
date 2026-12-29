@@ -60,10 +60,17 @@ _LAST_SWEEP = 0.0
 _SWEEP_INTERVAL = 300.0
 
 
+def _demo() -> bool:
+    """One-laptop demo (DEMO_MODE), honoured in development only."""
+    return config.DEMO_MODE and config.ENVIRONMENT == "development"
+
+
 def _exact_rules(method: str, path: str) -> tuple[Rule, ...] | None:
     if method != "POST":
         return None
     if path == "/api/auth/login":
+        if _demo():
+            return None                 # a presenter switching accounts must not meet a 429
         return (Rule("auth.login", config.RATE_LIMIT_LOGIN, config.RATE_LIMIT_LOGIN_WINDOW,
                      "ip_phone", True),
                 Rule("auth.login_ip", 30, 60.0, "ip"))
@@ -207,8 +214,8 @@ def _evict(now: float) -> None:
 
 def check_phone(rule_name: str, phone: str, limit: int | None = None, window: float | None = None) -> Hit | None:
     """Apply a per-phone sliding window (used by multipart endpoints like POST /api/requests)."""
-    if not config.RATE_LIMIT_ENABLED or not phone:
-        return None
+    if not config.RATE_LIMIT_ENABLED or not phone or _demo():
+        return None                     # rehearsals reuse one family number
     lim = config.RATE_LIMIT_REQUESTS_PHONE if limit is None else limit
     win = config.RATE_LIMIT_REQUESTS_WINDOW if window is None else window
     rule = Rule(rule_name, lim, win, "phone", False)

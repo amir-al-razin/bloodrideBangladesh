@@ -17,6 +17,7 @@ from pydantic import BaseModel
 from .. import db, events, push
 from ..auth import any_user
 from ..route import privacy_origin, road_route
+from . import dev_sandbox
 
 router = APIRouter(prefix="/api/rider")
 
@@ -325,9 +326,10 @@ async def where_i_am(body: Location, user: dict = Depends(rider_user)):
     rider is never tracked while they are simply going about their day."""
     db.validate_bd_coords(body.lat, body.lng)
     async with db.tx() as conn:
+        lat, lng = await dev_sandbox.pinned_position(conn, user["user_id"]) or (body.lat, body.lng)
         try:
             cur = await conn.execute("CALL set_rider_location(%s::int, %s, %s, NULL)",
-                                     (user["user_id"], body.lat, body.lng))
+                                     (user["user_id"], lat, lng))
             row = await cur.fetchone()
         except psycopg.Error as exc:
             if exc.sqlstate == "BR038":

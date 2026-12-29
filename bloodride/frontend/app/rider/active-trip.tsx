@@ -115,7 +115,9 @@ export default function ActiveTripCockpit({
     <section className="stack" aria-labelledby="active-trip">
       <div className="spread">
         <h2 id="active-trip">
-          {STATUS_LABEL[activeTrip.status]
+          {activeTrip.status === "en_route" && activeTrip.pickup_at
+            ? tx("Taking donor to hospital", "ডোনারকে হাসপাতালে নিয়ে যাচ্ছেন")
+            : STATUS_LABEL[activeTrip.status]
             ? tx(STATUS_LABEL[activeTrip.status][0], STATUS_LABEL[activeTrip.status][1])
             : activeTrip.status}
         </h2>
@@ -155,7 +157,9 @@ export default function ActiveTripCockpit({
               rel="noopener noreferrer"
               className="btn red"
             >
-              {tx("Navigate", "ম্যাপ নেভিগেশন")}
+              {activeTrip.status === "en_route" && !activeTrip.pickup_at && detail.donor_lat != null
+                ? tx("Directions to donor", "ডোনারের কাছে যাওয়ার রুট")
+                : tx("Directions to hospital", "হাসপাতালে যাওয়ার রুট")}
             </a>
             {activeTrip.donor_phone && activeTrip.status === "en_route" && !activeTrip.pickup_at && (
               <a className="btn secondary" href={`tel:${activeTrip.donor_phone}`}>
@@ -178,6 +182,15 @@ export default function ActiveTripCockpit({
         </>
       )}
 
+      {detail && activeTrip.status === "en_route" && !activeTrip.pickup_at && detail.donor_lat == null && (
+        <p className="notice" role="status">
+          {tx(
+            "The donor has not shared a map pin. Call them to ask where to come.",
+            "ডোনার ম্যাপ পিন শেয়ার করেননি। কোথায় আসবেন জানতে তাঁকে কল করুন।",
+          )}
+        </p>
+      )}
+
       <div className="dark-card">
         <h3>{activeTrip.hospital}</h3>
         <p className="small" style={{ marginTop: 3 }}>{activeTrip.hospital_address}</p>
@@ -191,8 +204,8 @@ export default function ActiveTripCockpit({
           <span className="pill-badge">
             {tx(`${activeTrip.est_km} km, about ${activeTrip.est_min} min`, `${activeTrip.est_km} কিমি, প্রায় ${activeTrip.est_min} মিনিট`)}
           </span>
-          <span className="pill-badge">{tx("Leg 1", "১ম ধাপ")}: Tk {activeTrip.fare_bdt}</span>
-          <span className="pill-badge">{tx("Leg 2", "২য় ধাপ")}: Tk {activeTrip.fare_bdt}</span>
+          <span className="pill-badge">{tx("Ride there", "যাওয়া")}: Tk {activeTrip.fare_bdt}</span>
+          <span className="pill-badge">{tx("Ride home", "ফেরা")}: Tk {activeTrip.fare_bdt}</span>
         </div>
 
         {error && (
@@ -262,6 +275,8 @@ export default function ActiveTripCockpit({
                     // nothing to clean up
                   }
                   onReload(coords?.lat, coords?.lng);
+                } catch (err) {
+                  setError(errorText(err, lang));
                 } finally {
                   setBusy(false);
                 }
@@ -272,13 +287,13 @@ export default function ActiveTripCockpit({
           </div>
         )}
 
-        {/* Code lockout (BR039) */}
+        {/* Code lockout */}
         {activeTrip.code_locked_at && (
           <div
             style={{ borderTop: "1px solid rgba(255, 255, 255, 0.14)", marginTop: 16, paddingTop: 16 }}
             role="alert"
           >
-            <span className="pill-badge crimson">{tx("Code entry locked (BR039)", "কোড এন্ট্রি লক (BR039)")}</span>
+            <span className="pill-badge crimson">{tx("Code entry locked", "কোড এন্ট্রি লক")}</span>
             <p className="small" style={{ marginTop: 8 }}>
               {tx(
                 "Five incorrect attempts locked this trip. Contact BloodRide ops for manual verification.",
@@ -304,6 +319,11 @@ export default function ActiveTripCockpit({
                 ? ` (${activeTrip.code_attempts}/5 ${tx("attempts used", "চেষ্টা ব্যবহৃত")})`
                 : ""}
             </p>
+            {!activeTrip.checklist_at && (
+              <p className="small" role="status">
+                {tx("Save the safety checklist above first.", "আগে উপরের নিরাপত্তা চেকলিস্ট সংরক্ষণ করুন।")}
+              </p>
+            )}
             <div className="row" style={{ alignItems: "center" }}>
               <PinPad
                 length={4}
@@ -316,7 +336,7 @@ export default function ActiveTripCockpit({
               <button
                 className="btn red lg"
                 type="button"
-                disabled={pinEntry.length !== 4 || busy}
+                disabled={pinEntry.length !== 4 || busy || !activeTrip.checklist_at}
                 onClick={() => onSubmitCode(activeTrip.mission_id, "pickup")}
               >
                 {tx("Confirm pickup", "পিকআপ নিশ্চিত করুন")}
@@ -340,7 +360,7 @@ export default function ActiveTripCockpit({
           </div>
         )}
 
-        {/* Mandatory 20-minute donor rest lock (BR030) */}
+        {/* Mandatory 20-minute donor rest lock */}
         {activeTrip.status === "resting" && (
           <div
             style={{ borderTop: "1px solid rgba(255, 255, 255, 0.14)", marginTop: 16, paddingTop: 16 }}
@@ -350,7 +370,7 @@ export default function ActiveTripCockpit({
               <div>
                 <h3>
                   {restSecondsLeft > 0
-                    ? tx("Donor resting (BR030)", "ডোনারের বিশ্রাম চলছে (BR030)")
+                    ? tx("Donor resting", "ডোনারের বিশ্রাম চলছে")
                     : tx("Rest period complete", "বিশ্রাম শেষ")}
                 </h3>
                 <p className="small">
@@ -379,7 +399,7 @@ export default function ActiveTripCockpit({
                 setBusy(true);
                 try {
                   const r = await post<{ fare_bdt: number }>(`/api/rider/trips/${activeTrip.mission_id}/return`);
-                  setNote(tx(`Return ride unlocked. Leg 2 fare Tk ${r.fare_bdt}.`, `ফেরার রাইড চালু। ২য় ধাপের ভাড়া Tk ${r.fare_bdt}।`));
+                  setNote(tx(`Return ride unlocked. Ride home fare Tk ${r.fare_bdt}.`, `ফেরার রাইড চালু। ফেরার ভাড়া Tk ${r.fare_bdt}।`));
                   onReload(coords?.lat, coords?.lng);
                 } catch (err) {
                   setError(errorText(err, lang));
@@ -406,8 +426,8 @@ export default function ActiveTripCockpit({
                 <h3>{tx("Return ride home", "বাসায় ফেরার রাইড")}</h3>
                 <p className="small">
                   {tx(
-                    "No donation was recorded today, so there is no 20-minute wait. Unlock the return ride to take the donor safely home and earn Leg 2 fare.",
-                    "আজ রক্তদান হয়নি, তাই ২০ মিনিট অপেক্ষার দরকার নেই। ডোনারকে নিরাপদে বাসায় পৌঁছে দিতে এবং ২য় ধাপের ভাড়া পেতে ফেরার রাইড খুলুন।",
+                    "No donation was recorded today, so there is no 20-minute wait. Unlock the return ride to take the donor safely home and earn the ride home fare.",
+                    "আজ রক্তদান হয়নি, তাই ২০ মিনিট অপেক্ষার দরকার নেই। ডোনারকে নিরাপদে বাসায় পৌঁছে দিতে এবং ফেরার ভাড়া পেতে ফেরার রাইড খুলুন।",
                   )}
                 </p>
               </div>
@@ -421,7 +441,7 @@ export default function ActiveTripCockpit({
                   setBusy(true);
                   try {
                     const r = await post<{ fare_bdt: number }>(`/api/rider/trips/${activeTrip.mission_id}/return`);
-                    setNote(tx(`Return ride unlocked. Leg 2 fare Tk ${r.fare_bdt}.`, `ফেরার রাইড চালু। ২য় ধাপের ভাড়া Tk ${r.fare_bdt}।`));
+                    setNote(tx(`Return ride unlocked. Ride home fare Tk ${r.fare_bdt}.`, `ফেরার রাইড চালু। ফেরার ভাড়া Tk ${r.fare_bdt}।`));
                     onReload(coords?.lat, coords?.lng);
                   } catch (err) {
                     setError(errorText(err, lang));

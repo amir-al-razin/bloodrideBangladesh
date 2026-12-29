@@ -26,6 +26,7 @@ type Req = {
   rounds: number;
   requester: string;
   phone: string;
+  fulfilled_from_stock_at: string | null;
 };
 type Hosp = { hospital_id: number; name: string; address: string; staff: { user_id: number; full_name: string; phone: string }[] };
 type Blocked = { phone: string; full_name: string; requests: number; rejected: number };
@@ -38,6 +39,7 @@ function state(r: Req, lang: "en" | "bn"): [string, string] {
       ? [bn ? "অনুমোদনে দেরি" : "Overdue approval", "crimson"]
       : [bn ? "অনুমোদনের অপেক্ষায়" : "Waiting approval", "ochre"];
   }
+  if (r.fulfilled_from_stock_at) return [bn ? "স্টক থেকে দেওয়া হয়েছে" : "Filled from stock", "emerald"];
   if (r.status === "filled") return [bn ? "ডোনার পাওয়া গেছে" : "Donor found", "emerald"];
   if (r.accepted > 0) {
     return [

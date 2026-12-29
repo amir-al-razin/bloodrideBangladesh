@@ -9,13 +9,13 @@ BloodRide BD coordinates hospital-approved blood donations in Dhaka and provides
 1. **Zero phone number leakage to families or staff:** Families and donors communicate only through masked messages (phone-filtered) and a human Ops call relay. An assigned, vetted rider receives a one-tap `Call donor` number strictly during `en_route` pickup before `pickup_at` is confirmed; it disappears automatically from the payload once pickup is confirmed.
 2. **Verdict-only health handling:** Health readiness checks store only `can_donate` or deferral state (`health_verdict`). At the hospital counter, staff tap one of three outcome buttons (`Donated`, `Not today`, `Cannot accept`) - no disease name or medical reason is ever typed or stored.
 3. **Blood is always free:** Donors are never paid and blood is never sold. Families pay the fixed published ride fare (or a Campus Charity Fund sponsors it). No surge pricing, star ratings, batching, or rider bidding.
-4. **Human slip verification:** A doctor's requisition slip is never auto-approved. Hospital blood bank staff, the campus medical unit (United Medical College Hospital pilot), or 24-7 Ops duty verifiers inspect the slip before donor alerts leave the system.
+4. **Human slip verification:** A doctor's requisition slip is never auto-approved. Hospital blood bank staff, or 24-7 Ops duty verifiers inspect the slip before donor alerts leave the system.
 5. **Database-enforced safety rules:** Lifecycle locks, rest periods (90 days male / 120 days female), single active mission/trip constraints, 20-minute post-donation recovery (`BR030`), geofenced donor-held codes, and append-only rider payouts live in PostgreSQL.
 
 ## Surfaces & Operating Modes
 
 - **Persuade (`/`):** Introduces the mission and routes visitors cleanly through three doors: Family (`/request`), Donor (`/donor`), and Hospital Staff (`/staff`).
-- **Read (`/flow`, `/faq`, `/posters`, `/poster/[hospitalId]`):** Explains the 8-stage end-to-end architecture, safety rules, privacy guarantees, and provides printable A4 hospital QR posters (including United Medical College Hospital).
+- **Read (`/flow`, `/faq`, `/posters`, `/poster/[hospitalId]`):** Explains the 8-stage end-to-end architecture, safety rules, privacy guarantees, and provides printable A4 hospital QR posters.
 - **Operate (`/request`, `/track/[token]`, `/staff`, `/donor`, `/alert/[requestId]`, `/rider`, `/ops`, `/leader`, `/admin`, `/certificate/[donationId]`):** Role-specific operational desks built for fast triage and one-handed mobile use.
 
 ## Eight-Stage End-to-End Lifecycle

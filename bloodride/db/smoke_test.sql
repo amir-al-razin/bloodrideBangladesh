@@ -27,7 +27,7 @@ CALL send_alert_wave(currval('blood_request_request_id_seq')::int, 10, 10, NULL,
 \echo '--- 3. slip reader on OCR text (a hint for staff; it never overrides their decision)'
 SELECT * FROM auto_check_slip(currval('requisition_slip_slip_id_seq')::int,
   E'DHAKA MEDICAL COLLEGE HOSPITAL\nPatient: Rahim Uddin\nBlood group: AB (-ve)  1 bag\nDate: '
-  || to_char(current_date, 'DD/MM/YYYY') || E'\nDr. Karim, BMDC Reg No: A-12345');
+  || to_char(current_date, 'DD/MM/YYYY') || E'\nDr. Karim, BMDC Reg No: X-90001');
 
 \echo '--- 4. who was alerted'
 SELECT donor_id, distance_km, round_no FROM donor_alert

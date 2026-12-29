@@ -10,6 +10,8 @@ What a tick does, in this order:
              exactly once (blood_request.stall_notified_at, set in SQL).
   D. RELEASE an en_route claim whose rider never confirmed the pickup and whose phone has gone quiet
              (release_abandoned_ride_claims), then re-offer the trip on the riders' open board.
+Each tick also completes self-travel missions whose donor has donated and rested
+(complete_self_travel_missions): no rider exists to drop them off.
 
 Why an advisory lock: Uvicorn can run more than one worker, and a clock can fire twice. Every
 statement in the tick runs inside one transaction that first asks PostgreSQL for
@@ -80,6 +82,11 @@ async def run_escalation_tick() -> dict:
                     alert_rounds.append((request_id, res["round"]))
                 log.info("request %s: widened to round %s (%s km), %s newly alerted",
                          request_id, res["round"], res["radius_km"], res["alerted"])
+
+            # ---------------------------------------------------------------- self-travel rest is over
+            cur = await conn.execute("SELECT mission_id FROM complete_self_travel_missions()")
+            for row in await cur.fetchall():
+                log.info("mission %s: self-travel donor has rested, completed", row["mission_id"])
 
             # ---------------------------------------------------------------- B. expire
             cur = await conn.execute("SELECT request_id FROM expire_stale_requests()")

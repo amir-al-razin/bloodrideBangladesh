@@ -51,7 +51,7 @@ async def overview():
         cur = await conn.execute(
             """SELECT p.request_id, p.tracking_token, p.hospital, p.blood_group, p.bags_needed, p.urgency, p.status,
                       p.slip_status, p.created_at, p.escalated_at, p.alerted, p.seen, p.accepted, p.rounds,
-                      u.full_name AS requester, u.phone
+                      u.full_name AS requester, u.phone, r.fulfilled_from_stock_at
                  FROM v_request_progress p
                  JOIN blood_request r USING (request_id)
                  JOIN app_user u ON u.user_id = r.requester_id

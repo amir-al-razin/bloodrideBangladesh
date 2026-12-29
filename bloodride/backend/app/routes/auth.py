@@ -93,6 +93,9 @@ async def me(user: dict = Depends(any_user)):
 @router.post("/signup", status_code=201)
 async def signup(body: Signup, response: Response):
     phone = clean_phone(body.phone)
+    if body.password.strip().lower() in DEMO_PASSWORDS | {"password", "12345678"}:
+        raise HTTPException(422, {"error": "weak_password",
+                                  "message": "Choose a password that is not a shared demo password"})
     if body.blood_group not in GROUPS:
         raise HTTPException(422, {"error": "bad_blood_group", "message": "Choose your blood group"})
     async with db.tx() as conn:

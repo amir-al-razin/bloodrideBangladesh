@@ -52,7 +52,6 @@ export default function Poster() {
     );
   }
 
-  const isUmch = hospital ? /united medical|umch/i.test(hospital.name) : false;
   const isLocalhost = /^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/i.test(url);
 
   return (
@@ -67,7 +66,6 @@ export default function Poster() {
         <span style={{ fontFamily: "var(--font-sora), sans-serif", fontWeight: 700, fontSize: "1rem", letterSpacing: "-0.02em" }}>
           <span className="red">Blood</span>Ride BD
         </span>
-        {isUmch && <span className="pill-badge crimson">{tx("UMCH Pilot", "UMCH পাইলট")}</span>}
       </div>
 
       <p className="lead" style={{ margin: "12px auto 0", fontWeight: 600, color: "var(--ink)" }}>

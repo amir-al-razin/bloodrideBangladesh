@@ -6,9 +6,10 @@ import { useLang } from "@/lib/i18n";
 import { Hero3D } from "./hero-3d";
 import type { HeroStat } from "./types";
 
-const HERO_STATS: HeroStat[] = [
+const HERO_STATS: (HeroStat & { valueBn: string })[] = [
   {
     value: "0 BDT",
+    valueBn: "০ টাকা",
     label: {
       en: "Ever paid to or by a donor",
       bn: "ডোনার কখনো কোনো টাকা নেন বা দেন না",
@@ -17,6 +18,7 @@ const HERO_STATS: HeroStat[] = [
   },
   {
     value: "Free ride",
+    valueBn: "ফ্রি রাইড",
     label: {
       en: "Safe pickup and return both ways",
       bn: "হাসপাতালে যাওয়া ও ফেরার নিরাপদ রাইড",
@@ -25,6 +27,7 @@ const HERO_STATS: HeroStat[] = [
   },
   {
     value: "4-digit PIN",
+    valueBn: "৪ সংখ্যার পিন",
     label: {
       en: "Safe handover at every step",
       bn: "প্রতিটি হ্যান্ডওভারে নিরাপদ পিন যাচাই",
@@ -33,6 +36,7 @@ const HERO_STATS: HeroStat[] = [
   },
   {
     value: "Verified",
+    valueBn: "যাচাইকৃত",
     label: {
       en: "Every request checked before alerts",
       bn: "অ্যালার্টের আগে প্রতিটি আবেদন যাচাই হয়",
@@ -130,7 +134,7 @@ export function HeroSection({ journeyTargetId = "journey" }: HeroSectionProps) {
                     : "";
             return (
               <div key={stat.value} className="br-stat-pill">
-                <span className={`br-stat-value ${toneClass}`}>{stat.value}</span>
+                <span className={`br-stat-value ${toneClass}`}>{tx(stat.value, stat.valueBn)}</span>
                 <span className="br-stat-label">{tx(stat.label.en, stat.label.bn)}</span>
               </div>
             );

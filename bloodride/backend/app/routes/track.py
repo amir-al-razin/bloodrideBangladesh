@@ -12,7 +12,7 @@ import psycopg
 from fastapi import APIRouter, HTTPException, Request
 
 from .. import db, events, payments
-from ..config import ALERT_RADII_KM, APPROVAL_MINUTES, FRONTEND_URL, WAVE_MINUTES
+from ..config import (ALERT_RADII_KM, APPROVAL_MINUTES, ESCALATION_WIDEN_MINUTES, FRONTEND_URL)
 from ..route import haversine_metres
 
 router = APIRouter(prefix="/api/track")
@@ -100,10 +100,20 @@ async def snapshot(conn, token: str) -> dict | None:
         hlng = drow.pop("_home_lng", None)
         drow["route"] = _cloak_route(drow.get("route"), drow["mission_id"], hlat, hlng)
     board["donors"] = donors_rows
+    # "Not today" at the counter marks the alert declined, but that donor said yes and came:
+    # they are not one of the people who "can't".
+    cur = await conn.execute(
+        """SELECT count(DISTINCT m.donor_id)::int AS n
+             FROM mission m
+             JOIN donor_alert a USING (request_id, donor_id)
+             JOIN mission_event e USING (mission_id)
+            WHERE m.request_id = %s AND a.response = 'declined' AND e.from_status = 'at_hospital'
+              AND e.to_status IN ('cancelled', 'failed_screening')""", (board["request_id"],))
+    board["declined"] -= (await cur.fetchone())["n"]
     board.pop("tracking_token")
     board["max_rounds"] = len(ALERT_RADII_KM)
     board["radius_km"] = ALERT_RADII_KM[max(0, min(board["rounds"], len(ALERT_RADII_KM)) - 1)]
-    board["wave_minutes"] = WAVE_MINUTES
+    board["wave_minutes"] = ESCALATION_WIDEN_MINUTES
     board["approval_minutes"] = APPROVAL_MINUTES.get(board["urgency"], 15)
     # No phone number and no "show numbers" state: masked contact only (docs/DECISIONS.md, 1 Dec).
     return db.json_safe(board)         # timestamps and numerics as text
@@ -323,13 +333,20 @@ async def start_payment(token: str, body: dict):
             raise
 
     callback_url = f"{FRONTEND_URL}/api/payments/webhook"
-    return await asyncio.to_thread(
-        payments.start_checkout,
-        mission_id=mission_id,
-        amount_bdt=pres["p_amount_bdt"],
-        method=method,
-        gateway_ref=ref,
-        callback_url=callback_url,
-        customer_name=row["full_name"],
-        customer_phone=row["phone"],
-    )
+    try:
+        return await asyncio.to_thread(
+            payments.start_checkout,
+            mission_id=mission_id,
+            amount_bdt=pres["p_amount_bdt"],
+            method=method,
+            gateway_ref=ref,
+            callback_url=callback_url,
+            customer_name=row["full_name"],
+            customer_phone=row["phone"],
+        )
+    except RuntimeError as exc:
+        raise HTTPException(503, {"error": "payment_provider_unavailable",
+                                  "message": str(exc)}) from exc
+    except Exception as exc:                       # network error talking to the gateway
+        raise HTTPException(503, {"error": "payment_gateway_unavailable",
+                                  "message": "The payment gateway could not be reached. Try again."}) from exc

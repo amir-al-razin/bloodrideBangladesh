@@ -6,7 +6,7 @@
 -- built with `--no-seed` and migrations 0001-0016 (scripts/seed_pilot.sh does exactly that).
 --
 -- What it seeds:
---   United Medical College Hospital (UMCH), United City, Madani Avenue, Satarkul  23.7979, 90.4470
+--   Demo General Hospital (DGH Demo), Dhaka (sample data)  23.7979, 90.4470
 --   its known doctors, its blood bank stock, one circle with a family and a member code
 --   1 hospital staff, 1 circle leader, 1 ops admin, 1 O+ verified donor 0.4 km away,
 --   1 on-duty vetted rider 0.5 km away, a fare rate and the health questionnaire
@@ -22,7 +22,7 @@
 
 BEGIN;
 
--- 0014 installs an AFTER INSERT statement trigger on fare_rate that seeds a 40-donor United City
+-- 0014 installs an AFTER INSERT statement trigger on fare_rate that seeds a 40-donor Demo City
 -- demo. A pilot has exactly one donor, so that trigger is off for this one statement and back on
 -- immediately. The transaction means a failure cannot leave the trigger disabled.
 ALTER TABLE fare_rate DISABLE TRIGGER trg_seed_united_medical_pilot;
@@ -77,24 +77,24 @@ BEGIN
 
     -- ------------------------------------------------------------ the one hospital
     SELECT hospital_id INTO v_hospital
-      FROM hospital WHERE name = 'United Medical College Hospital';
+      FROM hospital WHERE name = 'Demo General Hospital';
     IF v_hospital IS NULL THEN
         INSERT INTO hospital (name, address, location)
-        VALUES ('United Medical College Hospital',
-                'United City, Madani Avenue, Satarkul, Dhaka 1212',
+        VALUES ('Demo General Hospital',
+                'Dhaka (sample data)',
                 ST_SetSRID(ST_MakePoint(90.4470, 23.7979), 4326)::geography)
         RETURNING hospital_id INTO v_hospital;
     END IF;
     SELECT location INTO v_loc FROM hospital WHERE hospital_id = v_hospital;
 
-    -- the two doctors whose slips UMCH actually issues (Emp. ID is what the OCR looks for)
+    -- the two doctors whose slips DGH Demo actually issues (Emp. ID is what the OCR looks for)
     INSERT INTO known_doctor (bmdc_reg_no, full_name, hospital_id, department, verified, emp_id)
-    VALUES ('UMCH-6158', 'Dr. Shuchi', v_hospital, 'Paediatrics', true, '6158')
+    VALUES ('FICT-DGH-01', 'Dr. Fictional Paediatrician One', v_hospital, 'Paediatrics', true, '9001')
     ON CONFLICT (bmdc_reg_no) DO UPDATE
        SET hospital_id = EXCLUDED.hospital_id, emp_id = EXCLUDED.emp_id, verified = true;
 
     INSERT INTO known_doctor (bmdc_reg_no, full_name, hospital_id, department, verified, emp_id)
-    VALUES ('A-71204', 'Dr. Mohammad Abdur Rahman', v_hospital, 'Paediatrics', true, '6101')
+    VALUES ('X-90006', 'Dr. Fictional Paediatrician Two', v_hospital, 'Paediatrics', true, '9002')
     ON CONFLICT (bmdc_reg_no) DO UPDATE
        SET hospital_id = EXCLUDED.hospital_id, emp_id = EXCLUDED.emp_id, verified = true;
 
@@ -116,17 +116,17 @@ BEGIN
 
     -- ------------------------------------------------------------ the one circle
     SELECT community_id INTO v_circle
-      FROM community WHERE name = 'United City Pilot Circle';
+      FROM community WHERE name = 'Demo City Pilot Circle';
     IF v_circle IS NULL THEN
         INSERT INTO community (name, kind, location, join_policy, email_domain)
-        VALUES ('United City Pilot Circle', 'area', v_loc, 'invite', 'umc.edu.bd')
+        VALUES ('Demo City Pilot Circle', 'area', v_loc, 'invite', 'dgh.example')
         RETURNING community_id INTO v_circle;
     END IF;
 
     -- the codes the hospital can print on a poster: family claims a request, member joins the circle
     INSERT INTO community_invite (code, community_id, kind, uses_left, expires_at)
-    VALUES ('FAMILY-UMCH', v_circle, 'family', NULL, now() + interval '1 year'),
-           ('JOIN-UMCH',   v_circle, 'member', NULL, NULL)
+    VALUES ('FAMILY-DGH', v_circle, 'family', NULL, now() + interval '1 year'),
+           ('JOIN-DGH',   v_circle, 'member', NULL, NULL)
     ON CONFLICT (code) DO UPDATE
        SET community_id = EXCLUDED.community_id, kind = EXCLUDED.kind;
 
@@ -134,7 +134,7 @@ BEGIN
     -- one hospital staff account (the person who approves slips at the blood bank)
     INSERT INTO app_user (community_id, full_name, phone, password_hash, account_type,
                           phone_verified_at, must_change_password, password_changed_at)
-    VALUES (v_circle, 'UMCH Blood Bank', v_staff_ph, crypt(v_pw, gen_salt('bf')), 'staff',
+    VALUES (v_circle, 'DGH Demo Blood Bank', v_staff_ph, crypt(v_pw, gen_salt('bf')), 'staff',
             now(), v_change, now())
     ON CONFLICT (phone) DO UPDATE
        SET full_name = EXCLUDED.full_name, password_hash = EXCLUDED.password_hash,
@@ -148,7 +148,7 @@ BEGIN
     -- one circle leader (posts the code, sees who is available, never sees a verdict)
     INSERT INTO app_user (community_id, full_name, phone, password_hash, account_type,
                           phone_verified_at, must_change_password, password_changed_at)
-    VALUES (v_circle, 'United City Circle Leader', v_leader_ph, crypt(v_pw, gen_salt('bf')), 'leader',
+    VALUES (v_circle, 'Demo City Circle Leader', v_leader_ph, crypt(v_pw, gen_salt('bf')), 'leader',
             now(), v_change, now())
     ON CONFLICT (phone) DO UPDATE
        SET full_name = EXCLUDED.full_name, password_hash = EXCLUDED.password_hash,
@@ -169,7 +169,7 @@ BEGIN
            account_type = 'admin', phone_verified_at = now(), must_change_password = v_change
     RETURNING user_id INTO v_ops;
 
-    -- ONE donor: O+, verified, inside the circle, 400 m from UMCH, eligible today
+    -- ONE donor: O+, verified, inside the circle, 400 m from DGH Demo, eligible today
     INSERT INTO app_user (community_id, full_name, phone, password_hash, account_type,
                           phone_verified_at, must_change_password, password_changed_at)
     VALUES (v_circle, 'Pilot Donor (O+)', v_donor_ph, crypt(v_pw, gen_salt('bf')), 'member',
@@ -197,7 +197,7 @@ BEGIN
     VALUES (v_circle, v_donor, 'invite_code')
     ON CONFLICT DO NOTHING;
 
-    -- ONE rider: vetted, on duty, 500 m from UMCH, with a live GPS fix
+    -- ONE rider: vetted, on duty, 500 m from DGH Demo, with a live GPS fix
     INSERT INTO app_user (community_id, full_name, phone, password_hash, account_type,
                           phone_verified_at, must_change_password, password_changed_at)
     VALUES (v_circle, 'Pilot Rider', v_rider_ph, crypt(v_pw, gen_salt('bf')), 'member',
@@ -221,8 +221,8 @@ BEGIN
     -- the numbers the ops desk rings when a blood bank is late (edit before a real pilot)
     INSERT INTO ops_contact (role, name, phone, sort) VALUES
       ('Ops on call',   'BloodRide duty phone', v_ops_ph, 1),
-      ('Blood bank',    'UMCH blood bank',      v_staff_ph, 2),
-      ('Triage nurse',  'UMCH triage',          v_staff_ph, 3)
+      ('Blood bank',    'DGH Demo blood bank',      v_staff_ph, 2),
+      ('Triage nurse',  'DGH Demo triage',          v_staff_ph, 3)
     ON CONFLICT DO NOTHING;
 
     RAISE NOTICE 'pilot seeded: hospital %, circle %, donor %, rider %',

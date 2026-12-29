@@ -29,6 +29,8 @@ def _flag(name: str, default: bool = False) -> bool:
 
 ENVIRONMENT = os.getenv("ENVIRONMENT", "development").strip().lower()
 IS_PRODUCTION = ENVIRONMENT == "production"
+# One laptop rehearsing with the same demo accounts and family number. run.sh sets it; it has no effect outside development.
+DEMO_MODE = _flag("DEMO_MODE", False)
 
 DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://postgres@localhost:5433/bloodride")
 FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:3000").rstrip("/")
@@ -263,6 +265,12 @@ def production_config_problems(env: dict | None = None) -> list[str]:
     if secure_on and frontend.startswith("http://") and not _parse_bool(values.get("ALLOW_INSECURE_COOKIE")):
         problems.append("COOKIE_SECURE=true with an http:// FRONTEND_URL: the browser drops the cookie "
                         "(set ALLOW_INSECURE_COOKIE=1 only for a deliberate plain-HTTP test)")
+
+    payment_provider = (values.get("PAYMENT_PROVIDER") or "sandbox").strip().lower()
+    if payment_provider == "bkash":
+        problems.append("PAYMENT_PROVIDER=bkash checkout is not implemented; use sslcommerz or sandbox")
+    elif payment_provider not in ("sandbox", "sslcommerz"):
+        problems.append("PAYMENT_PROVIDER must be sandbox or sslcommerz")
 
     raw_origins = (values.get("CORS_ORIGINS") or "").strip()
     if raw_origins and any(o.strip() == "*" for o in raw_origins.split(",")):

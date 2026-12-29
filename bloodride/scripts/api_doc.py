@@ -5,10 +5,11 @@
 Why generate it: a contract written by hand drifts the first week. This one cannot.
 """
 import json
+import os
 import pathlib
 import urllib.request
 
-BASE = "http://localhost:8000"
+BASE = os.getenv("API_URL", "http://localhost:8000")
 OUT = pathlib.Path(__file__).resolve().parent.parent.parent / "docs" / "API.md"
 
 # The dev-sandbox routes are real routes that are absent from the only deployment that matters
@@ -58,8 +59,8 @@ def main() -> None:
         "Every route lives under `/api` and answers JSON. Sign-in is a cookie (`br_session`); the family",
         "pages need no account and use a private tracking link instead.",
         "",
-        "Routes in the **Development only** section are mounted by `app/main.py` only when `ENVIRONMENT`",
-        "is not `production`, and answer 404 in a pilot or any other deployment.",
+        "Routes in the **Development only** section are mounted only when `ENVIRONMENT` is not",
+        "`production`/`prod`/`staging`/`pilot`, and answer 404 in production or any other deployment.",
         "",
     ]
     order = [name for name, *_ in GROUPS]

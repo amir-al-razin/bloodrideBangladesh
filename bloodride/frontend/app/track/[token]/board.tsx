@@ -1,8 +1,10 @@
 "use client";
 
+import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
+  ApiError,
   formatClockTime,
   get,
   post,
@@ -24,6 +26,23 @@ type PendingCheckout = {
   suggested_trx_id?: string;
   checkout_url?: string;
 };
+
+// What the family reads for each stage of a donor's visit: [English, Bangla].
+const DONOR_STAGE: Record<string, [string, string]> = {
+  reserved: ["Said yes", "রাজি হয়েছেন"],
+  en_route: ["On the way", "পথে আছেন"],
+  at_hospital: ["At the blood bank", "ব্লাড ব্যাংকে আছেন"],
+  donated: ["Gave blood", "রক্ত দিয়েছেন"],
+  resting: ["Gave blood, resting", "রক্ত দিয়েছেন, বিশ্রামে"],
+  returning: ["Gave blood, going home", "রক্ত দিয়েছেন, বাসায় ফিরছেন"],
+  completed: ["Gave blood", "রক্ত দিয়েছেন"],
+  cancelled: ["Could not donate", "রক্ত দিতে পারেননি"],
+  failed_screening: ["Could not donate", "রক্ত দিতে পারেননি"],
+};
+const COMING = ["reserved", "en_route"];
+const GAVE = ["donated", "resting", "returning", "completed"];
+// The rider stays with the donor until they are home, so the map lasts as long as the trip does.
+const ON_TRIP = [...COMING, "at_hospital", "resting", "returning"];
 
 type Step = { title: string; text: string; state: "done" | "now" | "todo" };
 
@@ -99,6 +118,7 @@ export default function Board() {
   const [data, setData] = useState<TrackBoardData | null>(null);
   const [live, setLive] = useState(false);
   const [error, setError] = useState("");
+  const [badLink, setBadLink] = useState(false);
   const [copied, setCopied] = useState(false);
   const [checkout, setCheckout] = useState<PendingCheckout | null>(null);
   const [payBusy, setPayBusy] = useState(false);
@@ -186,16 +206,38 @@ export default function Board() {
       if (!poll) poll = setInterval(() => get<TrackBoardData>(`/api/track/${token}`).then(setData).catch(() => {}), 5000);
     };
     es.onopen = () => { if (poll) { clearInterval(poll); poll = undefined; } };
-    get<TrackBoardData>(`/api/track/${token}`).then(setData).catch((e) => setError(errorText(e, lang)));
+    get<TrackBoardData>(`/api/track/${token}`).then(setData).catch((e) => {
+      setBadLink(e instanceof ApiError && e.status === 404);
+      setError(errorText(e, lang));
+    });
     const tick = setInterval(() => get<TrackBoardData>(`/api/track/${token}`).then(setData).catch(() => {}), 30_000);
     return () => { es.close(); clearInterval(tick); if (poll) clearInterval(poll); };
   }, [token, lang]);
 
-  if (error) {
+  if (error && !data && !badLink) {
+    return (
+      <main className="container narrow stack">
+        <h1>{tx("Can’t load your request", "আপনার আবেদন লোড করা যাচ্ছে না")}</h1>
+        <p className="error">{error}</p>
+        <p>{tx("Your request is not lost. Keep this link.", "আপনার আবেদন হারায়নি। এই লিংকটি রেখে দিন।")}</p>
+        <div className="row">
+          <button type="button" className="btn red" onClick={() => window.location.reload()}>{tx("Try again", "আবার চেষ্টা করুন")}</button>
+        </div>
+      </main>
+    );
+  }
+  if (badLink) {
     return (
       <main className="container narrow">
         <h1>{tx("Request not found", "আবেদনটি পাওয়া যায়নি")}</h1>
         <p className="error">{error}</p>
+        <p>
+          {tx(
+            "Open the full link from your request. If you cannot find it, send the request again.",
+            "আবেদনের সময় পাওয়া পুরো লিংকটি খুলুন। খুঁজে না পেলে আবার আবেদন করুন।",
+          )}
+        </p>
+        <Link className="btn red" href="/request">{tx("Request blood", "রক্তের আবেদন করুন")}</Link>
       </main>
     );
   }
@@ -211,6 +253,9 @@ export default function Board() {
   const expired = data.status === "expired";
   const rejected = data.slip_status === "rejected";
   const searchOver = data.slip_status === "verified" && data.accepted === 0 && data.rounds >= data.max_rounds && !data.fulfilled_from_stock_at;
+
+  const given = data.donors.filter((d) => GAVE.includes(d.mission_status)).length;
+  const allGiven = given > 0 && given >= data.bags_needed;
 
   async function copyLink() {
     const ok = await copyToClipboard(window.location.href);
@@ -244,9 +289,11 @@ export default function Board() {
               </p>
             </div>
           </div>
-          <span className={`pill-badge ${live ? "emerald" : "ochre"}`}>
+          {!(rejected || cancelled || expired || data.fulfilled_from_stock_at) && (
+          <span className={`pill-badge ${live ? "emerald" : "ochre"}`} style={{ flexShrink: 0 }}>
             <span className="dot" />{live ? tx("Live", "লাইভ") : tx("Reconnecting", "আবার যুক্ত হচ্ছে")}
           </span>
+          )}
         </div>
 
         <div className="row" style={{ gap: 8, marginTop: 16 }}>
@@ -278,19 +325,33 @@ export default function Board() {
       {rejected || cancelled || expired ? (
         <div className="notice" style={{ marginTop: 20 }}>
           <b>
-            {expired
-              ? tx("This blood request has expired.", "এই রক্তের আবেদনের মেয়াদ শেষ হয়ে গেছে।")
-              : cancelled
-                ? tx("This request was cancelled.", "এই আবেদনটি বাতিল করা হয়েছে।")
-                : tx("The hospital did not approve this request.", "হাসপাতাল এই আবেদনটি অনুমোদন করেনি।")}
+            {rejected
+              ? tx("The hospital did not approve this request.", "হাসপাতাল এই আবেদনটি অনুমোদন করেনি।")
+              : expired
+                ? tx("This blood request has expired.", "এই রক্তের আবেদনের মেয়াদ শেষ হয়ে গেছে।")
+                : tx("This request was cancelled.", "এই আবেদনটি বাতিল করা হয়েছে।")}
           </b>{" "}
           {tx(
             "If blood is still needed, ask the blood bank desk for a new slip and send the request again.",
             "এখনো রক্ত লাগলে ব্লাড ব্যাংক ডেস্ক থেকে নতুন স্লিপ নিয়ে আবার আবেদন পাঠান।",
           )}
+          <div style={{ marginTop: 12 }}>
+            <Link className="btn red" href="/request">{tx("Request blood again", "আবার রক্তের আবেদন করুন")}</Link>
+          </div>
         </div>
       ) : (
         <>
+          {allGiven && (
+            <div className="banner emerald" style={{ marginTop: 20 }} role="status">
+              <span>
+                <b>{tx("The blood has been given.", "রক্ত দেওয়া হয়ে গেছে।")}</b>
+                <span className="small" style={{ display: "block" }}>
+                  {tx("The blood bank takes it from here. Ask at their desk.", "এরপরের কাজ ব্লাড ব্যাংকের। তাদের ডেস্কে খোঁজ নিন।")}
+                </span>
+              </span>
+            </div>
+          )}
+
           <ol className="timeline card" style={{ marginTop: 20, padding: "24px 24px 4px" }} aria-live="polite">
             {steps(data, lang, tx).map((s, i) => (
               <li key={s.title} className={s.state}>
@@ -330,7 +391,9 @@ export default function Board() {
                       <b style={{ fontSize: "1.1rem" }}>{d.donor}</b>
                       <span className="small tabular" style={{ display: "block" }}>
                         {tx(`${d.distance_km} km from the hospital`, `হাসপাতাল থেকে ${d.distance_km} কিমি`)}
-                        {d.rider
+                        {!COMING.includes(d.mission_status)
+                          ? ""
+                          : d.rider
                           ? tx(` - rider ${d.rider} (${d.rider_plate}) is bringing them`, ` - রাইডার ${d.rider} (${d.rider_plate}) নিয়ে আসছেন`)
                           : d.car_booked_at
                             ? tx(" - car booked by BloodRide Ops", " - BloodRide অপস গাড়ি বুক করেছে")
@@ -344,7 +407,11 @@ export default function Board() {
                                 : tx(" - waiting for a rider", " - রাইডারের অপেক্ষায়")}
                       </span>
                     </span>
-                    <span className="pill-badge">{enumLabel("mission", d.mission_status, lang)}</span>
+                    <span className="pill-badge">
+                      {DONOR_STAGE[d.mission_status]
+                        ? tx(...DONOR_STAGE[d.mission_status])
+                        : enumLabel("mission", d.mission_status, lang)}
+                    </span>
                   </li>
                 ))}
               </ul>
@@ -477,8 +544,9 @@ export default function Board() {
           )}
 
           {(() => {
-            const withRider = data.donors.find((d) => d.rider);
+            const withRider = data.donors.find((d) => d.rider && ON_TRIP.includes(d.mission_status));
             if (!withRider) return null;
+            const coming = COMING.includes(withRider.mission_status);
             return (
               <section className="stack" style={{ marginTop: 20 }}>
                 <div className="spread">
@@ -490,13 +558,15 @@ export default function Board() {
                             `Your rider was seen at ${formatClockTime(withRider.rider_seen_at)}.`,
                             `আপনার রাইডারকে ${formatClockTime(withRider.rider_seen_at)}-এ দেখা গেছে।`,
                           )
-                        : tx(
+                        : !coming
+                          ? tx("The rider is staying with your donor.", "রাইডার আপনার ডোনারের সঙ্গে আছেন।")
+                          : tx(
                             "Your rider is on the way. The dot appears when their phone reports a position.",
                             "আপনার রাইডার পথে আছেন। ফোন থেকে লোকেশন এলে সবুজ বিন্দুটি দেখা যাবে।",
                           )}
                     </p>
                   </div>
-                  {withRider.route_minutes ? (
+                  {coming && withRider.route_minutes ? (
                     <span className="pill-badge tabular">
                       {tx(
                         `About ${withRider.route_minutes} ${withRider.route_minutes === 1 ? "minute" : "minutes"} by road`,
@@ -541,7 +611,7 @@ export default function Board() {
           {data.donors.length > 0 && (
             <Thread
               token={token}
-              closed={cancelled || rejected || expired}
+              closed={cancelled || rejected || expired || data.donors.every((d) => d.mission_status === "completed")}
               donors={data.donors.map((d) => ({ mission_id: d.mission_id, donor: d.donor }))}
             />
           )}

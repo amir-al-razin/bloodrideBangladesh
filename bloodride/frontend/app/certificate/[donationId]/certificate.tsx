@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { ApiError, get, post } from "@/lib/api";
+import { ApiError, get, getMe, post } from "@/lib/api";
 import { monthName, useLang, errorText } from "@/lib/i18n";
 import LoadingCards from "@/components/loading";
 
@@ -26,6 +26,11 @@ export default function Certificate() {
   const [c, setC] = useState<Cert | null>(null);
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
+  // The signed-in donor owns this certificate, so the printed letter can say whose it is.
+  const [donorName, setDonorName] = useState("");
+  useEffect(() => {
+    getMe().then((m) => setDonorName(m?.full_name ?? "")).catch(() => {});
+  }, []);
 
   useEffect(() => {
     get<Cert>(`/api/me/certificates/${donationId}`)
@@ -78,8 +83,8 @@ export default function Certificate() {
         <p style={{ fontSize: "1rem", lineHeight: 1.6 }}>
           {tx("This is to record that a voluntary blood donation was made at ", "এই সনদটি এই মর্মে যে স্বেচ্ছায় রক্তদান করা হয়েছে ")}
           <b>{c.hospital}</b>
-          {c.hospital_address ? `, ${c.hospital_address}` : ""}{" "}
-          {tx("on", "তারিখে")} <b>{date}</b>
+          {c.hospital_address ? `, ${c.hospital_address}` : ""}
+          {tx(" on ", "-এ ")}<b>{date}</b>{tx("", " তারিখে")}
           {tx(
             ", accompanied by BloodRide BD, who provide the transport and escort at no cost to the donor.",
             ", BloodRide BD-এর যাতায়াত ও রাইডারসহায়তা নিয়ে, যার জন্য ডোনারকে কোনো খরচ দিতে হয় না।",
@@ -101,6 +106,7 @@ export default function Certificate() {
             "এই রক্তদানে আসা-যাওয়ায় কর্মদিবসের কিছুটা সময় লেগেছে। অনুপস্থিতিটিকে চিকিৎসার অ্যাপয়েন্টমেন্ট হিসাবে গণ্য করুন: এটি ছিল স্বেচ্ছায় রক্তদান, যা BloodRide BD আয়োজন করে রাইডারসহ সম্পন্ন করেছে।",
           )}
         </p>
+        {donorName && <p><b>{tx("Donor", "রক্তদাতা")}: {donorName}</b></p>}
         <p className="small tabular">{date} - {c.hospital} - {tx("donation", "রক্তদান")} #{c.donation_id}</p>
       </section>
 

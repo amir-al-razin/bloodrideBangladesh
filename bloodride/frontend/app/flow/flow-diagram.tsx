@@ -68,7 +68,7 @@ const SCENARIOS: ScenarioMeta[] = [
     label: "Acute Emergency: Shelf Stock + 24h Replacement",
     headline: "Patient gets cross-matched blood immediately; replacement donor arrives within 24 hours",
     summary:
-      "When United Medical College Hospital (UMCH) or a partner blood bank already holds matching RCC or Whole Blood on the shelf, Stage 2 issues Hospital Stock right away and opens a 24-hour replacement search across Stages 3-8.",
+      "When the hospital blood bank already holds matching RCC or Whole Blood on the shelf, Stage 2 issues Hospital Stock right away and opens a 24-hour replacement search across Stages 3-8.",
     badges: [
       { text: "Shelf issue in minutes", tone: "emerald" },
       { text: "24h replacement donor", tone: "crimson" },
@@ -137,7 +137,7 @@ const ACTORS: Actor[] = [
 
 const ACTOR_META: Record<Exclude<ActorId, "all">, { label: string; dotClass: string }> = {
   family: { label: "Family", dotClass: "c-family" },
-  staff: { label: "Hospital / UMCH Staff", dotClass: "c-staff" },
+  staff: { label: "Hospital Staff", dotClass: "c-staff" },
   donor: { label: "Donor", dotClass: "c-donor" },
   rider: { label: "Rider", dotClass: "c-rider" },
   ops: { label: "Ops & Leader", dotClass: "c-ops" },
@@ -152,11 +152,11 @@ const STAGES: Stage[] = [
     title: "Requisition intake & automated triage",
     actors: ["family"],
     steps: [
-      "Family scans the hospital QR poster (such as United Medical College Hospital) with no login required.",
-      "Selects blood group and component (Whole Blood, RCC, Plt Apheresis, or FFP) and uploads the UMCH-style doctor's slip photo.",
+      "Family scans the hospital QR poster with no login required.",
+      "Selects blood group and component (Whole Blood, RCC, Plt Apheresis, or FFP) and uploads the doctor's slip photo.",
       "Automated checks run SHA-256 exact hash + 64-bit dHash perceptual duplicate detection (<= 8 Hamming bits) and OCR extraction for Emp. ID, BMDC, and UHID.",
       "Round 0 requires a verified community Circle Invite Code; unverified circle claims are blocked and route straight to widening distance rings.",
-      "Zero-PII standby ping confirms intake immediately while keeping messaging locked until a donor accepts.",
+      "No donor is contacted until the hospital blood bank approves the request.",
     ],
     fallback: {
       trigger: "Automated gate before staff review",
@@ -178,7 +178,7 @@ const STAGES: Stage[] = [
     title: "Human verification & shelf-first check",
     actors: ["staff", "ops"],
     steps: [
-      "Blood bank staff, the UMCH campus medical unit, or a 24-7 Ops duty verifier inspects the slip photo alongside automated safety flags.",
+      "Blood bank staff or a 24-7 Ops duty verifier inspects the slip photo alongside automated safety flags.",
       "Slips are never auto-approved: a verified human must issue stock, approve live search, or reject with a clear reason (BR002).",
       "Shelf-first check verifies whether matching Hospital Stock can be cross-matched right away.",
     ],
@@ -215,12 +215,12 @@ const STAGES: Stage[] = [
     actors: ["donor", "ops"],
     steps: [
       "Round 0 alerts proven circle members only when the request carried a valid Circle Invite Code.",
-      "Every 5 minutes, distance rings widen (5 km -> 10 km -> 20 km -> 35 km) using fresh donor location (<= 6 hours) or registered area.",
+      "Every 8 minutes, distance rings widen (5 km -> 10 km -> 20 km -> 35 km) using fresh donor location (<= 6 hours) or registered area.",
       "Database filters automatically skip donors inside medical rest (90d male / 120d female), ineligible verdicts, weekly alert caps, active missions, or quiet hours (bypassed for emergencies).",
       "Alerts deliver via Donor PWA push, web inbox, and Telegram.",
     ],
     fallback: {
-      trigger: "If alerts do not convert in 5 minutes",
+      trigger: "If alerts do not convert in 8 minutes",
       title: "Ops & Circle Leader call queue",
       detail:
         "Ops Desk and Circle Leaders see a tele-recruitment call queue of eligible nearby or circle donors so rare groups still get respectful human outreach.",
@@ -509,7 +509,7 @@ export default function FlowDiagram() {
         <div className="flow-header-meta">
           <span className="pill-badge crimson">{tx("Blood is always free", "রক্ত সবসময় বিনামূল্যে")}</span>
           <span className="pill-badge emerald">{tx("Zero family phone exposure", "পরিবারের ফোন নম্বর কখনো প্রকাশ পায় না")}</span>
-          <span className="pill-badge">{tx("UMCH pilot + Dhaka blood banks", "UMCH পাইলট + ঢাকার ব্লাড ব্যাংক")}</span>
+          <span className="pill-badge">{tx("Demonstration with sample data", "নমুনা তথ্যের প্রদর্শনী")}</span>
         </div>
       </div>
 

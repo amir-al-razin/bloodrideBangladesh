@@ -204,8 +204,8 @@ for k,v in d.items(): print(f'  {k}: {len(v)} row(s)')
 assert all(isinstance(v, list) for v in d.values())"
 ok "reports answer"
 
-step "16. United Medical College Hospital blood bank stock smoke check"
-UMCH_STOCK=$($DB -c "SELECT count(*) FROM blood_bank_stock s JOIN hospital h USING (hospital_id) WHERE h.name ILIKE '%United Medical College%'")
-[ "${UMCH_STOCK:-0}" -ge 1 ] && ok "UMCH blood_bank_stock present ($UMCH_STOCK rows)" || die "UMCH blood_bank_stock missing"
+step "16. Demo General Hospital blood bank stock smoke check"
+DGH_STOCK=$($DB -c "SELECT count(*) FROM blood_bank_stock s JOIN hospital h USING (hospital_id) WHERE h.name ILIKE '%Demo General Hospital%'")
+[ "${DGH_STOCK:-0}" -ge 1 ] && ok "DGH Demo blood_bank_stock present ($DGH_STOCK rows)" || die "DGH Demo blood_bank_stock missing"
 
 printf '\n\033[1mThe whole journey ran.\033[0m request %s, mission %s, donation %s\n' "$RID" "$MISSION" "$DONATION"

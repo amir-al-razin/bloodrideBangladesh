@@ -8,8 +8,8 @@ const FAQS: { q: [string, string]; a: [string, string]; href?: string; link?: [s
   {
     q: ["What is BloodRide BD?", "BloodRide BD কী?"],
     a: [
-      "A blood donation dispatch and escorted transport system in Dhaka, piloted with United Medical College Hospital (UMCH) and partner blood banks. A hospital verifies a request, we match an eligible donor nearby, and a vetted rider brings that donor to the blood bank and safely home again.",
-      "ঢাকায় রক্তদান ব্যবস্থাপনা ও রাইডারসহ যাতায়াতের একটি সেবা, যা ইউনাইটেড মেডিকেল কলেজ হাসপাতাল (UMCH) ও সহযোগী ব্লাড ব্যাংকের সঙ্গে পরীক্ষামূলকভাবে চলছে। হাসপাতাল আবেদন যাচাই করে, আমরা কাছের উপযুক্ত ডোনার খুঁজে দিই, আর যাচাই করা রাইডার তাঁকে ব্লাড ব্যাংকে নিয়ে গিয়ে নিরাপদে বাসায় পৌঁছে দেন।",
+      "A blood donation dispatch and escorted transport system designed for Dhaka. What you see here is a demonstration with sample data: no hospital or blood bank has partnered with it yet. A hospital verifies a request, we match an eligible donor nearby, and a vetted rider brings that donor to the blood bank and safely home again.",
+      "ঢাকার জন্য তৈরি রক্তদান ব্যবস্থাপনা ও রাইডারসহ যাতায়াতের একটি সেবা। এখানে যা দেখছেন তা নমুনা তথ্য দিয়ে একটি প্রদর্শনী: কোনো হাসপাতাল বা ব্লাড ব্যাংক এখনো এর সঙ্গে যুক্ত হয়নি। হাসপাতাল আবেদন যাচাই করে, আমরা কাছের উপযুক্ত ডোনার খুঁজে দিই, আর যাচাই করা রাইডার তাঁকে ব্লাড ব্যাংকে নিয়ে গিয়ে নিরাপদে বাসায় পৌঁছে দেন।",
     ],
     href: "/request",
     link: ["I need blood", "আমার রক্ত দরকার"],
@@ -24,8 +24,8 @@ const FAQS: { q: [string, string]; a: [string, string]; href?: string; link?: [s
   {
     q: ["Why do you need the doctor's slip, and can it be reused?", "ডাক্তারের স্লিপ কেন লাগে, আর একই স্লিপ আবার ব্যবহার করা যাবে?"],
     a: [
-      "No donor should ever be alerted for an unverified request. Every slip runs through SHA-256 exact duplicate blocking, 64-bit dHash perceptual near-duplicate checks, and OCR registry checks, then a human at the blood bank, UMCH campus medical unit, or 24-7 Ops verifier must approve or reject it before a single alert goes out.",
-      "যাচাই না হওয়া কোনো আবেদনের জন্য কোনো ডোনারকে অ্যালার্ট দেওয়া হয় না। প্রতিটি স্লিপ SHA-256 হুবহু ডুপ্লিকেট ব্লকিং, ৬৪-বিট dHash মিল-মিল যাচাই আর OCR রেজিস্ট্রি যাচাইয়ের মধ্য দিয়ে যায়, এরপর ব্লাড ব্যাংক, UMCH ক্যাম্পাস মেডিকেল ইউনিট বা ২৪-৭ অপস যাচাইকারীর একজন মানুষ অনুমোদন বা বাতিল না করা পর্যন্ত একটি অ্যালার্টও বেরোয় না।",
+      "No donor should ever be alerted for an unverified request. Every slip runs through SHA-256 exact duplicate blocking, 64-bit dHash perceptual near-duplicate checks, and OCR registry checks, then a human at the blood bank or a 24-7 Ops verifier must approve or reject it before a single alert goes out.",
+      "যাচাই না হওয়া কোনো আবেদনের জন্য কোনো ডোনারকে অ্যালার্ট দেওয়া হয় না। প্রতিটি স্লিপ SHA-256 হুবহু ডুপ্লিকেট ব্লকিং, ৬৪-বিট dHash মিল-মিল যাচাই আর OCR রেজিস্ট্রি যাচাইয়ের মধ্য দিয়ে যায়, এরপর ব্লাড ব্যাংক বা ২৪-৭ অপস যাচাইকারীর একজন মানুষ অনুমোদন বা বাতিল না করা পর্যন্ত একটি অ্যালার্টও বেরোয় না।",
     ],
   },
   {

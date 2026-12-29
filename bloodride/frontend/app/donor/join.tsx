@@ -19,9 +19,9 @@ const CAPSULE_ORDER = ["O+", "A+", "B+", "AB+", "O-", "A-", "B-", "AB-"];
 const GROUP_CHOICES = CAPSULE_ORDER.filter((g) => (GROUPS as readonly string[]).includes(g));
 
 /** Signed out: sign up as a donor, or sign in. */
-export default function Join({ onDone }: { onDone: () => void }) {
+export default function Join({ onDone, next }: { onDone: () => void; next?: string | null }) {
   const { lang, tx } = useLang();
-  const [mode, setMode] = useState<"join" | "signin">("join");
+  const [mode, setMode] = useState<"join" | "signin">(next ? "signin" : "join");
   const [communities, setCommunities] = useState<Community[]>([]);
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
@@ -86,6 +86,15 @@ export default function Join({ onDone }: { onDone: () => void }) {
           {tx("I have an account", "আমার অ্যাকাউন্ট আছে")}
         </button>
       </div>
+
+      {next?.startsWith("/alert/") && (
+        <p className="notice" role="status">
+          {tx(
+            "A blood request is waiting. Sign in and it opens right away.",
+            "একটি রক্তের অনুরোধ অপেক্ষা করছে। সাইন ইন করলেই সেটি খুলে যাবে।",
+          )}
+        </p>
+      )}
 
       {mode === "signin" ? (
         <SignIn

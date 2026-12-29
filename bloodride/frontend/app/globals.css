@@ -792,7 +792,7 @@ select.input {
   flex-wrap: wrap;
   gap: 4px;
   padding: 5px;
-  border-radius: var(--radius-pill);
+  border-radius: 27px; /* a pill on one row, still a tidy card when the options wrap */
   background: var(--input-bg);
   max-width: 100%;
 }
@@ -1260,6 +1260,9 @@ select.input {
   background: #ffffff;
   border-color: var(--ink);
 }
+/* Grey slots disappear into a grey card. */
+.card:not(.accent) .pin-pad:not(.dark) .pin-pad-slot { background: #ffffff; }
+
 .pin-pad-slot:disabled {
   opacity: 0.5;
   cursor: not-allowed;

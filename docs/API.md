@@ -5,14 +5,14 @@ Generated from the running API by `bloodride/scripts/api_doc.py`. Do not edit by
 Every route lives under `/api` and answers JSON. Sign-in is a cookie (`br_session`); the family
 pages need no account and use a private tracking link instead.
 
-Routes in the **Development only** section are mounted by `app/main.py` only when `ENVIRONMENT`
-is not `production`, and answer 404 in a pilot or any other deployment.
+Routes in the **Development only** section are mounted only when `ENVIRONMENT` is not
+`production`/`prod`/`staging`/`pilot`, and answer 404 in production or any other deployment.
 
 ## Family (no account)
 
 | Route | What it does |
 |---|---|
-| `GET` `/api/communities` | The circles a donor can belong to, and a family can aim a request at. |
+| `GET` `/api/communities` | Circles a family can aim a request at or a donor can join; join_policy/email_domain included. |
 | `GET` `/api/hospitals` | The hospitals a family can choose from, for the QR poster and the form. |
 | `GET` `/api/hospitals/{hospital_id}` | One hospital, by id. |
 | `GET` `/api/hospitals/{hospital_id}/donors` | Eligible, available donors per blood group within the first-round radius of a hospital. |
@@ -165,7 +165,7 @@ demo can fast-forward a rest timer or impersonate a role without touching the da
 | `POST` `/api/dev/escalation-tick` | Run the 60-second worker now, for a demo that cannot wait. Same lock and same database |
 | `POST` `/api/dev/fast-forward-rest` | Wind the 20-minute rest back, on the column the BR030 check actually reads. |
 | `POST` `/api/dev/impersonate` | Sign in as somebody real, or sign out. One browser, every role, no password typing. |
-| `GET` `/api/dev/sample-slip` | The UMCH requisition slip photo, for one click on /request in development. |
+| `GET` `/api/dev/sample-slip` | A synthetic requisition slip, for one click on /request in development. |
 | `GET` `/api/dev/state` | Who is signed in, which database is wired, and the one-click personas it contains. |
 | `POST` `/api/dev/teleport-rider` | Put the rider's phone where the geofence needs it, through the real location procedure. |
 | `POST` `/api/dev/test-webpush` | Send one notification to the signed-in persona (or to any browser-registered donor). This |

@@ -19,7 +19,6 @@ single-browser walkthrough the tester is the donor, the rider and the counter at
 this module does not exist.
 """
 import json
-import os
 import uuid
 from pathlib import Path
 from typing import Literal
@@ -32,23 +31,13 @@ from ..auth import current_user
 from ..config import SESSION_COOKIE
 from .auth import _set_session_cookie          # the same cookie the password login sets
 
-_resolved = Path(__file__).resolve()
-REPO_ROOT = _resolved.parents[4] if len(_resolved.parents) > 4 else _resolved.parents[-1]
-
-# A database with this few donors is a pilot database (1/1/1 UMCH); a demo database has 3,000+.
+# A database with this few donors is a pilot database (1/1/1 DGH Demo); a demo database has 3,000+.
 # Module level so a test can move the line instead of building a second database.
 PILOT_DONOR_MAX = 10
 
-# Optional: a real photograph of a UMCH requisition slip. The file is gitignored, so the endpoint
-# falls back to a generated PNG and the tests never depend on one person's laptop.
-SAMPLE_SLIP = Path(os.getenv("DEV_SAMPLE_SLIP") or
-                   (REPO_ROOT / "blood-requisition-slip-united-medicals.jpeg"))
-
-# A valid 1x1 PNG, byte for byte: the last resort so a fresh clone still has an image to upload.
-FALLBACK_PNG = bytes.fromhex(
-    "89504e470d0a1a0a0000000d494844520000000100000001080200000090"
-    "7753de0000000c4944415408d763f8cfc000000301010018dd8db10000"
-    "000049454e44ae426082")
+# A drawn slip, marked SAMPLE, with a made-up hospital, doctor and patient. It is committed, so a
+# fresh checkout has it. Never point this at a photograph of a real slip.
+SAMPLE_SLIP = Path(__file__).resolve().parent.parent / "dev_assets" / "sample_slip.png"
 
 
 _LOCKED_ENVIRONMENTS = {"prod", "production", "staging", "pilot"}
@@ -186,9 +175,9 @@ async def _staff_persona(conn, active: dict | None) -> dict | None:
     rows = await cur.fetchall()
     if not rows:
         return None
-    umch = next((r for r in rows if "united medical" in (r["hospital"] or "").lower()), None)
-    if umch and (active is None or active["hospital_id"] == umch["hospital_id"]):
-        return umch
+    demo = next((r for r in rows if "demo general" in (r["hospital"] or "").lower()), None)
+    if demo and (active is None or active["hospital_id"] == demo["hospital_id"]):
+        return demo
     if active is not None:
         same = next((r for r in rows if r["hospital_id"] == active["hospital_id"]), None)
         if same:
@@ -428,6 +417,26 @@ async def impersonate(body: ImpersonateBody, response: Response,
 
 
 # ---------------------------------------------------------------- GPS teleport
+# Riders the sandbox has placed. The demo laptop's own location keeps arriving from the rider page and
+# would move them off the pickup point, so it is replaced by this position until the database changes.
+_GPS_PINS: dict[int, tuple[float, float]] = {}
+
+
+async def pinned_position(conn, rider_id: int) -> tuple[float, float] | None:
+    """The sandbox position for this rider, or None. Always None in production."""
+    pin = _GPS_PINS.get(rider_id)
+    if pin is None or production_locked():
+        return None
+    cur = await conn.execute(
+        """SELECT 1 FROM rider WHERE user_id = %s
+              AND ST_DWithin(last_location, ST_SetSRID(ST_MakePoint(%s, %s), 4326)::geography, 1)""",
+        (rider_id, pin[1], pin[0]))
+    if await cur.fetchone() is None:          # the database was reset or somebody else wrote it
+        del _GPS_PINS[rider_id]
+        return None
+    return pin
+
+
 class TeleportBody(BaseModel):
     trip_id: int | None = None                  # a rider's "trip" is one mission row
     target: Literal["pickup", "midway", "hospital"] = "pickup"
@@ -473,6 +482,7 @@ async def teleport_rider(body: TeleportBody):
     except HTTPException as exc:
         raise HTTPException(409, {"error": "not_on_a_trip",
                                   "message": "That trip is no longer open for tracking"}) from exc
+    _GPS_PINS[row["rider_id"]] = (lat, lng)
     events.broadcaster.publish(str(row["request_id"]))     # in-process fan-out, same tick
 
     return {"ok": True, "trip_id": row["mission_id"], "target": body.target,
@@ -516,16 +526,13 @@ async def fast_forward_rest(body: FastForwardBody):
 # ---------------------------------------------------------------- sample slip
 @router.get("/sample-slip")
 async def sample_slip():
-    """The UMCH requisition slip photo, for one click on /request in development.
+    """A synthetic requisition slip, for one click on /request in development.
 
     A unique trailer is appended to the bytes because `requisition_slip.image_hash` is UNIQUE: the
-    same photo may not create two requests, and a walkthrough is run more than once. Decoders stop
+    same picture may not create two requests, and a walkthrough is run more than once. Decoders stop
     at the image end marker, so the picture is unchanged.
     """
-    if SAMPLE_SLIP.is_file():
-        data, media_type = SAMPLE_SLIP.read_bytes(), "image/jpeg"
-    else:
-        data, media_type = FALLBACK_PNG, "image/png"
+    data = SAMPLE_SLIP.read_bytes()
     marker = f"\nBR-DEV-SAMPLE {uuid.uuid4().hex}\n".encode()
-    return Response(content=data + marker, media_type=media_type,
+    return Response(content=data + marker, media_type="image/png",
                     headers={"Cache-Control": "no-store"})

@@ -1,5 +1,5 @@
 """Comprehensive tests for Wave 1A overhaul:
-- 0014: UMCH pilot seed, OCR slip format (Emp. ID, UHID, component, 0+ve, dates),
+- 0014: DGH Demo pilot seed, OCR slip format (Emp. ID, UHID, component, 0+ve, dates),
         blood_bank_stock & fulfill_from_stock, thalassemia cohorts
 - 0015: crypto PINs, 5-attempt code lockout (BR039), GPS geofencing (BR046),
         immutable split-leg rider payouts (BR040), ops ride vouchers,
@@ -52,11 +52,11 @@ async def _with_pool(coro_fn):
 
 
 # ----------------------------------------------------------------------
-# 1. UMCH pilot seed & OCR slip verification (0014)
+# 1. DGH Demo pilot seed & OCR slip verification (0014)
 # ----------------------------------------------------------------------
-def test_umch_pilot_seed_present(conn):
+def test_dgh_demo_pilot_seed_present(conn):
     umch = conn.execute(
-        "SELECT hospital_id FROM hospital WHERE name = 'United Medical College Hospital'"
+        "SELECT hospital_id FROM hospital WHERE name = 'Demo General Hospital'"
     ).fetchone()
     assert umch is not None
     hid = umch["hospital_id"]
@@ -69,7 +69,7 @@ def test_umch_pilot_seed_present(conn):
     assert staff_row is not None and staff_row["hospital_id"] == hid
 
     comm = conn.execute(
-        "SELECT community_id, join_policy FROM community WHERE name = 'United City (UMC & UIU)'"
+        "SELECT community_id, join_policy FROM community WHERE name = 'Demo City (DGH Demo & Demo University)'"
     ).fetchone()
     assert comm is not None and comm["join_policy"] == "invite"
 
@@ -86,13 +86,13 @@ def test_umch_pilot_seed_present(conn):
     assert [(r["phone"], r["on_duty"]) for r in riders] == [("01900000004", True), ("01900000005", True)]
 
     doc = conn.execute(
-        "SELECT bmdc_reg_no, emp_id, hospital_id FROM known_doctor WHERE emp_id = '6158' AND hospital_id = %s",
+        "SELECT bmdc_reg_no, emp_id, hospital_id FROM known_doctor WHERE emp_id = '9001' AND hospital_id = %s",
         (hid,),
     ).fetchone()
-    assert doc is not None and doc["bmdc_reg_no"] == "UMCH-6158"
+    assert doc is not None and doc["bmdc_reg_no"] == "FICT-DGH-01"
 
     dmch_doc = conn.execute(
-        "SELECT hospital_id FROM known_doctor WHERE bmdc_reg_no = 'A-12345'"
+        "SELECT hospital_id FROM known_doctor WHERE bmdc_reg_no = 'X-90001'"
     ).fetchone()
     assert dmch_doc["hospital_id"] == 1
 
@@ -103,26 +103,26 @@ def test_umch_pilot_seed_present(conn):
     assert stock is not None and stock["units_available"] >= 1
 
 
-def test_umch_ocr_slip_handles_emp_id_uhid_component_zero_o_and_short_dates(conn):
-    umch_id = conn.execute(
-        "SELECT hospital_id FROM hospital WHERE name = 'United Medical College Hospital'"
+def test_dgh_demo_ocr_slip_handles_emp_id_uhid_component_zero_o_and_short_dates(conn):
+    dgh_id = conn.execute(
+        "SELECT hospital_id FROM hospital WHERE name = 'Demo General Hospital'"
     ).fetchone()["hospital_id"]
     today = db_today(conn)
     short_date = today.strftime("%-d.%m.%y") if sys.platform != "win32" else today.strftime("%d.%m.%y")
 
     row = conn.execute(
         "CALL submit_request(%s, 'Raiyan Parent', '01688881111', 'O+', 1, 'scheduled', "
-        "now() + interval '1 day', 'umch.jpg', %s)",
-        (umch_id, "umch-" + uuid.uuid4().hex),
+        "now() + interval '1 day', 'dgh.jpg', %s)",
+        (dgh_id, "dgh-" + uuid.uuid4().hex),
     ).fetchone()
     sid = slip_of(conn, row["p_request_id"])
 
     ocr_text = (
-        f"United Medical College Hospital\n"
+        f"Demo General Hospital\n"
         f"UHID : 1000029174\n"
         f"Component: Plt Apheresis\n"
         f"6. Patient blood group, if known 0 +ve (documented)\n"
-        f"Doctor: Dr Shuchi  Emp. ID: 6158  Date: {short_date}\n"
+        f"Doctor: Dr Fictional One  Emp. ID: 9001  Date: {short_date}\n"
     )
     res = conn.execute(
         "SELECT * FROM verify_slip_automated(%s, %s, %s)",
@@ -137,7 +137,7 @@ def test_umch_ocr_slip_handles_emp_id_uhid_component_zero_o_and_short_dates(conn
     ).fetchone()
     assert slip_row["detected_component"] == "plt_apheresis"
     assert slip_row["patient_uhid"] == "1000029174"
-    assert slip_row["doctor_reg_no"] == "6158"
+    assert slip_row["doctor_reg_no"] == "9001"
     assert slip_row["issued_on"] == today
 
 
@@ -146,7 +146,7 @@ def test_zero_before_plus_only_normalizes_standalone_o_blood_group(conn):
     sid = slip_of(conn, rid)
     today_str = db_today(conn).strftime("%d-%b-%Y")
     # '10+' must NOT be rewritten to '1O+'
-    text = f"Dhaka Medical College Hospital\nUnits: 10+\nDate: {today_str}\nBMDC Reg No: A-12345"
+    text = f"Dhaka Medical College Hospital\nUnits: 10+\nDate: {today_str}\nBMDC Reg No: X-90001"
     res = conn.execute("SELECT * FROM auto_check_slip(%s, %s)", (sid, text)).fetchone()
     assert "blood_group" in res["failed_checks"]
     assert "date" not in res["failed_checks"]
@@ -156,32 +156,32 @@ def test_zero_before_plus_only_normalizes_standalone_o_blood_group(conn):
 # 2. Blood bank stock & fulfill_from_stock (0014)
 # ----------------------------------------------------------------------
 def test_fulfill_from_stock_decrements_and_spawns_replacement(conn):
-    umch_id = conn.execute(
-        "SELECT hospital_id FROM hospital WHERE name = 'United Medical College Hospital'"
+    dgh_id = conn.execute(
+        "SELECT hospital_id FROM hospital WHERE name = 'Demo General Hospital'"
     ).fetchone()["hospital_id"]
-    umch_staff = staff_of(conn, umch_id)
+    dgh_staff = staff_of(conn, dgh_id)
 
     conn.execute(
         """INSERT INTO blood_bank_stock (hospital_id, component, blood_group, units_available, updated_by)
            VALUES (%s, 'rcc', 'O+', 3, %s)
            ON CONFLICT (hospital_id, component, blood_group) DO UPDATE SET units_available = 3""",
-        (umch_id, umch_staff),
+        (dgh_id, dgh_staff),
     )
     req = conn.execute(
         "CALL submit_request(%s, 'Stock Patient', '01677770001', 'O+', 2, 'urgent', "
         "now() + interval '1 day', 'stock.jpg', %s)",
-        (umch_id, "stock-" + uuid.uuid4().hex),
+        (dgh_id, "stock-" + uuid.uuid4().hex),
     ).fetchone()
     rid = req["p_request_id"]
     conn.execute("UPDATE blood_request SET component = 'rcc', patient_uhid = '1000029174' WHERE request_id = %s", (rid,))
 
-    # Staff from hospital 1 cannot fulfill UMCH stock
+    # Staff from hospital 1 cannot fulfill DGH Demo stock
     with pytest.raises(psycopg.Error) as exc:
         with conn.transaction():
             conn.execute("CALL fulfill_from_stock(%s, %s, true, NULL, NULL)", (rid, staff_of(conn, 1)))
     assert exc.value.sqlstate == "BR008"
 
-    res = conn.execute("CALL fulfill_from_stock(%s, %s, true, NULL, NULL)", (rid, umch_staff)).fetchone()
+    res = conn.execute("CALL fulfill_from_stock(%s, %s, true, NULL, NULL)", (rid, dgh_staff)).fetchone()
     assert res["p_remaining"] == 1
     repl_id = res["p_replacement_request_id"]
     assert repl_id is not None
@@ -203,7 +203,7 @@ def test_fulfill_from_stock_decrements_and_spawns_replacement(conn):
     # Insufficient stock raises BR047
     with pytest.raises(psycopg.Error) as exc2:
         with conn.transaction():
-            conn.execute("CALL fulfill_from_stock(%s, %s, false, NULL, NULL)", (repl_id, umch_staff))
+            conn.execute("CALL fulfill_from_stock(%s, %s, false, NULL, NULL)", (repl_id, dgh_staff))
     assert exc2.value.sqlstate == "BR047"
 
 

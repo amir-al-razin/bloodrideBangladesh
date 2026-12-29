@@ -526,7 +526,7 @@ def test_pilot_seed_is_exactly_one_hospital_one_donor_one_rider():
                               "staff": 1, "ops": 1, "requests": 0}
             hospital = c.execute(
                 "SELECT hospital_id, ST_Y(location::geometry) AS lat, ST_X(location::geometry) AS lng "
-                "FROM hospital WHERE name = 'United Medical College Hospital'").fetchone()
+                "FROM hospital WHERE name = 'Demo General Hospital'").fetchone()
             assert hospital is not None
             assert abs(hospital["lat"] - 23.7979) < 1e-4 and abs(hospital["lng"] - 90.4470) < 1e-4
 
@@ -539,7 +539,7 @@ def test_pilot_seed_is_exactly_one_hospital_one_donor_one_rider():
                 circle = flow.execute("SELECT community_id FROM community LIMIT 1").fetchone()["community_id"]
                 created = flow.execute(
                     "CALL submit_request(%s, 'Pilot Check', '01899999999', 'O+', 1, 'urgent',"
-                    " now() + interval '2 hours', 'pilot.png', %s, %s, 'FAMILY-UMCH')",
+                    " now() + interval '2 hours', 'pilot.png', %s, %s, 'FAMILY-DGH')",
                     (hospital["hospital_id"], "pilot-" + uuid.uuid4().hex, circle)).fetchone()
                 request_id = created["p_request_id"]
                 slip_id = flow.execute("SELECT slip_id FROM blood_request WHERE request_id = %s",

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { get, post } from "@/lib/api";
-import { healthQuestion, useLang } from "@/lib/i18n";
+import { errorText, healthQuestion, useLang } from "@/lib/i18n";
 
 // Verdict-only health status check before accepting. Individual answers are discarded after evaluation.
 type Question = { q_key: string; question: string };
@@ -12,6 +12,7 @@ const VERDICT_LABEL: Record<string, [string, string]> = {
   can_donate: ["Ready to donate", "রক্ত দিতে প্রস্তুত"],
   wait: ["Temporary rest", "সাময়িক বিশ্রাম"],
   cannot: ["Doctor review needed", "ডাক্তারের পরামর্শ দরকার"],
+  unasked: ["Not answered yet", "এখনো উত্তর দেননি"],
 };
 
 // The API answers the verdict in English because the same words are used by the SMS and the ops
@@ -29,6 +30,7 @@ export default function HealthCheck({ requestId, onReady }: { requestId: number;
   const [yes, setYes] = useState<string[]>([]);
   const [state, setState] = useState<Verdict | null>(null);
   const [saved, setSaved] = useState(false);
+  const [error, setError] = useState("");
 
   useEffect(() => {
     get<Question[]>("/api/health/questions").then(setQuestions).catch(() => {});
@@ -36,13 +38,21 @@ export default function HealthCheck({ requestId, onReady }: { requestId: number;
   }, [requestId]);
 
   async function save() {
-    const res = await post<{ verdict: string }>("/api/me/health", { yes });
-    setSaved(true);
-    setState(await get<Verdict>(`/api/alerts/${requestId}/health`));
-    setYes([]);
-    onReady?.();
-    return res;
+    setError("");
+    try {
+      await post("/api/me/health", { yes });
+      setSaved(true);
+      setState(await get<Verdict>(`/api/alerts/${requestId}/health`));
+      setYes([]);
+      onReady?.();
+    } catch (e) {
+      setError(errorText(e, lang));
+    }
   }
+
+  // Nothing ticked is a real answer ("none of these is true"), so a donor who was never asked must
+  // be able to save it. Otherwise a healthy first-timer has no way past the health gate.
+  const unasked = state?.verdict === "unasked";
 
   const blocked = state ? state.verdict !== "can_donate" : false;
 
@@ -71,9 +81,11 @@ export default function HealthCheck({ requestId, onReady }: { requestId: number;
         </p>
       )}
 
-      <details>
+      <details open={unasked || undefined}>
         <summary className="small" style={{ cursor: "pointer", fontWeight: 700, minHeight: 44, display: "flex", alignItems: "center" }}>
-          {tx("Update your health readiness check", "স্বাস্থ্য প্রস্তুতির যাচাই আপডেট করুন")}
+          {unasked
+            ? tx("Tick anything that is true today, then save", "আজ যেগুলো সত্য সেগুলোতে টিক দিয়ে সংরক্ষণ করুন")
+            : tx("Update your health readiness check", "স্বাস্থ্য প্রস্তুতির যাচাই আপডেট করুন")}
         </summary>
         <ul className="divider-list">
           {questions.map((q) => (
@@ -90,13 +102,14 @@ export default function HealthCheck({ requestId, onReady }: { requestId: number;
           ))}
         </ul>
         <div className="row" style={{ marginTop: 10 }}>
-          <button className="btn sm" type="button" onClick={save} disabled={yes.length === 0 && !saved}>
-            {tx("Save answers", "উত্তর সংরক্ষণ")}
+          <button className="btn sm" type="button" onClick={save} disabled={yes.length === 0 && !saved && !unasked}>
+            {unasked && yes.length === 0 ? tx("None of these - save", "কোনোটিই নয় - সংরক্ষণ") : tx("Save answers", "উত্তর সংরক্ষণ")}
           </button>
           {saved && (
             <span className="small">{tx("Saved. Your answers were used once and discarded.", "সংরক্ষিত। উত্তর একবার ব্যবহারের পর মুছে ফেলা হয়েছে।")}</span>
           )}
         </div>
+        {error && <p className="error" role="alert">{error}</p>}
       </details>
     </div>
   );

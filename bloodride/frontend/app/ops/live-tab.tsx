@@ -247,7 +247,7 @@ export default function LiveTab({
       <form className="card stack" style={{ marginTop: 12 }} onSubmit={addContact}>
         <h3>{tx("Add on-call number", "অন-কল নম্বর যোগ করুন")}</h3>
         <div className="grid three">
-          <input className="input" placeholder={tx("Role (e.g. UMCH blood bank)", "ভূমিকা (যেমন UMCH ব্লাড ব্যাংক)")} value={role} onChange={(e) => setRole(e.target.value)} required />
+          <input className="input" placeholder={tx("Role (e.g. blood bank desk)", "ভূমিকা (যেমন ব্লাড ব্যাংক ডেস্ক)")} value={role} onChange={(e) => setRole(e.target.value)} required />
           <input className="input" placeholder={tx("Name", "নাম")} value={contactName} onChange={(e) => setContactName(e.target.value)} required />
           <input className="input tabular" placeholder={tx("Phone number", "ফোন নম্বর")} value={contactPhone} onChange={(e) => setContactPhone(e.target.value)} required />
         </div>

@@ -18,6 +18,7 @@ const KIND: Record<string, [string, string]> = {
   collusion_pair: ["Repeated pair alert (collusion review)", "বারবার একই জোড়া, যাচাই দরকার"],
   tele_recruit_needed: ["Tele-recruitment needed", "ফোনে খোঁজা দরকার"],
   fare_help: ["Family asked for fare help", "পরিবার ভাড়া সহায়তা চেয়েছে"],
+  gps_bypass: ["Trip code accepted without rider GPS", "রাইডারের জিপিএস ছাড়াই ট্রিপ কোড গৃহীত"],
 };
 
 // The attention list is written by a database view, so its sentence is English. Ops reads this in
@@ -50,6 +51,8 @@ function attentionWhat(it: OpsAttentionItem, lang: string, hospital: string | un
     }
     case "fare_help":
       return `আবেদন #${requestId}${at} - পরিবার রাইডের ভাড়া বহনের অনুরোধ করেছে`;
+    case "gps_bypass":
+      return `মিশন ${it.id}-এ দূরত্ব যাচাই হয়নি, রাইডারের লোকেশন পাওয়া যায়নি`;
     default:
       return it.what;
   }
@@ -299,6 +302,14 @@ export default function AttentionTab({
                     "Call the candidates in the tele-recruitment queue, then mark this done.",
                     "ফোনে খোঁজার সারির প্রার্থীদের কল করুন, তারপর এটি সম্পন্ন করুন।",
                   )}
+                </span>
+                <HumanRow item={it} onResolve={onResolve} />
+              </div>
+            )}
+            {it.kind === "gps_bypass" && (
+              <div className="stack" style={{ gap: 8 }}>
+                <span className="small">
+                  {tx("The distance check could not run. Confirm with the donor by phone.", "দূরত্ব যাচাই করা যায়নি। ফোনে ডোনারের কাছ থেকে নিশ্চিত হোন।")}
                 </span>
                 <HumanRow item={it} onResolve={onResolve} />
               </div>

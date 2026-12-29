@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useLang } from "@/lib/i18n";
 
-type HospitalId = "dmch" | "bmu" | "square" | "umch";
+type HospitalId = "dmch" | "bmu" | "square" | "demo";
 
 type Point = { x: number; y: number };
 
@@ -47,7 +47,7 @@ function makeCurve(a: Point, b: Point, bendX = 0, bendY = 0): string {
 const DMCH_PT = project(90.3976, 23.7256);
 const BMU_PT = project(90.3949, 23.7389);
 const SQUARE_PT = project(90.3816, 23.7527);
-const UMCH_PT = project(90.447, 23.7979);
+const DEMO_PT = project(90.447, 23.7979);
 
 const SCENARIOS: Scenario[] = [
   {
@@ -117,16 +117,16 @@ const SCENARIOS: Scenario[] = [
     tripKm: 5.2,
   },
   {
-    id: "umch",
-    shortEn: "UMCH",
-    shortBn: "ইউএমসিএইচ",
-    nameEn: "United Medical College Hospital",
-    nameBn: "ইউনাইটেড মেডিকেল কলেজ হাসপাতাল",
-    areaEn: "Satarkul",
-    areaBn: "সাতারকুল",
+    id: "demo",
+    shortEn: "DGH Demo",
+    shortBn: "ডেমো হাসপাতাল",
+    nameEn: "Demo General Hospital",
+    nameBn: "ডেমো জেনারেল হাসপাতাল",
+    areaEn: "Dhaka (sample data)",
+    areaBn: "ঢাকা (নমুনা তথ্য)",
     bloodGroup: "AB+",
     pin: "7420",
-    hospital: UMCH_PT,
+    hospital: DEMO_PT,
     donor: project(90.417, 23.792),
     donorAreaEn: "Gulshan",
     donorAreaBn: "গুলশান",
@@ -134,8 +134,8 @@ const SCENARIOS: Scenario[] = [
     riderAreaEn: "Badda",
     riderAreaBn: "বাড্ডা",
     routeToDonor: makeCurve(project(90.425, 23.778), project(90.417, 23.792), -18, 6),
-    routeToHospital: makeCurve(project(90.417, 23.792), UMCH_PT, 8, -28),
-    routeReturn: makeCurve(UMCH_PT, project(90.417, 23.792), -6, 26),
+    routeToHospital: makeCurve(project(90.417, 23.792), DEMO_PT, 8, -28),
+    routeReturn: makeCurve(DEMO_PT, project(90.417, 23.792), -6, 26),
     tripKm: 3.9,
   },
 ];
@@ -166,7 +166,6 @@ const AREA_LABELS: { en: string; bn: string; lng: number; lat: number }[] = [
   { en: "Banani", bn: "বনানী", lng: 90.404, lat: 23.799 },
   { en: "Gulshan", bn: "গুলশান", lng: 90.416, lat: 23.797 },
   { en: "Badda", bn: "বাড্ডা", lng: 90.427, lat: 23.777 },
-  { en: "Satarkul", bn: "সাতারকুল", lng: 90.453, lat: 23.781 },
 ];
 
 const PHASE_BOUNDS = [
@@ -989,7 +988,7 @@ export function DhakaMapSim() {
                   <path d="M 588 30 L 560 176 L 520 310 L 490 436" />
                   {/* Panthapath */}
                   <path d="M 160 296 L 348 286 L 526 286" />
-                  {/* Madani Ave to UMCH / Satarkul */}
+                  {/* East Dhaka road to the sample hospital */}
                   <path d="M 480 130 L 708 110 L 818 114" />
                   {/* Dhanmondi - Shahbagh connector */}
                   <path d="M 192 310 L 346 336" />

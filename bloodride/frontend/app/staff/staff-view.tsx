@@ -58,6 +58,8 @@ export default function StaffView() {
   const [brokenSlips, setBrokenSlips] = useState<Record<number, boolean>>({});
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  // Kept apart from `error` so the 10 second poll cannot wipe why an approval was refused.
+  const [loadError, setLoadError] = useState("");
   const [push, setPush] = useState("");
   const [seenBaseline, setSeenBaseline] = useState<SeenSnapshot | null>(null);
   const searchParams = useSearchParams();
@@ -96,9 +98,9 @@ export default function StaffView() {
       setRecent(r);
       setStock(st);
       setCounterCount(c.length);
-      setError("");
+      setLoadError("");
     } catch (e) {
-      setError(errorText(e, lang));
+      setLoadError(errorText(e, lang));
     }
   }, [userId, tx, lang]);
 
@@ -336,7 +338,7 @@ export default function StaffView() {
       </div>
 
       {message && <p className="notice ok" style={{ marginTop: 16 }} role="status">{message}</p>}
-      {error && <p className="error" role="alert">{error}</p>}
+      {(error || loadError) && <p className="error" role="alert">{error || loadError}</p>}
 
       <div className="tabs" role="tablist" aria-label={tx("Staff desk sections", "স্টাফ ডেস্কের অংশ")}>
         <button type="button" role="tab" aria-selected={tab === "queue"} className={tab === "queue" ? "on" : ""} onClick={() => setTab("queue")}>

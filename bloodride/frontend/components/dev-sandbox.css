@@ -99,11 +99,12 @@
 .dev-sandbox-link:hover { color: var(--dark-muted); }
 .dev-sandbox-link:focus-visible { outline: 2px solid #ffffff; outline-offset: 2px; }
 
+/* On a phone a floating pill sits on top of buttons, so it takes its own place at the end of the page. */
 @media (max-width: 720px) {
-  body:has(.mobile-bottom-bar) .dev-sandbox {
-    bottom: calc(96px + env(safe-area-inset-bottom));
+  .dev-sandbox {
+    position: static; align-items: center; max-width: none; padding: 16px 12px 24px;
   }
-  body:has(.dev-sandbox) main {
-    padding-bottom: 88px;
+  body:has(.mobile-bottom-bar) .dev-sandbox {
+    padding-bottom: calc(120px + env(safe-area-inset-bottom));
   }
 }

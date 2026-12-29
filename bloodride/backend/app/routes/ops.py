@@ -28,6 +28,7 @@ _ACK_KINDS = {
     "code_locked",
     "collusion_pair",
     "tele_recruit_needed",
+    "gps_bypass",
 }
 
 
@@ -97,23 +98,23 @@ async def attention(user: dict = Depends(admin_user)):
             """SELECT a.kind, a.id, a.what, a.since, a.hospital_id,
                       CASE
                           WHEN a.kind IN ('late_approval', 'tele_recruit_needed') THEN a.id::int
-                          WHEN a.kind IN ('no_rider', 'stalled_trip', 'fare_help', 'code_locked', 'collusion_pair') THEN m.request_id
+                          WHEN a.kind IN ('no_rider', 'stalled_trip', 'fare_help', 'code_locked', 'collusion_pair', 'gps_bypass') THEN m.request_id
                           WHEN a.kind = 'unwell_donor' THEN dm.request_id
                           WHEN a.kind = 'call_waiting' THEN rc.request_id
                       END AS request_id,
                       CASE
-                          WHEN a.kind IN ('no_rider', 'stalled_trip', 'fare_help', 'code_locked', 'collusion_pair') THEN m.mission_id
+                          WHEN a.kind IN ('no_rider', 'stalled_trip', 'fare_help', 'code_locked', 'collusion_pair', 'gps_bypass') THEN m.mission_id
                           WHEN a.kind = 'unwell_donor' THEN dm.mission_id
                       END AS mission_id,
                       CASE
                           WHEN a.kind IN ('late_approval', 'tele_recruit_needed') THEN req_u.phone
-                          WHEN a.kind IN ('no_rider', 'stalled_trip', 'fare_help', 'code_locked', 'collusion_pair') THEN m_donor_u.phone
+                          WHEN a.kind IN ('no_rider', 'stalled_trip', 'fare_help', 'code_locked', 'collusion_pair', 'gps_bypass') THEN m_donor_u.phone
                           WHEN a.kind = 'unwell_donor' THEN d_donor_u.phone
                           WHEN a.kind = 'call_waiting' THEN rc_u.phone
                           WHEN a.kind = 'blocked_number' THEN blk_u.phone
                       END AS phone,
                       CASE
-                          WHEN a.kind IN ('no_rider', 'stalled_trip', 'fare_help', 'code_locked', 'collusion_pair')
+                          WHEN a.kind IN ('no_rider', 'stalled_trip', 'fare_help', 'code_locked', 'collusion_pair', 'gps_bypass')
                                THEN coalesce(m_rider_u.phone, m_req_u.phone)
                           WHEN a.kind = 'call_waiting' THEN rc_req_u.phone
                       END AS other_phone,
@@ -126,7 +127,7 @@ async def attention(user: dict = Depends(admin_user)):
                  LEFT JOIN app_user req_u ON req_u.user_id = r.requester_id
                  LEFT JOIN hospital h ON h.hospital_id = r.hospital_id
                  LEFT JOIN mission m
-                        ON a.kind IN ('no_rider', 'stalled_trip', 'fare_help', 'code_locked', 'collusion_pair') AND m.mission_id = a.id
+                        ON a.kind IN ('no_rider', 'stalled_trip', 'fare_help', 'code_locked', 'collusion_pair', 'gps_bypass') AND m.mission_id = a.id
                  LEFT JOIN blood_request mr ON mr.request_id = m.request_id
                  LEFT JOIN hospital mh ON mh.hospital_id = mr.hospital_id
                  LEFT JOIN app_user m_donor_u ON m_donor_u.user_id = m.donor_id
@@ -163,9 +164,11 @@ async def live(user: dict = Depends(admin_user)):
                        CASE WHEN rd.location_at > now() - interval '5 minutes'
                             THEN round(ST_Y(rd.last_location::geometry)::numeric, 5) END AS rider_lat,
                        CASE WHEN rd.location_at > now() - interval '5 minutes'
-                            THEN round(ST_X(rd.last_location::geometry)::numeric, 5) END AS rider_lng
+                            THEN round(ST_X(rd.last_location::geometry)::numeric, 5) END AS rider_lng,
+                       m.pickup_gps_bypass_at, m.dropoff_gps_bypass_at
                   FROM v_live_missions v
                   JOIN hospital h ON h.hospital_id = v.hospital_id
+                  JOIN mission m ON m.mission_id = v.mission_id
                   LEFT JOIN rider rd ON rd.user_id = v.rider_id
                   LEFT JOIN app_user ru ON ru.user_id = v.rider_id
                  WHERE v.status IN ('en_route', 'at_hospital', 'resting', 'returning')

@@ -234,6 +234,7 @@ const BN_ERRORS: Record<string, string> = {
   insufficient_stock: "এই অনুরোধের জন্য পর্যাপ্ত স্টক ইউনিট নেই।",
   not_signed_in: "আপনি সাইন ইন করা নেই। আবার সাইন ইন করুন।",
   network: "সার্ভারে পৌঁছানো যাচ্ছে না। ইন্টারনেট দেখে আবার চেষ্টা করুন।",
+  unreachable: "এখন BloodRide-এ পৌঁছানো যাচ্ছে না। ইন্টারনেট দেখে আবার চেষ্টা করুন।",
   invalid_input: "কিছু তথ্য ঠিক নেই। ঘরগুলো আবার দেখুন।",
   // who is asking: the guard in front of every role page
   signed_out: "অনুগ্রহ করে সাইন ইন করুন।",
@@ -329,6 +330,7 @@ const BN_ERRORS: Record<string, string> = {
 export function errorText(err: unknown, lang: Lang): string {
   const english = formatApiError(err);
   if (lang !== "bn") return english;
+  if (err instanceof TypeError) return BN_ERRORS.unreachable;
   if (err instanceof ApiError) return BN_ERRORS[err.code] ?? english;
   return english;
 }
@@ -362,11 +364,26 @@ const BN_LABELS: Record<string, Record<string, string>> = {
   travel_mode: { self: "নিজে যাচ্ছেন", escorted: "রাইডারসহ" },
 };
 
+// English needs words too where the stored value reads like a code on a staff screen.
+const EN_LABELS: Record<string, Record<string, string>> = {
+  urgency: { emergency: "Emergency", urgent: "Urgent, today", scheduled: "Scheduled" },
+  mission: {
+    reserved: "Reserved",
+    en_route: "On the way",
+    at_hospital: "At the counter",
+    resting: "Resting",
+    returning: "Going home",
+    completed: "Completed",
+    cancelled: "Cancelled",
+    failed_screening: "Did not pass screening",
+  },
+};
+
 export function enumLabel(group: keyof typeof BN_LABELS, value: string | null | undefined, lang: Lang): string {
   const raw = (value ?? "").trim();
   if (!raw) return "";
   if (lang === "bn") return BN_LABELS[group]?.[raw] ?? raw.replace(/_/g, " ");
-  return raw.replace(/_/g, " ");
+  return EN_LABELS[group]?.[raw] ?? raw.replace(/_/g, " ");
 }
 
 // The screening questions live in the health_question table so a blood bank's own form can be

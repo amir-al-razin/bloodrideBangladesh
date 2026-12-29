@@ -2,6 +2,7 @@
 elsewhere", who saw my number, alerts, and the alert channels. Owner: the donor builder.
 Everything under /api/me works on the account in the session cookie.
 """
+import re
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
@@ -12,6 +13,7 @@ from .. import db, notify
 from ..auth import donor_user
 
 _DHAKA_TZ = ZoneInfo("Asia/Dhaka")
+_QUIET_HOURS_RE = re.compile(r"^([01][0-9]|2[0-3]):[0-5][0-9]-([01][0-9]|2[0-3]):[0-5][0-9]$")
 
 router = APIRouter(prefix="/api")
 
@@ -62,15 +64,6 @@ async def health_questions():
         return _json(await cur.fetchall())
 
 
-@router.get("/communities")
-async def communities():
-    """The circles a donor can belong to, and a family can aim a request at."""
-    async with db.pool.connection() as conn:
-        cur = await conn.execute(
-            "SELECT community_id, name, kind, join_policy, email_domain FROM community ORDER BY kind, name")
-        return _json(await cur.fetchall())
-
-
 @router.get("/me/profile")
 async def my_profile(user: dict = Depends(donor_user)):
     """Everything the donor's page shows: group, circle, verdict, limits, counts."""
@@ -115,8 +108,12 @@ async def update_settings(body: Settings, user: dict = Depends(donor_user)):
         if body.is_available is not None:
             await conn.execute("UPDATE donor SET is_available = %s WHERE user_id = %s", (body.is_available, donor_id))
         if body.quiet_hours is not None:
+            quiet = body.quiet_hours.strip()
+            if quiet and not _QUIET_HOURS_RE.fullmatch(quiet):
+                raise HTTPException(422, {"error": "bad_quiet_hours",
+                                          "message": "Quiet hours must look like 22:00-07:00"})
             await conn.execute("UPDATE donor SET quiet_hours = %s WHERE user_id = %s",
-                               (body.quiet_hours.strip() or None, donor_id))
+                               (quiet or None, donor_id))
         if body.max_km is not None:
             if not 1 <= body.max_km <= 60:
                 raise HTTPException(422, {"error": "bad_km", "message": "Pick a distance between 1 and 60 km"})

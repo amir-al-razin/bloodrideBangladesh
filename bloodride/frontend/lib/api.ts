@@ -7,6 +7,8 @@ export class ApiError extends Error {
   }
 }
 
+const UNREACHABLE = "Can’t reach BloodRide right now. Check your connection and try again.";
+
 const CODE_MESSAGES: Record<string, string> = {
   code_locked: "Code entry locked after 5 failed attempts. Contact ops.",
   BR039: "Code entry locked after 5 failed attempts. Contact ops.",
@@ -21,6 +23,7 @@ export function formatApiError(err: unknown): string {
   if (err instanceof ApiError) {
     return CODE_MESSAGES[err.code] ?? err.message;
   }
+  if (err instanceof TypeError) return UNREACHABLE; // fetch() itself failed: offline or server gone
   if (err instanceof Error) return err.message;
   return "Something went wrong, please try again";
 }
@@ -38,6 +41,8 @@ async function handle<T>(res: Response): Promise<T> {
       const field = d[0].loc?.slice(-1)[0];
       throw new ApiError(res.status, "invalid_input", `${field ? String(field).replace(/_/g, " ") + ": " : ""}${d[0].msg}`);
     }
+    // A 5xx with no JSON detail is the proxy saying the API is not there.
+    if (res.status >= 500) throw new ApiError(res.status, "unreachable", UNREACHABLE);
     throw new ApiError(res.status, "error", "Something went wrong, please try again");
   }
   return body as T;

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useRef } from "react";
 import { ApiError, formatCountdown, get, post, when } from "@/lib/api";
 import { componentLabelLang, enumLabel, errorText, requestModeLabelLang, useLang } from "@/lib/i18n";
 import HealthCheck from "./health-check";
@@ -84,13 +84,14 @@ export default function AlertView() {
   const [result, setResult] = useState<{ kind: string; message: string } | null>(null);
   const [error, setError] = useState("");
   const [nowMs, setNowMs] = useState<number>(0);
+  // The ride default is applied once per alert: switching language refetches, and must not undo a choice.
+  const rideDefaulted = useRef("");
 
   const loadAlert = useCallback(() => {
     get<AlertData>(`/api/alerts/${requestId}`)
       .then((d) => {
         setA(d);
         setNowMs(Date.now());
-        setNeedsRide((prev) => (d.response === "pending" ? prev || Number(d.distance_km) > 3 : prev));
       })
       .catch((e) => {
         if (e instanceof ApiError && e.status === 401) router.replace(`/donor?next=/alert/${requestId}`);
@@ -103,7 +104,10 @@ export default function AlertView() {
       .then((d) => {
         setA(d);
         setNowMs(Date.now());
-        setNeedsRide(Number(d.distance_km) > 3);
+        if (rideDefaulted.current !== requestId) {
+          rideDefaulted.current = requestId;
+          setNeedsRide(Number(d.distance_km) > 3);
+        }
         post(`/api/alerts/${requestId}/seen`).catch(() => {});
       })
       .catch((e) => {
@@ -112,13 +116,20 @@ export default function AlertView() {
       });
   }, [requestId, router, lang]);
 
+  // "Not today" at the counter marks the alert declined, but an escorted donor is still on a trip:
+  // they need the return ride and the drop-off code their rider asks for.
+  const goingHome = Boolean(
+    a && a.response === "declined" && (a.return_eligible || a.mission_status === "returning"),
+  );
+  const onTrip = Boolean(a && (a.response === "accepted" || goingHome));
+
   // Poll while active mission is underway so code states & status advance live.
   useEffect(() => {
-    if (!a || a.response !== "accepted") return;
-    if (a.mission_status === "completed" || a.mission_status === "cancelled") return;
+    if (!a || !onTrip) return;
+    if (a.mission_status === "completed" || (a.mission_status === "cancelled" && !a.return_eligible)) return;
     const timer = setInterval(loadAlert, 10_000);
     return () => clearInterval(timer);
-  }, [a, loadAlert]);
+  }, [a, onTrip, loadAlert]);
 
   // Live 1-second countdown during mandatory 20-minute post-donation rest.
   useEffect(() => {
@@ -165,7 +176,12 @@ export default function AlertView() {
         kind: res.result,
         message:
           res.result === "accepted"
-            ? tx(
+            ? needsRide
+              ? tx(
+                  "Thank you, you are reserved. Stay where you are: a rider will come to you.",
+                  "ধন্যবাদ, আপনি সংরক্ষিত। যেখানে আছেন সেখানেই থাকুন: রাইডার আপনার কাছে আসবেন।",
+                )
+              : tx(
                 "Thank you, you are reserved for this request. Please head to the hospital.",
                 "ধন্যবাদ, এই অনুরোধের জন্য আপনি সংরক্ষিত হয়েছেন। হাসপাতালের দিকে রওনা দিন।",
               )
@@ -174,7 +190,9 @@ export default function AlertView() {
                   "This request is already filled, so you are on the backup list and we will alert you if needed.",
                   "এই অনুরোধটি ইতিমধ্যে পূরণ হয়েছে, তাই আপনি ব্যাকআপ তালিকায় আছেন। প্রয়োজন হলে আমরা জানাব।",
                 )
-              : res.message,
+              : res.result === "declined"
+                ? tx("Thanks for letting us know.", "জানানোর জন্য ধন্যবাদ।")
+                : res.message,
       });
       loadAlert();
     } catch (e) {
@@ -312,7 +330,8 @@ export default function AlertView() {
       </dl>
 
       {result && (
-        <div className={`banner ${result.kind === "accepted" ? "emerald" : result.kind === "backup" ? "ochre" : ""}`} role="status">
+        /* The buttons that set this sit far below it on a phone, so bring the answer into view. */
+        <div ref={(el) => el?.scrollIntoView({ block: "center" })} className={`banner ${result.kind === "accepted" ? "emerald" : result.kind === "backup" ? "ochre" : ""}`} role="status">
           <b>{result.message}</b>
         </div>
       )}
@@ -437,7 +456,7 @@ export default function AlertView() {
       )}
 
       {/* Accepted Mission Cockpit: obsidian anchor carrying the donor-only handover codes */}
-      {a.response === "accepted" && (
+      {onTrip && (
         <section className="stack" aria-labelledby="mission-state">
           <div className="spread">
             <h2 id="mission-state">
@@ -457,6 +476,8 @@ export default function AlertView() {
                 ? tx("On the way home", "বাসার পথে")
                 : a.mission_status === "completed"
                 ? tx("Mission completed. Thank you.", "মিশন সম্পন্ন। ধন্যবাদ।")
+                : a.mission_status === "cancelled" || a.mission_status === "failed_screening"
+                ? tx("No donation today. Thank you for coming.", "আজ রক্তদান হয়নি। আসার জন্য ধন্যবাদ।")
                 : tx("Reserved. Thank you.", "সংরক্ষিত। ধন্যবাদ।")}
             </h2>
             {a.mission_status && (
@@ -468,6 +489,15 @@ export default function AlertView() {
               </span>
             )}
           </div>
+
+          {a.mission_status === "reserved" && a.travel_mode !== "self" && (
+            <p className="small">
+              {tx(
+                "Stay where you are. When a rider takes your ride, their name and your 4-digit pickup code appear here.",
+                "যেখানে আছেন সেখানেই থাকুন। কোনো রাইডার রাইডটি নিলে তাঁর নাম ও আপনার ৪ সংখ্যার পিকআপ কোড এখানে দেখা যাবে।",
+              )}
+            </p>
+          )}
 
           {a.rider_card && (
             <p className="small">{tx("Your rider", "আপনার রাইডার")}: <strong>{a.rider_card}</strong></p>
@@ -585,7 +615,7 @@ export default function AlertView() {
 
           <div className="nav-action-bar">
             {(a.mission_status === "reserved" || a.mission_status === "en_route") && (
-              <a className="btn red" href={maps} target="_blank" rel="noopener noreferrer">
+              <a className={a.travel_mode === "self" ? "btn red" : "btn secondary"} href={maps} target="_blank" rel="noopener noreferrer">
                 {tx("Directions to hospital", "হাসপাতালে যাওয়ার রুট")}
               </a>
             )}
@@ -606,8 +636,12 @@ export default function AlertView() {
         </section>
       )}
 
-      {a.response === "declined" && !result && (
-        <div className="banner">{tx("You said you cannot donate this time. Thanks for letting us know.", "আপনি জানিয়েছেন এবার রক্ত দিতে পারবেন না। জানানোর জন্য ধন্যবাদ।")}</div>
+      {a.response === "declined" && !goingHome && !result && (
+        <div className="banner">
+          {a.mission_id
+            ? tx("This visit has ended. Thank you.", "এই ভিজিট শেষ হয়েছে। ধন্যবাদ।")
+            : tx("You said you cannot donate this time. Thanks for letting us know.", "আপনি জানিয়েছেন এবার রক্ত দিতে পারবেন না। জানানোর জন্য ধন্যবাদ।")}
+        </div>
       )}
       {closed && (
         <div className="banner">{tx("This request is closed. Thank you for checking.", "এই অনুরোধটি বন্ধ হয়ে গেছে। খোঁজ নেওয়ার জন্য ধন্যবাদ।")}</div>
@@ -628,11 +662,16 @@ export default function AlertView() {
             className="btn secondary sm"
             type="button"
             onClick={async () => {
-              await post(`/api/alerts/${requestId}/call-me`, { note: "asked from the app" });
-              setResult({
+              setError("");
+              try {
+                await post(`/api/alerts/${requestId}/call-me`, { note: "asked from the app" });
+                setResult({
                 kind: "accepted",
                 message: tx("Our team has your number and will call you.", "আমাদের টিমের কাছে আপনার নম্বর আছে, কল করবে।"),
               });
+              } catch (e) {
+                setError(errorText(e, lang));
+              }
             }}
           >
             {tx("Ask us to call", "আমাদের কল করতে বলুন")}
@@ -644,12 +683,18 @@ export default function AlertView() {
             aria-label={tx("Report this request", "এই অনুরোধের বিরুদ্ধে অভিযোগ")}
             onChange={async (e) => {
               if (!e.target.value) return;
-              await post(`/api/alerts/${requestId}/report`, { reason: e.target.value });
-              setResult({
+              const select = e.target;
+              setError("");
+              try {
+                await post(`/api/alerts/${requestId}/report`, { reason: select.value });
+                setResult({
                 kind: "declined",
                 message: tx("Report recorded. Nobody is told who reported.", "অভিযোগ জমা হয়েছে। কাউকে বলা হয় না কে জানিয়েছে।"),
               });
-              e.target.value = "";
+              } catch (err) {
+                setError(errorText(err, lang));
+              }
+              select.value = "";
             }}
           >
             <option value="">{tx("Report...", "অভিযোগ...")}</option>

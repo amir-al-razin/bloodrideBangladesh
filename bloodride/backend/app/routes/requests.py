@@ -63,9 +63,11 @@ async def hospital(hospital_id: int):
 
 @router.get("/communities")
 async def communities():
-    """The circles a family can aim a request at. A claim needs a family code to be trusted."""
+    """Circles a family can aim a request at or a donor can join; join_policy/email_domain included."""
     async with db.pool.connection() as conn:
-        cur = await conn.execute("SELECT community_id, name, kind FROM community ORDER BY kind, name")
+        cur = await conn.execute(
+            "SELECT community_id, name, kind, join_policy, email_domain "
+            "FROM community ORDER BY kind, name")
         return await cur.fetchall()
 
 
@@ -270,17 +272,13 @@ async def create_request(
             row = await cur.fetchone()
             if row:
                 check = row
-            if check["check_status"] == "auto_verified":
-                await conn.execute(
-                    "UPDATE blood_request SET standby_pinged_at = now() WHERE request_id = %s",
-                    (request_id,))
     except Exception as exc:                       # noqa: BLE001
         logger.warning("request %s: automated slip check failed, falling back to needs_review: %s",
                        request_id, exc)
 
+    # Staff are told a slip is waiting. No donor is contacted until a person approves it:
+    # the auto-check is only a hint, never permission to alert.
     push.schedule(push.staff_new_request(request_id))
-    if check and check["check_status"] == "auto_verified":
-        push.schedule(push.standby_ping(request_id))
     return {"request_id": request_id, "tracking_token": token,
             "component": component_clean, "request_mode": mode_clean,
             "slip_status": check["check_status"], "failed_checks": check["failed_checks"],

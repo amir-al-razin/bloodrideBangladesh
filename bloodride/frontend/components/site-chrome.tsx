@@ -56,7 +56,7 @@ export function SiteFooter() {
   return (
     <footer className="footer">
       <div className="container">
-        <span>{tx("BloodRide BD - Dhaka - Blood is always free", "BloodRide BD - ঢাকা - রক্ত সবসময় বিনামূল্যে")}</span>
+        <span>{tx("BloodRide BD - demonstration with sample data - Blood is always free", "BloodRide BD - নমুনা তথ্যের প্রদর্শনী - রক্ত সবসময় বিনামূল্যে")}</span>
         <nav aria-label={tx("Public links", "পাবলিক লিংক")}>
           <Link href="/flow">{tx("System flow", "সিস্টেম ফ্লো")}</Link>
           <Link href="/request">{tx("Request blood", "রক্তের আবেদন")}</Link>

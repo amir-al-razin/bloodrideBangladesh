@@ -27,7 +27,7 @@
   - `unlock_return`: enforces 20-minute post-donation rest before return ride (`BR030`).
   - `payout_entry` append-only trigger: refuses `UPDATE` and `DELETE`.
   - `clear_arrival_code_on_close` (`0004`): clears single-use counter arrival codes on mission close.
-  - `0008`-`0018` invariants: fresh donor location (`0008`), automated slip check metadata (`0011`), pickup consent (`0012`), UMCH stock (`0014`), trust/payouts/deferrals (`0015`), pilot hardening (`0016`), web push & escalation state (`0017`), and production audit fixes (`0018`).
+  - `0008`-`0018` invariants: fresh donor location (`0008`), automated slip check metadata (`0011`), pickup consent (`0012`), DGH Demo stock (`0014`), trust/payouts/deferrals (`0015`), pilot hardening (`0016`), web push & escalation state (`0017`), and production audit fixes (`0018`).
 
 ## 4. Security & Privilege Separation (RBAC + RLS)
 - Four database roles defined in `bloodride/db/roles.sql`: `bloodride_donor`, `bloodride_rider`, `bloodride_staff`, `bloodride_ops`.

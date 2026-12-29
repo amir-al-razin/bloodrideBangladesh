@@ -74,6 +74,8 @@ export default function RiderPage() {
   const [nowMs, setNowMs] = useState<number>(0);
 
   const [error, setError] = useState("");
+  // Kept apart from `error`: the reload that follows a refused action must not wipe why it was refused.
+  const [loadError, setLoadError] = useState("");
   const [note, setNote] = useState("");
   const [pinEntry, setPinEntry] = useState("");
   const [check, setCheck] = useState({ helmet: false, phone_charged: false });
@@ -88,7 +90,7 @@ export default function RiderPage() {
     get<TripsResponse>(`/api/rider/trips${query}`)
       .then((t) => {
         setTrips(t);
-        setError("");
+        setLoadError("");
         const firstId = t.active[0]?.mission_id;
         if (firstId) {
           try {
@@ -104,7 +106,7 @@ export default function RiderPage() {
           setDetail(null);
         }
       })
-      .catch((e) => setError(errorText(e, lang)));
+      .catch((e) => setLoadError(errorText(e, lang)));
   }, [lang]);
 
   const loadRider = useCallback((lat?: number, lng?: number) => {
@@ -121,8 +123,8 @@ export default function RiderPage() {
   }, [loadTripsAndDetail]);
 
   useEffect(() => {
-    get<{ name?: string | null; phone?: string | null }>("/api/rider/ops-contact")
-      .then(setOpsContact)
+    get<{ contacts: { name?: string | null; phone?: string | null }[] }>("/api/rider/ops-contact")
+      .then((r) => setOpsContact(r.contacts[0] ?? null))
       .catch(() => setOpsContact(null));
   }, []);
 
@@ -236,6 +238,11 @@ export default function RiderPage() {
     return () => clearInterval(timer);
   }, [activeMissionId, gpsStatus]);
 
+  const pickedUpRef = useRef(false);
+  useEffect(() => {
+    pickedUpRef.current = Boolean(trips?.active[0]?.pickup_at);
+  }, [trips]);
+
   // Real-time SSE listener so donor cancellation or hospital counter updates reflect immediately.
   useEffect(() => {
     if (!activeMissionId) return;
@@ -243,7 +250,8 @@ export default function RiderPage() {
     es.onmessage = (ev) => {
       try {
         const msg = JSON.parse(ev.data) as { status?: string };
-        if (msg.status === "cancelled") {
+        // A trip cancelled after pickup is a "Not today" at the counter: the donor still needs a ride home.
+        if (msg.status === "cancelled" && !pickedUpRef.current) {
           setNote(tx("The donor had to cancel this trip. You are free for the next one.", "ডোনার এই ট্রিপ বাতিল করেছেন। পরের ট্রিপের জন্য আপনি প্রস্তুত।"));
           setPinEntry("");
           loadRider(coords?.lat, coords?.lng);
@@ -323,29 +331,28 @@ export default function RiderPage() {
       setNote(
         action === "pickup"
           ? tx("Pickup confirmed. Take the donor to the hospital blood bank counter.", "পিকআপ নিশ্চিত। ডোনারকে হাসপাতালের ব্লাড ব্যাংক কাউন্টারে নিয়ে যান।")
-          : tx("Drop-off confirmed. Mission complete and Leg-2 payout recorded.", "ড্রপ-অফ নিশ্চিত। মিশন সম্পন্ন, দ্বিতীয় ধাপের পেমেন্ট নথিভুক্ত হয়েছে।")
+          : tx("Drop-off confirmed. Mission complete and your pay for the ride home is recorded.", "ড্রপ-অফ নিশ্চিত। মিশন সম্পন্ন, দ্বিতীয় ধাপের পেমেন্ট নথিভুক্ত হয়েছে।")
       );
       loadRider(coords?.lat, coords?.lng);
     } catch (err) {
       if (err instanceof ApiError && err.code === "code_locked") {
         setError(
           tx(
-            "Code entry locked after 5 failed attempts (BR039). Please contact BloodRide ops immediately.",
-            "৫ বার ভুল কোডে এন্ট্রি লক হয়েছে (BR039)। সঙ্গে সঙ্গে BloodRide অপস টিমকে জানান।",
+            "Code entry locked after 5 failed attempts. Please contact BloodRide ops immediately.",
+            "৫ বার ভুল কোডে এন্ট্রি লক হয়েছে। সঙ্গে সঙ্গে BloodRide অপস টিমকে জানান।",
           ),
         );
       } else if (err instanceof ApiError && err.code === "rider_too_far") {
         setError(
           tx(
-            `${errorText(err, lang)} (BR046: within 300 m for pickup, 350 m for drop-off, with GPS on.)`,
-            `${errorText(err, lang)} (BR046: পিকআপে ৩০০ মিটার, ড্রপ-অফে ৩৫০ মিটারের মধ্যে যান এবং জিপিএস চালু রাখুন।)`,
+            `${errorText(err, lang)} (Get within 300 m for pickup, 350 m for drop-off, with GPS on.)`,
+            `${errorText(err, lang)} (পিকআপে ৩০০ মিটার, ড্রপ-অফে ৩৫০ মিটারের মধ্যে যান এবং জিপিএস চালু রাখুন।)`,
           ),
         );
-      } else if (err instanceof ApiError && err.code === "code_mismatch") {
-        setError(tx(`${errorText(err, lang)} Wait for the donor to read all 4 digits again.`, `${errorText(err, lang)} ডোনারকে আবার চারটি সংখ্যা বলতে বলুন।`));
       } else {
         setError(errorText(err, lang));
       }
+      setPinEntry("");
       loadRider(coords?.lat, coords?.lng);
     } finally {
       setBusy(false);
@@ -413,8 +420,8 @@ export default function RiderPage() {
             <b>{tx("Location access is blocked", "লোকেশন বন্ধ আছে")}</b>
             <span className="small" style={{ display: "block" }}>
               {tx(
-                "Without GPS, pickup distances cannot sort, live route sharing pauses, and the 300 m pickup / 350 m drop-off code checks (BR046) will fail.",
-                "জিপিএস ছাড়া পিকআপের দূরত্ব সাজানো যাবে না, লাইভ রুট বন্ধ থাকবে, আর পিকআপে ৩০০ মিটার / ড্রপ-অফে ৩৫০ মিটারের কোড যাচাই (BR046) ব্যর্থ হবে।",
+                "Without GPS, pickup distances cannot sort, live route sharing pauses, and the 300 m pickup / 350 m drop-off code checks cannot confirm you are at the right door.",
+                "জিপিএস ছাড়া পিকআপের দূরত্ব সাজানো যাবে না, লাইভ রুট বন্ধ থাকবে, আর পিকআপে ৩০০ মিটার / ড্রপ-অফে ৩৫০ মিটারের কোড যাচাইয়ে সঠিক দরজায় আছেন কিনা নিশ্চিত করা যাবে না।",
               )}
             </span>
           </div>
@@ -454,18 +461,20 @@ export default function RiderPage() {
             <span className="kpi-value">Tk {totalEarningsBdt}</span>
           </div>
           <div className="kpi-cell">
-            <span className="kpi-label">{tx("Leg 1 paid", "১ম ধাপ পরিশোধিত")}</span>
+            <span className="kpi-label">{tx("Rides there paid", "যাওয়ার ভাড়া পেয়েছেন")}</span>
             <span className="kpi-value">{me.payout_summary?.leg1_count ?? 0}</span>
           </div>
           <div className="kpi-cell">
-            <span className="kpi-label">{tx("Leg 2 paid", "২য় ধাপ পরিশোধিত")}</span>
+            <span className="kpi-label">{tx("Rides home paid", "ফেরার ভাড়া পেয়েছেন")}</span>
             <span className="kpi-value">{me.payout_summary?.leg2_count ?? 0}</span>
           </div>
         </div>
       </section>
 
       {note && <div className="banner emerald" role="status"><b>{note}</b></div>}
-      {!activeTrip && error && <div className="banner crimson" role="alert"><b>{error}</b></div>}
+      {(loadError || (!activeTrip && error)) && (
+        <div className="banner crimson" role="alert"><b>{loadError || error}</b></div>
+      )}
 
       {/* Active Trip Cockpit: flat borderless map sibling, then the obsidian controls anchor */}
       {activeTrip && (
@@ -516,8 +525,8 @@ export default function RiderPage() {
               {t.hospital} - {tx(`about ${t.est_min} min (${t.est_km} km)`, `প্রায় ${t.est_min} মিনিট (${t.est_km} কিমি)`)}
             </p>
             <div className="row" style={{ gap: 8 }}>
-              <span className="stock-chip">{tx("Leg 1", "১ম ধাপ")}: Tk {t.fare_bdt}</span>
-              <span className="stock-chip">{tx("Leg 2", "২য় ধাপ")}: Tk {t.fare_bdt}</span>
+              <span className="stock-chip">{tx("Ride there", "যাওয়া")}: Tk {t.fare_bdt}</span>
+              <span className="stock-chip">{tx("Ride home", "ফেরা")}: Tk {t.fare_bdt}</span>
               <span className="stock-chip available">{tx("Total", "মোট")}: Tk {t.fare_bdt * 2}</span>
             </div>
             <button
@@ -542,7 +551,7 @@ export default function RiderPage() {
             {payouts.entries.slice(0, 8).map((entry) => (
               <li key={entry.entry_id} className="spread">
                 <span>
-                  <b>{tx("Leg", "ধাপ")} {entry.leg_no} - {entry.hospital}</b>
+                  <b>{entry.leg_no === 1 ? tx("Ride there", "যাওয়া") : tx("Ride home", "ফেরা")} - {entry.hospital}</b>
                   <span className="small tabular" style={{ display: "block" }}>
                     {entry.blood_group} - {tx(`Mission #${entry.mission_id}`, `মিশন #${entry.mission_id}`)} - {when(entry.created_at, lang)}
                   </span>

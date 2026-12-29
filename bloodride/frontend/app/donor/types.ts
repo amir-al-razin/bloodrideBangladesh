@@ -96,7 +96,7 @@ export const COPY: Record<Lang, Record<string, string>> = {
     availableOff: "Paused for new alerts. Active and answered missions remain visible below.",
     requests: "Requests & missions",
     history: "History",
-    health: "Health gate",
+    health: "Health check",
     settings: "Settings & circle",
     cooldown: "Cooldown",
     limitsTitle: "Your alert limits",

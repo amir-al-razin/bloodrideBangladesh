@@ -4,6 +4,9 @@ backend/uploads/
 
 # the ports run.sh picked for this checkout, so check/status find the right API and website
 .ports
+.run.lock
+.local-db
+demo-backup.webm
 
 # secrets
 backend/.env

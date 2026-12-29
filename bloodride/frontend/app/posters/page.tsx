@@ -12,8 +12,8 @@ export default function PostersPage() {
       <h1>{tx("Hospital QR posters", "হাসপাতালের QR পোস্টার")}</h1>
       <p className="lead">
         {tx(
-          "Print one A4 poster for United Medical College Hospital (UMCH) and each partner blood bank ward. Scanning the QR code opens the request form with that hospital pre-selected.",
-          "ইউনাইটেড মেডিকেল কলেজ হাসপাতাল (UMCH) ও প্রতিটি সহযোগী ব্লাড ব্যাংক ওয়ার্ডের জন্য একটি A4 পোস্টার প্রিন্ট করুন। QR কোড স্ক্যান করলেই ওই হাসপাতাল বাছা অবস্থায় আবেদনের ফর্ম খুলবে।",
+          "Print one A4 poster for each hospital blood bank ward in this demonstration. Scanning the QR code opens the request form with that hospital pre-selected.",
+          "এই প্রদর্শনীর প্রতিটি হাসপাতালের ব্লাড ব্যাংক ওয়ার্ডের জন্য একটি A4 পোস্টার প্রিন্ট করুন। QR কোড স্ক্যান করলেই ওই হাসপাতাল বাছা অবস্থায় আবেদনের ফর্ম খুলবে।"
         )}
       </p>
       <Suspense fallback={<LoadingCards rows={3} label={{ en: "Loading hospitals", bn: "হাসপাতাল লোড হচ্ছে" }} />}>

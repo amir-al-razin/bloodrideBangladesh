@@ -6,7 +6,7 @@
 //
 // Why it exists: a single laptop or phone driving the whole five-role lifecycle. One click switches
 // the session cookie to a real persona found in whichever database is wired (3,042-donor demo or the
-// 1/1/1 UMCH pilot), one click puts the rider's GPS on the geofenced point (BR046) so the map and
+// 1/1/1 small seed), one click puts the rider's GPS on the geofenced point (BR046) so the map and
 // the tracking page move live, and one click winds the 20-minute post-donation rest forward (BR030).
 
 import Link from "next/link";

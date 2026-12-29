@@ -1,7 +1,7 @@
 # BloodRide pilot runbook: one hospital, one donor, one rider
 
 This is the shortest honest path from a clean machine to a working end-to-end BloodRide pilot.
-It seeds exactly what the name says: **1 hospital (United Medical College Hospital), 1 verified
+It seeds exactly what the name says: **1 hospital (Demo General Hospital), 1 verified
 donor, 1 vetted rider.** No 3,000-row demo database, no fake history.
 
 The demo database (`seed.sql`) is untouched: `bloodride demo`, `preflight.sh` and the course
@@ -13,13 +13,13 @@ walkthrough keep working. The pilot lives in its own database, `bloodride_pilot`
 
 | Row | Value |
 | --- | --- |
-| Hospital | United Medical College Hospital, United City, Madani Avenue, Satarkul, Dhaka (23.7979, 90.4470) |
-| Doctors | Dr. Shuchi (Emp. ID 6158), Dr. Mohammad Abdur Rahman (Emp. ID 6101) |
+| Hospital | Demo General Hospital, Dhaka (sample data) (23.7979, 90.4470) |
+| Doctors | Dr. Fictional Paediatrician One (Emp. ID 9001), Dr. Fictional Paediatrician Two (Emp. ID 9002) |
 | Blood bank stock | O+ whole blood, RCC, platelet apheresis, FFP, and the small groups |
-| Circle | United City Pilot Circle, family code `FAMILY-UMCH`, member code `JOIN-UMCH` |
+| Circle | Demo City Pilot Circle, family code `FAMILY-DGH`, member code `JOIN-DGH` |
 | Staff | `01500000004` - approves slips, runs the blood bank counter |
-| Donor | `01711111111` - O+, phone verified, 400 m from UMCH, health verdict clean, eligible today |
-| Rider | `01911111111` - on duty, vetted, GPS fix 500 m from UMCH |
+| Donor | `01711111111` - O+, phone verified, 400 m from DGH Demo, health verdict clean, eligible today |
+| Rider | `01911111111` - on duty, vetted, GPS fix 500 m from DGH Demo |
 | Leader | `01750000004` - the circle leader |
 | Ops | `01700000000` - overdue approvals, relay calls, payouts |
 | Password | `pilot-bloodride-2026` for all five accounts (override with `PILOT_PASSWORD`) |
@@ -77,9 +77,9 @@ If that flow does not work, the script exits non-zero.
 
 ## 3. The ten-minute walkthrough
 
-1. **Family sends a slip** - open `/request`. Choose United Medical College Hospital. The slip
+1. **Family sends a slip** - open `/request`. Choose Demo General Hospital. The slip
    photo must be a real JPEG/PNG/WebP under 5 MB (a renamed executable is refused with 400, an
-   oversized file with 413). Use the code `FAMILY-UMCH` as the family code so the circle round is
+   oversized file with 413). Use the code `FAMILY-DGH` as the family code so the circle round is
    allowed.
 2. **Staff approves** - sign in as `01500000004`. The slip is in the queue (OCR reads the Emp. ID,
    date, blood group and component when Tesseract is installed). Press approve. **This is the only
@@ -204,7 +204,7 @@ SSLCOMMERZ_STORE_PASSWD=...
 SSLCOMMERZ_LIVE=1
 ```
 
-or `PAYMENT_PROVIDER=bkash` with `BKASH_APP_KEY` / `BKASH_APP_SECRET` / `BKASH_LIVE=1`.
+`PAYMENT_PROVIDER=bkash` is a placeholder only: checkout/execute is not implemented and production refuses it. Use sslcommerz or sandbox.
 
 **No money ever goes to a donor.** The family pays the ride; the rider is paid for the ride.
 
@@ -272,7 +272,7 @@ five sign-ins, editing GPS coordinates by hand, and waiting twenty minutes for t
 # (note: `bash start.sh` alone prints status; pass `demo` to start the containers)
 bash start.sh demo
 
-# pilot database: 1 hospital (UMCH), 1 donor, 1 rider
+# pilot database: 1 hospital (DGH Demo), 1 donor, 1 rider
 bash bloodride/scripts/seed_pilot.sh
 cd bloodride/backend
 DATABASE_URL=postgresql://postgres@localhost:5433/bloodride_pilot .venv/bin/python run.py --reload
@@ -286,16 +286,16 @@ database it is pointed at and says which one: `demo db · 3,042 donors` or `pilo
 
 | Control | What happens |
 | --- | --- |
-| **Switch role** | Signs the same browser in as a real account from the current database: Family / guest, Hospital Staff (UMCH when the latest request is at UMCH), Matched Donor, Escort Rider, Ops Desk, Circle Leader. One click, no password, no second browser. |
+| **Switch role** | Signs the same browser in as a real account from the current database: Family / guest, Hospital Staff (DGH Demo when the latest request is at DGH Demo), Matched Donor, Escort Rider, Ops Desk, Circle Leader. One click, no password, no second browser. |
 | **Family / guest** | Signs out and opens the active request's `/track/{token}`, or `/request` when nothing is running. |
 | **GPS -> Donor Pickup / Midway / Hospital Gate** | Moves the signed-in trip's rider GPS to the exact geofenced point (BR046), through the same procedure the phone calls, so `/track/{token}` and `/rider` update live over the existing SSE stream. |
 | **Skip 20m Rest Timer** | Winds the post-donation rest (BR030) back by 21 minutes on `mission.donated_at`, so the ride home unlocks at once. |
 | **Mission summary** | Request id, status, hospital, blood group, alerted count, trip status, and the pickup / arrival / drop-off codes, so one person can play both sides of every code handover. |
-| **Use sample UMCH slip** (on `/request`) | Attaches the UMCH requisition photo as if it came from the file picker, so a slip can be sent without hunting for a photo. It only appears when the sandbox is available. |
+| **Use sample DGH Demo slip** (on `/request`) | Attaches the DGH Demo requisition photo as if it came from the file picker, so a slip can be sent without hunting for a photo. It only appears when the sandbox is available. |
 
 ### The two-minute lifecycle
 
-1. `/request` - choose United Medical College Hospital, pick a blood group, **Use sample UMCH slip**,
+1. `/request` - choose Demo General Hospital, pick a blood group, **Use sample DGH Demo slip**,
    send. You land on the private tracking link.
 2. **Sandbox -> Hospital Staff** - approve the slip. Ten nearby donors are alerted.
 3. **Sandbox -> Matched Donor** - open the alert, tick the three checks, choose the escorted bike

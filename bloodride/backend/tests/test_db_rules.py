@@ -192,7 +192,7 @@ def test_reused_slip_image_is_refused(conn):
 
 
 GOOD_SLIP = ("DHAKA MEDICAL COLLEGE HOSPITAL\nDate: {d}\nBlood group: AB (-ve)\n"
-             "Dr. Abdul Karim  BMDC Reg No: A-12345")
+             "Dr. Abdul Karim  BMDC Reg No: X-90001")
 
 
 @pytest.mark.parametrize("text, status, failed", [
@@ -200,7 +200,7 @@ GOOD_SLIP = ("DHAKA MEDICAL COLLEGE HOSPITAL\nDate: {d}\nBlood group: AB (-ve)\n
     (GOOD_SLIP.replace("AB (-ve)", "B (+ve)"), "needs_review", ["blood_group"]),
     (GOOD_SLIP.replace("DHAKA MEDICAL COLLEGE", "SQUARE"), "needs_review", ["hospital"]),
     (GOOD_SLIP.replace("{d}", "01/01/2020"), "needs_review", ["date"]),
-    (GOOD_SLIP.replace("BMDC Reg No: A-12345", ""), "needs_review", ["doctor_reg_no"]),
+    (GOOD_SLIP.replace("BMDC Reg No: X-90001", ""), "needs_review", ["doctor_reg_no"]),
     ("", "needs_review", ["hospital", "blood_group", "date", "doctor_reg_no"]),
 ])
 def test_auto_check_slip(conn, text, status, failed):
